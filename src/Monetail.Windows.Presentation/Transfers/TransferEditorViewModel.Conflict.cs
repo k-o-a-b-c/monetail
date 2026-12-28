@@ -73,7 +73,9 @@ public sealed partial class TransferEditorViewModel
         catch (Exception error) when (IsReloadFailure(error))
         {
             if (Current())
-                ShowNotice("振替またはマスタ情報を再読込できませんでした。入力を保持しています。再試行してください。");
+                ShowNotice(error is ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse }
+                    ? "取得データ量が上限を超えています。入力を保持しています。"
+                    : "振替またはマスタ情報を再読込できませんでした。入力を保持しています。再試行してください。");
             return TransferConflictReloadResult.Unchanged;
         }
         finally

@@ -28,10 +28,16 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData(false)] [InlineData(true)]
-    public async Task TransferDetailSuccessAlsoUsesStreamRatherThanWholeBodyBound(bool chunked)
+    public async Task TransferDetailAcceptsValidJsonOver64KiBWithAndWithoutLength(bool chunked)
     {
         var bytes = Encoding.UTF8.GetBytes(new string(' ', 70000) + JsonSerializer.Serialize(Detail(), Web));
-        using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) });
+        using var f = new Fixture(request =>
+        {
+            Assert.Equal(new[] { "zstd", "identity" }, request.Headers.AcceptEncoding.Select(value => value.Value));
+            HttpContent content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes);
+            content.Headers.ContentType = new("application/json");
+            return new(HttpStatusCode.OK) { Content = content };
+        });
         Assert.Equal(Detail() with { Memo = null }, await f.Api.GetTransferAsync(Ledger, Transfer)); Assert.Single(f.Requests);
     }
 
@@ -40,7 +46,13 @@ public sealed partial class TransfersClientTests
     public async Task TransferOtherBodiesKeepExisting64KiBLimit(string operation, bool chunked)
     {
         var bytes = Encoding.UTF8.GetBytes(new string(' ', 70000) + Payload(operation).ToJsonString());
-        using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes) });
+        using var f = new Fixture(request =>
+        {
+            Assert.Empty(request.Headers.AcceptEncoding);
+            HttpContent content = chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes);
+            content.Headers.ContentType = new("application/json");
+            return new(HttpStatusCode.OK) { Content = content };
+        });
         await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation)); Assert.Single(f.Requests); Assert.NotNull(f.Store.Current);
     }
 
@@ -60,18 +72,23 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    public async Task TransferListBoundsReceivedAndDecodedSuccessAndError(bool zstd, bool over, bool problem)
+    [InlineData("list", false, false, false)]
+    [InlineData("list", true, false, false)]
+    [InlineData("list", false, true, false)]
+    [InlineData("list", true, true, false)]
+    [InlineData("list", false, true, true)]
+    [InlineData("list", true, true, true)]
+    [InlineData("detail", false, false, false)]
+    [InlineData("reload", true, false, false)]
+    [InlineData("reload", false, true, false)]
+    [InlineData("detail", true, true, false)]
+    [InlineData("detail", false, true, true)]
+    public async Task TransferRecordBoundsReceivedAndDecodedSuccessAndError(string operation, bool zstd, bool over, bool problem)
     {
         const int limit = 16 * 1024 * 1024;
         var bytes = new byte[limit + (over ? 1 : 0)];
         Array.Fill(bytes, (byte)' ');
-        JsonSerializer.SerializeToUtf8Bytes(Page(), Web).CopyTo(bytes, 0);
+        JsonSerializer.SerializeToUtf8Bytes(operation == "list" ? Page() : Detail(), Web).CopyTo(bytes, 0);
         if (zstd)
         {
             using var output = new MemoryStream();
@@ -88,14 +105,24 @@ public sealed partial class TransfersClientTests
                 content.Headers.ContentEncoding.Add("zstd");
             return new(problem ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = content };
         });
-        var read = f.Api.ListTransfersAsync(Ledger, new("2026-11"));
+        async Task ReadRecord()
+        {
+            if (operation == "list")
+                Assert.Equal(Summary(), Assert.Single((await f.Api.ListTransfersAsync(Ledger, new("2026-11"))).Transfers));
+            else
+            {
+                var row = operation == "reload" ? await f.Api.ReloadTransferAsync(Ledger, Transfer) : await f.Api.GetTransferAsync(Ledger, Transfer);
+                Assert.Equal(Detail() with { Memo = null }, row);
+            }
+        }
+
         if (over)
         {
-            var error = await Assert.ThrowsAsync<ApiConnectionException>(() => read);
-            Assert.Equal(problem ? ResponseSizeFailure.FixedResponse : ResponseSizeFailure.SearchResult, error.SizeFailure);
+            var error = await Assert.ThrowsAsync<ApiConnectionException>(ReadRecord);
+            Assert.Equal(operation == "list" && !problem ? ResponseSizeFailure.SearchResult : ResponseSizeFailure.FixedResponse, error.SizeFailure);
         }
         else
-            Assert.Equal(Summary(), Assert.Single((await read).Transfers));
+            await ReadRecord();
         Assert.Single(f.Requests);
     }
 
@@ -104,19 +131,22 @@ public sealed partial class TransfersClientTests
     [InlineData("application/json; charset=utf-16", null)]
     [InlineData("application/json", "{\"key\":1,\"key\":2}")]
     [InlineData("application/json", "\"\\ud800\"")]
-    public async Task TransferListRejectsNonJsonMediaAndMalformedExtensions(string media, string? extension)
+    public async Task TransferRecordsRejectNonJsonMediaAndMalformedExtensions(string media, string? extension)
     {
-        var body = JsonSerializer.Serialize(Page(), Web);
-        if (extension is not null)
-            body = body[..^1] + ",\"extension\":" + extension + "}";
-        using var f = new Fixture(_ =>
+        foreach (var operation in new[] { "list", "detail" })
         {
-            var content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
-            content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(media);
-            return new(HttpStatusCode.OK) { Content = content };
-        });
-        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListTransfersAsync(Ledger, new("2026-11")));
-        Assert.Single(f.Requests);
+            var body = Payload(operation).ToJsonString();
+            if (extension is not null)
+                body = body[..^1] + ",\"extension\":" + extension + "}";
+            using var f = new Fixture(_ =>
+            {
+                var content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
+                content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(media);
+                return new(HttpStatusCode.OK) { Content = content };
+            });
+            await Assert.ThrowsAsync<ApiConnectionException>(() => Read(f, operation));
+            Assert.Single(f.Requests);
+        }
     }
 
     private sealed class ChunkStream(byte[] bytes, int? failAfter = null, int chunkSize = 127) : Stream

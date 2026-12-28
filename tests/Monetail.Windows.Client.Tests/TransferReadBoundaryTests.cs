@@ -21,7 +21,7 @@ public sealed partial class TransfersClientTests
 
     [Theory]
     [InlineData("list")] [InlineData("detail")] [InlineData("suggestions")] [InlineData("autofill")]
-    public async Task TransferMissingPropertiesAreRejectedAndListAcceptsValidExtensions(string operation)
+    public async Task TransferMissingPropertiesAreRejectedAndRecordsAcceptValidExtensions(string operation)
     {
         var payload = Payload(operation).AsObject(); var property = operation switch { "list" => "nextCursor", "detail" => "revision", "suggestions" => "hasMore", _ => "fromPaymentMethodId" };
         var missing = payload.DeepClone().AsObject(); missing.Remove(property);
@@ -33,6 +33,8 @@ public sealed partial class TransfersClientTests
             payload["transfers"]![0]!["unknown"] = new JsonArray(1, 2);
             await Read(extra, operation);
         }
+        else if (operation == "detail")
+            Assert.Equal(Detail() with { Memo = null }, await extra.Api.GetTransferAsync(Ledger, Transfer));
         else
             await Assert.ThrowsAsync<ApiConnectionException>(() => Read(extra, operation));
         Assert.Single(extra.Requests);

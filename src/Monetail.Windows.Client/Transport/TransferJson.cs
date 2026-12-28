@@ -16,23 +16,15 @@ internal static class TransferJson
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false,
         Converters = { new NonEmptyGuidConverter(), new LocalTimestamp() }
     };
-    private static readonly JsonSerializerOptions ListOptions = MonetailApiClient.WithValidatedExtensions(Options, typeof(TransferPagePayload), typeof(TransferSummaryInfo));
+    private static readonly JsonSerializerOptions RecordOptions = MonetailApiClient.WithValidatedExtensions(
+        Options, typeof(TransferPagePayload), typeof(TransferSummaryInfo), typeof(TransferInfo));
 
-    internal static async Task<T> ReadAsync<T>(HttpContent content, CancellationToken token) where T : class
-    {
-        try
-        {
-            await using var stream = await content.ReadAsStreamAsync(token);
-            return await JsonSerializer.DeserializeAsync<T>(stream, Options, token) ?? throw new JsonException();
-        }
-        catch (JsonException) { throw new ApiConnectionException(); }
-    }
     internal static T Read<T>(byte[] bytes, JsonSerializerOptions? options = null) where T : class
     {
         try { return JsonSerializer.Deserialize<T>(bytes, options ?? Options) ?? throw new JsonException(); }
         catch (Exception error) when (error is JsonException or InvalidOperationException) { throw new ApiConnectionException(); }
     }
-    internal static TransferPagePayload ReadList(byte[] bytes) => Read<TransferPagePayload>(bytes, ListOptions);
+    internal static T ReadRecord<T>(byte[] bytes) where T : class => Read<T>(bytes, RecordOptions);
     internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
     private sealed class LocalTimestamp : JsonConverter<DateTime>
     {

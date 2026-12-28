@@ -14,6 +14,7 @@ public partial class App
         internal readonly List<Uri> Reads = [];
         internal int Details, Suggestions, Autofills;
         internal bool LoseResponse, RejectSuggestions, MalformedNotFound, DetailFailure;
+        internal bool OversizedDetail;
         internal HttpStatusCode? WriteError;
         internal bool RejectAutofill;
         internal string? WriteErrorCode;
@@ -44,6 +45,13 @@ public partial class App
                 if (detail)
                 {
                     Details++; if (DetailGate is { } gate) await gate.Task.WaitAsync(token);
+                    if (OversizedDetail)
+                    {
+                        var content = new ByteArrayContent([]);
+                        content.Headers.ContentType = new("application/json");
+                        content.Headers.ContentLength = 16 * 1024 * 1024 + 1;
+                        return new(HttpStatusCode.OK) { Content = content };
+                    }
                     if (DetailFailure)
                         return new(HttpStatusCode.ServiceUnavailable);
                     return Rows.TryGetValue(id!.Value, out var row) ? PaymentServer.Json(row) : Fault(HttpStatusCode.NotFound, "not_found");
