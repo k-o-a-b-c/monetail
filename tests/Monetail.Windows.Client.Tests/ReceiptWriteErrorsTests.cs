@@ -220,7 +220,12 @@ public sealed partial class ReceiptsClientTests
     [InlineData(ReceiptWriteOperation.Create)] [InlineData(ReceiptWriteOperation.Update)] [InlineData(ReceiptWriteOperation.Delete)]
     public async Task UnexpectedSuccessBodyDoesNotSupplyInventedIdOrRevision(ReceiptWriteOperation operation)
     {
-        using var f = new WriteFixture((_, _) => Task.FromResult(Json(new { receiptId = Receipt, revision = Owner }, operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent)));
+        using var f = new WriteFixture((_, _) =>
+        {
+            var response = Written(operation);
+            response.Content = new StringContent($$"""{"receiptId":"{{Receipt:D}}","revision":"{{Owner:D}}"}""");
+            return Task.FromResult(response);
+        });
         var error = await Assert.ThrowsAsync<ReceiptWriteUncertainException>(() => Write(f, WriteRequest(operation))); Assert.Equal(ReceiptWriteFailureKind.InvalidResponse, error.Kind);
     }
     [Theory]

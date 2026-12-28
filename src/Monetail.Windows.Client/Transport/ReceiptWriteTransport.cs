@@ -13,8 +13,8 @@ public sealed class ReceiptWriteUncertainException(ReceiptWriteFailureKind kind)
 
 public sealed partial class MonetailApiClient
 {
-    public Task CreateReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
-        WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Create, token);
+    public async Task<Guid> CreateReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
+        (await WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Create, token))!.Value;
 
     public Task UpdateReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
         WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Update, token);
@@ -22,20 +22,21 @@ public sealed partial class MonetailApiClient
     public Task DeleteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
         WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Delete, token);
 
-    private Task WriteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, ReceiptWriteOperation operation, CancellationToken token)
+    private Task<Guid?> WriteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, ReceiptWriteOperation operation, CancellationToken token)
     {
         request.CheckTarget(ledgerId, operation);
         return Session.ExecuteAuthenticatedAsync((access, cancellation) => SendReceiptWriteAsync(access, request, cancellation), token);
     }
 
-    private async Task<bool> SendReceiptWriteAsync(string access, ReceiptWriteRequest request, CancellationToken token)
+    private async Task<Guid?> SendReceiptWriteAsync(string access, ReceiptWriteRequest request, CancellationToken token)
     {
         var method = request.Operation switch { ReceiptWriteOperation.Create => HttpMethod.Post, ReceiptWriteOperation.Update => HttpMethod.Put, _ => HttpMethod.Delete };
         var path = $"{ReceiptPath(request.LedgerId)}/receipts" + (request.ReceiptId is Guid id ? $"/{id:D}" : "");
         if (request.Operation == ReceiptWriteOperation.Delete) path += $"?revision={request.Revision:D}";
         try
         {
-            return await SendResponseAsync(method, path, access, token, async (content, ct) =>
+            Guid? createdId = null;
+            await SendResponseAsync(method, path, access, token, async (content, ct) =>
             {
                 await using var stream = await content.ReadAsStreamAsync(ct);
                 if (await stream.ReadAsync(new byte[1], ct) != 0) throw new ApiConnectionException();
@@ -43,7 +44,13 @@ public sealed partial class MonetailApiClient
             }, request.Content(), idempotencyKey: request.RequestId,
                 successStatus: request.Operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
                 readFailure: (response, ct) => ReadReceiptWriteFailureAsync(response, method, request, ct),
-                connectionFailure: error => new ReceiptWriteUncertainException(error is OperationCanceledException ? ReceiptWriteFailureKind.Timeout : ReceiptWriteFailureKind.Connection));
+                connectionFailure: error => new ReceiptWriteUncertainException(error is OperationCanceledException ? ReceiptWriteFailureKind.Timeout : ReceiptWriteFailureKind.Connection),
+                validateSuccess: response =>
+                {
+                    if (request.Operation == ReceiptWriteOperation.Create)
+                        createdId = ReadCreatedRecordId(response, request.LedgerId, "receipts");
+                });
+            return createdId;
         }
         catch (ApiConnectionException) { throw new ReceiptWriteUncertainException(ReceiptWriteFailureKind.InvalidResponse); }
     }

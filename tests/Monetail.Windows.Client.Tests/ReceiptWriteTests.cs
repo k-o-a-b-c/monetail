@@ -25,7 +25,13 @@ public sealed partial class ReceiptsClientTests
     private static Task Write(WriteFixture fixture, ReceiptWriteRequest request, CancellationToken token = default) => request.Operation switch {
         ReceiptWriteOperation.Create => fixture.Api.CreateReceiptAsync(Ledger, request, token), ReceiptWriteOperation.Update => fixture.Api.UpdateReceiptAsync(Ledger, request, token), _ => fixture.Api.DeleteReceiptAsync(Ledger, request, token)
     };
-    private static HttpResponseMessage Written(ReceiptWriteOperation operation) => new(operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent);
+    private static HttpResponseMessage Written(ReceiptWriteOperation operation)
+    {
+        var response = new HttpResponseMessage(operation == ReceiptWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent);
+        if (operation == ReceiptWriteOperation.Create)
+            response.Headers.TryAddWithoutValidation("Location", $"/ledgers/{Ledger:D}/receipts/{CreatedReceipt:D}");
+        return response;
+    }
 
     [Theory]
     [InlineData(ReceiptWriteOperation.Create)] [InlineData(ReceiptWriteOperation.Update)] [InlineData(ReceiptWriteOperation.Delete)]
