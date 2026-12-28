@@ -74,12 +74,9 @@ public sealed partial class MonetailApiClient
     public Task<ReceiptSuggestionsInfo> GetReceiptSuggestionsAsync(Guid ledgerId, ReceiptSuggestionQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
-            var result = await ReadReceiptHistoryAsync<ReceiptSuggestionsPayload>($"{ReceiptPath(ledgerId)}/receipts/suggestions?{query.Query}",
+            var result = await ReadReceiptHistoryAsync<HistorySuggestionsPayload>($"{ReceiptPath(ledgerId)}/receipts/suggestions?{query.Query}",
                 access, cancellation, ResponseSizeFailure.SearchResult);
-            if (result.Suggestions is null || result.HasMore && result.Suggestions.Count != 100 ||
-                result.Suggestions.Distinct(StringComparer.Ordinal).Count() != result.Suggestions.Count)
-                throw new ApiConnectionException();
-            return new ReceiptSuggestionsInfo(result.Suggestions.ToArray(), result.HasMore);
+            return new ReceiptSuggestionsInfo(result.ValidatedNames(), result.HasMore);
         }, token);
     public Task<ReceiptAutofillInfo> GetReceiptAutofillAsync(Guid ledgerId, ReceiptAutofillQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>

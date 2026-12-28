@@ -1,5 +1,4 @@
 using Monetail.Windows.Authentication;
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -17,7 +16,8 @@ internal static class TransferJson
         Converters = { new NonEmptyGuidConverter(), new LocalTimestamp() }
     };
     private static readonly JsonSerializerOptions RecordOptions = MonetailApiClient.WithValidatedExtensions(
-        Options, typeof(TransferPagePayload), typeof(TransferSummaryInfo), typeof(TransferInfo));
+        Options, typeof(TransferPagePayload), typeof(TransferSummaryInfo), typeof(TransferInfo),
+        typeof(HistorySuggestionsPayload), typeof(TransferAutofillInfo));
 
     internal static T Read<T>(byte[] bytes, JsonSerializerOptions? options = null) where T : class
     {
@@ -35,15 +35,7 @@ internal static class TransferJson
     }
 }
 
-internal sealed class TransferCandidateNames : Collection<string>
-{
-    protected override void InsertItem(int index, string item)
-    {
-        if (Count >= 100 || string.IsNullOrWhiteSpace(item) || item.Length > 100) throw new JsonException(); base.InsertItem(index, item);
-    }
-}
 internal sealed record TransferPagePayload(TransferSummaryInfo[] Transfers, string? NextCursor);
-internal sealed record TransferSuggestionsPayload(TransferCandidateNames Suggestions, bool HasMore);
 
 // 共通エラーのmessage/latest等は公開しない。認証境界等の追加項目は読み捨てる。
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]

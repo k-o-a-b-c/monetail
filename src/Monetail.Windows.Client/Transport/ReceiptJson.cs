@@ -1,6 +1,5 @@
 using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -22,7 +21,7 @@ internal static class ReceiptJson
         }
     };
     internal static JsonSerializerOptions TaxRateOptions { get; } = MonetailApiClient.WithValidatedExtensions(Options, typeof(TaxRatesPayload), typeof(TaxRateInfo));
-    private static readonly JsonSerializerOptions HistoryOptions = MonetailApiClient.WithValidatedExtensions(Options, typeof(ReceiptSuggestionsPayload), typeof(ReceiptAutofillInfo));
+    private static readonly JsonSerializerOptions HistoryOptions = MonetailApiClient.WithValidatedExtensions(Options, typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo));
 
     internal static T ReadHistory<T>(byte[] bytes) where T : class
     {
@@ -90,14 +89,4 @@ internal static class ReceiptJson
     }
 }
 
-internal sealed class ReceiptCandidateNames : Collection<string>
-{
-    protected override void InsertItem(int index, string item)
-    {
-        if (Count >= 100 || string.IsNullOrWhiteSpace(item) || item.Length > 100)
-            throw new JsonException();
-        base.InsertItem(index, item);
-    }
-}
 internal sealed record ReceiptPagePayload(ReceiptSummaryInfo[] Receipts, string? NextCursor);
-internal sealed record ReceiptSuggestionsPayload(ReceiptCandidateNames Suggestions, bool HasMore);
