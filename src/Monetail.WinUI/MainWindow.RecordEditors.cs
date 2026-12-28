@@ -231,9 +231,12 @@ public sealed partial class MainWindow
             if (Current())
             {
                 if (recordHome is not null)
-                    recordHome.TransferOpening = new(error is TransferRequestException { StatusCode: HttpStatusCode.NotFound }
-                        ? "振替が削除されたか、アクセスできなくなりました。" : "振替またはマスタ情報を取得できませんでした。", false, true);
-
+                    recordHome.TransferOpening = new(error switch
+                    {
+                        ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse } => "取得データ量が上限を超えています。",
+                        TransferRequestException { StatusCode: HttpStatusCode.NotFound } => "振替が削除されたか、アクセスできなくなりました。",
+                        _ => "振替またはマスタ情報を取得できませんでした。"
+                    }, false, true);
             }
         }
         finally

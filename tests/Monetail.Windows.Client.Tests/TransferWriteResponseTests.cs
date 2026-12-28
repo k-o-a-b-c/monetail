@@ -1,7 +1,7 @@
 using Monetail.Domain.Ledgers;
 using System.Net;
 using System.Text;
-using System.Text.Json.Nodes;
+using System.IO.Compression;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Xunit;
@@ -355,41 +355,107 @@ public sealed partial class TransfersClientTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task TransferWriteErrorsIncludingConflictKeep64KiBBoundary(bool chunked)
+    [InlineData(TransferWriteOperation.Create, false)]
+    [InlineData(TransferWriteOperation.Update, true)]
+    [InlineData(TransferWriteOperation.Delete, true)]
+    public async Task TransferWriteNegotiatesAndReadsBusinessErrorsBeyond64KiB(TransferWriteOperation operation, bool zstd)
     {
-        foreach (var status in new[] { HttpStatusCode.UnprocessableEntity, HttpStatusCode.Forbidden })
-        foreach (var length in new[] { 65536, 65537 })
+        using var f = new TransferWriteFixture((http, _) =>
         {
-            var payload = status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Body : ForbiddenProblemResponse.Body;
-            var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(payload)) + payload);
-            using var f = new TransferWriteFixture((_, _) => Task.FromResult(status == HttpStatusCode.UnprocessableEntity ? RequestConflictResponse.Create(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes)) : ForbiddenProblemResponse.Create(chunked ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
-            if (length == 65536) Assert.Equal(status, (await Assert.ThrowsAsync<TransferRequestException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).StatusCode);
-            else Assert.Equal(TransferWriteFailureKind.InvalidResponse, (await Assert.ThrowsAsync<TransferWriteUncertainException>(() => f.Api.DeleteTransferAsync(Ledger, TransferRequest(TransferWriteOperation.Delete)))).Kind);
+            Assert.Equal(new[] { "zstd", "identity" }, http.Headers.AcceptEncoding.Select(value => value.Value));
+            Assert.Empty(http.Content?.Headers.ContentEncoding.AsEnumerable() ?? []);
+            return Task.FromResult(ForbiddenProblemResponse.Create(TransferProblemContent(ForbiddenProblemResponse.Body, 65537, zstd)));
+        });
+        var error = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, TransferRequest(operation)));
+        Assert.Equal("forbidden", error.Code);
+        Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task TransferWriteBoundsReceivedAndDecodedProblemBodies(bool zstd, bool over)
+    {
+        var calls = 0;
+        var request = TransferRequest(TransferWriteOperation.Update);
+        using var f = new TransferWriteFixture((_, _) => Task.FromResult(++calls == 1
+            ? RecordRevisionResponse.WithContent(TransferProblemContent(RecordRevisionResponse.Body().ToJsonString(),
+                16 * 1024 * 1024 + (over ? 1 : 0), zstd))
+            : TransferWritten(request.Operation)));
+        if (over)
+        {
+            var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+            Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind);
+            var first = Assert.Single(f.Requests);
+            await TransferWrite(f, request);
+            Assert.Equal(2, f.Requests.Count);
+            Assert.Equal(first, f.Requests[1]);
+        }
+        else
+        {
+            var conflict = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
+            Assert.Equal("revision_conflict", conflict.Code);
             Assert.Single(f.Requests);
         }
     }
 
-    [Theory]
-    [InlineData(65536, false)] [InlineData(65536, true)]
-    [InlineData(65537, false)] [InlineData(65537, true)]
-    public async Task RevisionProblemStillUsesTransferErrorLimit(int length, bool chunked)
+    private static HttpContent TransferProblemContent(string problem, int length, bool zstd)
     {
-        var payload = RecordRevisionResponse.Body();
-        payload["future"] = new JsonArray("𠮷", 1);
-        var text = payload.ToJsonString();
-        var bytes = Encoding.UTF8.GetBytes(new string(' ', length - Encoding.UTF8.GetByteCount(text)) + text);
-        using var f = new TransferWriteFixture((_, _) => Task.FromResult(RecordRevisionResponse.WithContent(chunked
-            ? new StreamContent(new ChunkStream(bytes)) : new ByteArrayContent(bytes))));
-        var request = TransferRequest(TransferWriteOperation.Update);
-        if (length == 65536)
+        var bytes = new byte[length];
+        Array.Fill(bytes, (byte)' ');
+        Encoding.UTF8.GetBytes(problem).CopyTo(bytes, 0);
+        if (zstd)
         {
-            var conflict = await Assert.ThrowsAsync<TransferRequestException>(() => TransferWrite(f, request));
-            Assert.Equal("revision_conflict", conflict.Code);
+            using var output = new MemoryStream();
+            using (var compressor = new ZstandardStream(output, CompressionLevel.Fastest, leaveOpen: true))
+                compressor.Write(bytes);
+            bytes = output.ToArray();
         }
-        else
-            await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
-        Assert.Single(f.Requests);
+        var content = new StreamContent(new ChunkStream(bytes, chunkSize: 8192));
+        if (zstd)
+            content.Headers.ContentEncoding.Add("zstd");
+        return content;
+    }
+
+    [Theory]
+    [InlineData(TransferWriteOperation.Create, "declared-body")]
+    [InlineData(TransferWriteOperation.Update, "coded-empty")]
+    [InlineData(TransferWriteOperation.Delete, "short-problem")]
+    [InlineData(TransferWriteOperation.Create, "broken-zstd")]
+    [InlineData(TransferWriteOperation.Update, "wrong-coding")]
+    public async Task InvalidTransferWriteFramingKeepsTheExactRequestForExplicitRetry(TransferWriteOperation operation, string kind)
+    {
+        var calls = 0;
+        using var f = new TransferWriteFixture((_, _) =>
+        {
+            if (++calls != 1)
+                return Task.FromResult(TransferWritten(operation));
+            if (kind is "declared-body" or "coded-empty")
+            {
+                var response = TransferWritten(operation);
+                response.Content = new ByteArrayContent([]);
+                if (kind == "declared-body")
+                    response.Content.Headers.ContentLength = 1;
+                else
+                    response.Content.Headers.ContentEncoding.Add("zstd");
+                return Task.FromResult(response);
+            }
+            var problem = ForbiddenProblemResponse.Create();
+            if (kind == "short-problem")
+                problem.Content.Headers.ContentLength = problem.Content.Headers.ContentLength!.Value + 1;
+            else
+                problem.Content.Headers.ContentEncoding.Add(kind == "broken-zstd" ? "zstd" : "gzip");
+            return Task.FromResult(problem);
+        });
+        var request = TransferRequest(operation);
+        var error = await Assert.ThrowsAsync<TransferWriteUncertainException>(() => TransferWrite(f, request));
+        Assert.Equal(TransferWriteFailureKind.InvalidResponse, error.Kind);
+        var sent = Assert.Single(f.Requests);
+        await TransferWrite(f, request);
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(sent, f.Requests[1]);
     }
 
     [Fact]

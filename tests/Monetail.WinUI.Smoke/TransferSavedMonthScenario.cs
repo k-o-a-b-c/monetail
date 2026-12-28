@@ -60,7 +60,14 @@ public partial class App
         Check(!openingProgress.IsActive && TransferEditing is null, "詳細GET中の画面離脱は要求を中断し編集を生成しない");
         server.DetailGate.SetResult(true); await InvokeAsync(() => Find<Button>(root, "RecordButton")); await Wait(() => Visible(root, "HomePage"));
         Check(Find<Button>(root, "TransferRegisterPlaceholder").IsEnabled && TransferEditing is null, "詳細GETの中断後も登録入口を復元し旧応答を適用しない");
-        server.DetailGate = null; server.Rows.Remove(row.TransferId); await window.OpenTransferEditorAsync(row.TransferId);
+        server.DetailGate = null;
+        server.OversizedDetail = true;
+        await window.OpenTransferEditorAsync(row.TransferId);
+        Check(TransferEditing is null && Find<TextBlock>(root, "TransferOpenMessage").Text == "取得データ量が上限を超えています。",
+            "振替詳細の容量超過では一覧に留まり、検索条件の変更を案内しない");
+        server.OversizedDetail = false;
+        server.Rows.Remove(row.TransferId);
+        await window.OpenTransferEditorAsync(row.TransferId);
         Check(TransferEditing is null && Find<TextBlock>(root, "TransferOpenMessage").Text.Contains("アクセス") && !Find<ProgressRing>(root, "TransferOpenProgress").IsActive, "詳細404は一覧を保持して失効と不存在を断定せず表示");
     }
 }

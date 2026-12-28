@@ -114,7 +114,14 @@ public partial class App
                     server.Writes.Count == 1 && EditorDialog(root, "TransferConfirmationDialog") is null,
                     "明示GET失敗では旧入力と版を保持し再読込を再試行できる");
                 server.DetailFailure = false;
-                reads++;
+                server.OversizedDetail = true;
+                await InvokeAsync(() => Find<Button>(root, "TransferLoadLatest"));
+                await Wait(() => server.Reads.Count == reads + 2 && Find<Button>(root, "TransferLoadLatest").IsEnabled);
+                Check(Find<InfoBar>(root, "TransferEditorNotice").Message == "取得データ量が上限を超えています。入力を保持しています。" &&
+                    editor.IsReadOnly && editor.Draft.Amount == 2000 && editor.Revision == saved.Revision && server.Writes.Count == 1,
+                    "明示再読込の容量超過でも旧入力と版を保持し、GETだけを再試行できる");
+                server.OversizedDetail = false;
+                reads += 2;
             }
             // 競合応答後に別の更新を受けた内容だけを通常GETで取得する。
             latest = latest with { Revision = Guid.NewGuid(), Name = "再読込時の最新振替" };
