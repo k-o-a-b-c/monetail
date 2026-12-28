@@ -151,6 +151,37 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Fact]
+    public async Task RecurrenceNameUsesDefinedSpellingAndDoesNotAdvanceAnUnchangedRevision()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var input = f.Input();
+        input["recurrenceInterval"] = 2;
+        input["recurrenceUnit"] = "mOnTh";
+        Line(input)["occurrenceType"] = "Regular";
+        var id = await f.CreateReceipt(input);
+        var saved = await f.Get(id);
+        Assert.Equal("Month", saved["recurrenceUnit"]!.GetValue<string>());
+
+        var unchanged = f.Update(saved);
+        unchanged["recurrenceUnit"] = "MONTH";
+        var before = f.BusinessSnapshot();
+        await f.Call("PUT", unchanged, 204, "/" + id);
+        Assert.Equal(before, f.BusinessSnapshot());
+        unchanged["recurrenceUnit"] = "Week";
+        await f.Call("PUT", unchanged, 422, "/" + id);
+
+        var invalid = f.Update(saved);
+        invalid["revision"] = Guid.NewGuid().ToString("D");
+        foreach (var name in new[] { " Month", "1", "Week,Month", "Invalid" })
+        {
+            invalid["recurrenceUnit"] = name;
+            var problem = await f.Call("PUT", invalid, 400, "/" + id);
+            Assert.Equal("recurrenceUnit", InvalidInputAssertions.ReadField(problem));
+        }
+        Assert.Equal(before, f.BusinessSnapshot());
+    }
+
+    [Fact]
     public async Task TaxNameValidationFollowsTargetAuthorizationAndPrecedesRevision()
     {
         await using var f = await RecordApiFixture.Create();
