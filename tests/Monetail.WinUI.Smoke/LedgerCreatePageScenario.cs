@@ -27,14 +27,14 @@ public partial class App
 
     private async Task OpenLedgerAdditionAsync(FrameworkElement root)
     {
-        await InvokeAsync(() => Find<Button>(root, "LedgerSelector"));
-        await Wait(() => TransferRuntime("ledgerMenu") is MenuFlyout);
-        var menu = (MenuFlyout)(TransferRuntime("ledgerMenu") ?? throw new InvalidOperationException("家計簿メニューがありません。"));
-        var add = menu.Items.OfType<MenuFlyoutItem>().Last();
-        await ActivateReceiptInputWindowAsync();
-        await FocusTransferControl(add);
-        await PressReceiptKey(0x0D);
-        await Wait(() => CreationScreen(root) is { IsLoaded: true });
+        if (!Visible(root, "ManagementPage"))
+        {
+            await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
+            await Wait(() => Visible(root, "ManagementPage") && Equals(TransferRuntime("busy"), false));
+            Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "LedgersNavigation");
+            await Wait(() => ManagementVisible(root, "AddLedgerButton") && Equals(TransferRuntime("busy"), false));
+        }
+        await StartLedgerAdditionFromListAsync(root);
     }
 
     private async Task CheckLedgerCreationPage()
@@ -381,7 +381,7 @@ public partial class App
                 "後からの追加は同じPage型を使い、案内・更新・ログアウトを隠してキャンセルを表示する");
             Find<TextBox>(root, "NewLedgerName").Text = "追加を取消";
             await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
-            await Wait(() => Visible(root, "HomePage"));
+            await Wait(() => ManagementVisible(root, "AddLedgerButton"));
             Check(CreationDetached(first) && CreationScreen(root) is null && Equals(TransferRuntime("currentLedger"), ledger),
                 "追加キャンセルは元の家計簿へ戻り、4通知とPage参照を解放する");
             await OpenLedgerAdditionAsync(root);
@@ -409,7 +409,7 @@ public partial class App
             await FocusTransferControl(name);
             var before = fixture.Requests.Count;
             await PressReceiptKey(0x0D, 0x11);
-            await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+            await Wait(() => ManagementVisible(root, "AddLedgerButton") && Equals(TransferRuntime("busy"), false));
             using var oldRequest = JsonDocument.Parse(fixture.Creations[0]);
             using var newRequest = JsonDocument.Parse(fixture.Creations[1]);
             Check(fixture.Creations.Count == 2 && CreationDetached(fresh) &&

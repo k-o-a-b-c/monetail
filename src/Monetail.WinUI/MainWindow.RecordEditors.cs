@@ -325,6 +325,7 @@ public sealed partial class MainWindow
         var methods = TransferMethods;
         ResetTransferEditor();
         ReturnFromReleasedEditor();
+        var savedPage = RecordPage;
         if (recordHome is { } home)
         {
             if (deleted)
@@ -333,6 +334,6 @@ public sealed partial class MainWindow
                 await home.ShowSavedTransferAsync(id, snapshot, methods, lifetime.Token);
         }
         // 一覧再取得中の認証喪失・終了後は、保存して移動の後続遷移を許可しない。
-        return !closed && EditorContextMatches(context);
+        return !closed && savedPage is not null && IsRecordPageVisible && ReferenceEquals(savedPage, RecordPage) && EditorContextMatches(context);
     }
 }

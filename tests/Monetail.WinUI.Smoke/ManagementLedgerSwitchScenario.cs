@@ -41,7 +41,8 @@ public partial class App
             Check(page.ViewModel.HasOrderChanges, kind + "の実際の順序変更を未保存と判定する");
             var opened = fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal));
             var menu = await OpenManagementLedgerMenuAsync(root);
-            Check(TransferRuntime("ledgerSwitchDialog") is null && ReferenceEquals(feature, ManagementFeature(root)) &&
+            Check(menu.Items.Count == 2 && menu.Items.All(item => item is MenuFlyoutItem { Text: not "＋追加" }) &&
+                TransferRuntime("ledgerSwitchDialog") is null && ReferenceEquals(feature, ManagementFeature(root)) &&
                 list.Items.Cast<object>().SequenceEqual(order) && ReferenceEquals(selected, list.SelectedItem),
                 kind + "はメニューを開くだけでは確認・画面破棄・順序変更を行わない");
             await ActivateReceiptInputWindowAsync();
@@ -72,17 +73,6 @@ public partial class App
             Check(ReferenceEquals(feature, ManagementFeature(root)) && list.Items.Cast<object>().SequenceEqual(order) &&
                 ReferenceEquals(selected, list.SelectedItem) && page.ViewModel.HasOrderChanges && writes() == 0,
                 kind + "の破棄確認取消は画面・順序・選択・未保存判定を維持し保存しない");
-            if (kind == "Person")
-            {
-                menu = await OpenManagementLedgerMenuAsync(root);
-                await ChooseManagementLedgerMenuItemAsync(menu, "＋追加");
-                confirmation = await LedgerSwitchConfirmationAsync();
-                await InvokeAsync(() => LedgerSwitchFooter(confirmation, false));
-                await Wait(() => TransferRuntime("ledgerSwitchDialog") is null);
-                Check(CreationScreen(root) is null && ReferenceEquals(feature, ManagementFeature(root)) &&
-                    list.Items.Cast<object>().SequenceEqual(order) && ReferenceEquals(selected, list.SelectedItem),
-                    "家計簿追加画面への移動でも確認取消で未保存順を暗黙に破棄しない");
-            }
             if (kind == "Person")
             {
                 fixture.FailLedgerSwitch = true;

@@ -451,20 +451,84 @@ public sealed partial class MainWindow
             NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 
+    private bool selectingLedger;
+    private bool LedgerNavigationBlocked => closed || busy || selectingLedger || ManagementDialogOpen ||
+        authentication is not null || receiptOpening is not null || transferOpening is not null ||
+        ReceiptPage?.ViewModel?.IsTransitioning == true ||
+        TransferPage?.ViewModel is { IsSending: true } or { IsPreparingSave: true } or { IsReloadingConflict: true };
+
     private async Task OpenLedgerAsync(Guid ledgerId)
     {
-        if (closed || busy || ManagementDialogOpen)
+        if (LedgerNavigationBlocked || account is null)
             return;
         ledgerMenu?.Hide();
-        if (ManagementPage is not null && currentLedger?.LedgerId == ledgerId)
+        if (currentLedger?.LedgerId == ledgerId)
             return;
-        if (!await LeaveRecordEditorAsync() || !await ConfirmManagementLedgerLeaveAsync())
-            return;
-        await RunAsync(async () =>
+
+        var api = connection.Api;
+        var owner = account.AuthUserId;
+        var source = currentLedger?.LedgerId;
+        var page = CurrentPage;
+        var transfer = TransferPage;
+        selectingLedger = true;
+        try
+        {
+            // 破棄の承認ではまだ編集を解放しない。保存して移動の場合だけ通常の保存後一覧へ戻る。
+            if (transfer is not null && !await transfer.TryLeaveAsync() ||
+                ReceiptPage is { } receipt && !await receipt.TryLeaveAsync() ||
+                !await ConfirmManagementLedgerLeaveAsync())
+                return;
+            if (closed || authentication is not null || account?.AuthUserId != owner ||
+                currentLedger?.LedgerId != source || !ReferenceEquals(api, connection.Api) ||
+                !ReferenceEquals(page, CurrentPage) && !(transfer is not null && IsRecordPageVisible))
+                return;
+            await RunLedgerPageRequestAsync(api, token => api.OpenLedgerAsync(ledgerId, token),
+                DisplayLedger);
+        }
+        finally
+        {
+            selectingLedger = false;
+        }
+    }
+
+    // 読み込み元Pageを離れた場合はClientへの適用も中止し、古い401で新しい画面を退避しない。
+    private async Task RunLedgerPageRequestAsync<T>(MonetailApiClient api, Func<CancellationToken, Task<T>> read,
+        Action<T> apply, Action<string>? failed = null)
     {
-        var opened = await connection.Api.OpenLedgerAsync(ledgerId, lifetime.Token);
-        DisplayLedger(opened);
-    });
+        if (CurrentPage is not FrameworkElement page || account is null)
+            return;
+        var owner = account.AuthUserId;
+        var source = currentLedger?.LedgerId;
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        bool Current() => !closed && !pending.IsCancellationRequested && authentication is null &&
+            account?.AuthUserId == owner && currentLedger?.LedgerId == source &&
+            ReferenceEquals(api, connection.Api) && ReferenceEquals(page, CurrentPage);
+        RoutedEventHandler leave = (_, _) => pending.Cancel();
+        page.Unloaded += leave;
+        try
+        {
+            await RunAsync(async () =>
+            {
+                try
+                {
+                    var result = await read(pending.Token);
+                    if (Current())
+                        apply(result);
+                }
+                catch (Exception error) when (!Current() && error is AuthenticationRejectedException or AuthenticationContextChangedException)
+                {
+                    // 現在の画面の認証には反映しない。
+                }
+            }, message =>
+            {
+                if (Current())
+                    (failed ?? ShowError)(message);
+            });
+        }
+        finally
+        {
+            page.Unloaded -= leave;
+        }
     }
 
     private async Task<bool> ConfirmManagementLedgerLeaveAsync()
@@ -506,22 +570,21 @@ public sealed partial class MainWindow
 
     private async void ShowLedgerMenu(object sender, RoutedEventArgs args)
     {
-        if (closed || busy || ManagementDialogOpen || !await LeaveRecordEditorAsync())
+        if (LedgerNavigationBlocked || account is null || currentLedger is null)
             return;
-        if (closed)
-            return;
-        ReturnFromReleasedEditor();
         ledgerMenu?.Hide();
         ledgerMenu = null;
         var page = CurrentPage;
         var api = connection.Api;
-        bool Current() => !closed && authentication is null && ReferenceEquals(page, CurrentPage) && ReferenceEquals(api, connection.Api);
+        var source = currentLedger.Value.LedgerId;
+        var owner = account.AuthUserId;
+        bool Current() => !closed && authentication is null && currentLedger?.LedgerId == source &&
+            account?.AuthUserId == owner && ReferenceEquals(page, CurrentPage) && ReferenceEquals(api, connection.Api);
         memberships.BeginRefresh();
         OrderChoices?.Render(memberships);
-        await RunAsync(async () =>
+        await RunLedgerPageRequestAsync(api, token => api.ListLedgersAsync(token), choices =>
         {
-            var choices = await api.ListLedgersAsync(lifetime.Token);
-            if (!Current() || AcceptLedgerList(api, choices, clearSelection: false))
+            if (AcceptLedgerList(api, choices, clearSelection: false))
                 return;
             var menu = new MenuFlyout();
             foreach (var ledger in choices.Ledgers)
@@ -529,22 +592,11 @@ public sealed partial class MainWindow
                 var item = new MenuFlyoutItem { Text = ledger.Name };
                 item.Click += async (_, _) =>
                 {
-                    if (ReferenceEquals(page, CurrentPage))
+                    if (Current())
                         await OpenLedgerAsync(ledger.LedgerId);
                 };
                 menu.Items.Add(item);
             }
-            menu.Items.Add(new MenuFlyoutSeparator());
-            var create = new MenuFlyoutItem { Text = "＋追加" };
-            create.Click += async (_, _) =>
-            {
-                if (closed || busy || ManagementDialogOpen || !ReferenceEquals(page, CurrentPage))
-                    return;
-                menu.Hide();
-                if (await ConfirmManagementLedgerLeaveAsync())
-                    ShowCreation();
-            };
-            menu.Items.Add(create);
             menu.Closed += (_, _) =>
             {
                 if (ReferenceEquals(ledgerMenu, menu))
@@ -554,13 +606,10 @@ public sealed partial class MainWindow
                 ledgerMenu = menu;
         }, message =>
         {
-            if (Current())
-            {
-                FailMembershipRead();
-                ShowError(message);
-            }
+            FailMembershipRead();
+            ShowError(message);
         });
-        if (!closed && !ManagementDialogOpen && ReferenceEquals(page, CurrentPage) &&
+        if (Current() && !LedgerNavigationBlocked &&
             WorkspaceHost.Visibility == Visibility.Visible && WorkspaceHeader.Visibility == Visibility.Visible)
             ledgerMenu?.ShowAt(LedgerSelector);
     }

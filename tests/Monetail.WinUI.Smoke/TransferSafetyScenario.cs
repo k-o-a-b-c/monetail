@@ -10,7 +10,7 @@ public partial class App
 {
     private async Task CheckTransferSafety()
     {
-        using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
+        using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2 })
         {
             var masters = new PaymentServer();
             var server = new TransferInputServer(masters) { LoseResponse = true };
@@ -41,6 +41,13 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, "TransferBack"));
             await ConfirmTransfer(root, ContentDialogResult.None);
             Check(ReferenceEquals(pending, TransferView.ViewModel?.PendingRequest), "結果未確認の離脱取消は元のrequestId付き要求を保持");
+            fixture.FailLedgerSwitch = true;
+            var menu = await OpenManagementLedgerMenuAsync(root);
+            await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
+            await ConfirmTransfer(root, ContentDialogResult.Primary);
+            await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
+            Check(ReferenceEquals(pending, TransferView.ViewModel?.PendingRequest) && server.Writes.Count == 1,
+                "結果不明のまま切替を承認しても、切替先の失敗では同じ要求を保持し自動再送しない");
             await InvokeAsync(() => Find<Button>(root, "TransferWriteRetry"));
             await Wait(() => TransferEditing is null);
             Check(server.Rows.Count == 1 && server.Writes.Count == 2 && server.Writes[0].Body == server.Writes[1].Body, "結果不明の明示再試行は同じJSONで二重登録せず成功行へ戻る");
@@ -102,6 +109,7 @@ public partial class App
         }
         await CheckTransferChangedMasterRecovery();
         await CheckTransferSavedNavigationAuthentication();
+        await CheckTransferSavedLedgerSwitchAsync();
     }
     private async Task CheckTransferChangedMasterRecovery()
     {
@@ -149,6 +157,37 @@ public partial class App
         Check(server.Writes.Count == 1 && server.Reads.Count == reads && people == beforePeople + 2 && masters.Reads == beforePayments + 1,
             "マスタ再試行は人物・支払方法のみを取得し、詳細GET・自動PUTをしない");
     }
+    private async Task CheckTransferSavedLedgerSwitchAsync()
+    {
+        foreach (var fail in new[] { true, false })
+        {
+            using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2, FailLedgerSwitch = fail };
+            var masters = new PaymentServer();
+            var server = new TransferInputServer(masters);
+            var saved = server.Add();
+            fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People()));
+            fixture.UsePaymentPermissions(masters);
+            fixture.PaymentsHandler = masters.HandleAsync;
+            fixture.TransfersHandler = server.HandleAsync;
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            await window!.OpenTransferEditorAsync(saved.TransferId);
+            Find<TextBox>(root, "TransferAmount").Text = "2000";
+            var menu = await OpenManagementLedgerMenuAsync(root);
+            await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
+            await WaitTransferDialog(root, "未保存の内容があります");
+            await InvokeAsync(() => TransferDialogFooter(root, ContentDialogResult.Primary));
+            await WaitTransferDialog(root, "更新の確認");
+            await ConfirmTransfer(root, ContentDialogResult.Primary);
+            await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false) &&
+                (fail ? Find<InfoBar>(root, "ErrorNotice").IsOpen : Find<TextBlock>(root, "LedgerName").Text == "もう一つの家計簿"));
+            Check(server.Writes.Count == 1 && server.Rows[saved.TransferId].Amount == 2000 && CurrentTransferPage is null &&
+                fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1 &&
+                Find<TextBlock>(root, "LedgerName").Text == (fail ? "家族の家計簿" : "もう一つの家計簿"),
+                $"保存して移動は振替を1回だけ保存し、切替失敗時は元家計簿の保存後一覧に留まる：失敗={fail}");
+        }
+    }
+
     private async Task CheckTransferSavedNavigationAuthentication()
     {
         foreach (var leave in new[] { false, true })

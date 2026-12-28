@@ -134,7 +134,7 @@ public partial class App
 
     private async Task CheckTransferRawRecovery(bool retryMasters = true)
     {
-        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2 };
         var masters = new PaymentServer();
         var server = new TransferInputServer(masters);
         var failMasters = false;
@@ -234,7 +234,8 @@ public partial class App
             ((Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)Find<ComboBox>(root, "TransferFrom").SelectedItem).Name.Contains("最新名") && editor.HasUnsavedChanges,
             "マスタ再試行は名称・候補だけ更新し、未確定入力・選択由来・文字選択・スクロールと元コントロールを維持する");
         Check(server.Details == 0 && server.Writes.Count == 0 && !Find<Button>(root, "TransferSave").IsEnabled, "未確定入力の復帰で詳細GET・自動補正・保存を行わない");
-        await InvokeAsync(() => Find<Button>(root, "LedgerSelector"));
+        var menu = await OpenManagementLedgerMenuAsync(root);
+        await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
         await WaitTransferDialog(root, "未保存の内容があります");
         Check(Find<ContentDialog>(root, "TransferConfirmationDialog").SecondaryButtonText == "破棄して移動", "復帰後も通常の家計簿切替の未保存3択保護を維持する");
         await ConfirmTransfer(root, ContentDialogResult.None);
