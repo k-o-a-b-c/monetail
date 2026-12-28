@@ -30,6 +30,8 @@ public sealed partial class MonetailApiClient
         CancellationToken token, Action? onNotFound = null)
     {
         request.CheckTarget(ledgerId, operation);
+        if (request.Body is { } body)
+            CheckRequestSize(body, static () => new TransferRequestException(HttpStatusCode.RequestEntityTooLarge, null, null));
         return ExecuteMasterAsync(ledgerId, (access, cancellation) => SendTransferWriteAsync(access, request, cancellation),
             null, token, write: true, onNotFound: onNotFound);
     }
@@ -43,7 +45,7 @@ public sealed partial class MonetailApiClient
         try
         {
             await SendResponseAsync(method, path, access, token, ReadEmptyBusinessResponseAsync,
-                request.Content(), idempotencyKey: request.RequestId,
+                request.Body, idempotencyKey: request.RequestId,
                 successStatus: request.Operation == TransferWriteOperation.Create ? HttpStatusCode.Created : HttpStatusCode.NoContent,
                 readFailure: (response, ct) => ReadTransferWriteFailureAsync(response, method, ct),
                 connectionFailure: error => new TransferWriteUncertainException(error is OperationCanceledException ? TransferWriteFailureKind.Timeout : TransferWriteFailureKind.Connection),
@@ -60,6 +62,8 @@ public sealed partial class MonetailApiClient
             acceptsForbidden: true, acceptsRevisionConflict: method == HttpMethod.Put || method == HttpMethod.Delete,
             acceptsMasterField: method == HttpMethod.Put ? static field => field is "fromPaymentMethodId" or "toPaymentMethodId" : null) is { } problem)
             return new TransferRequestException(response.StatusCode, problem.Code, problem.Field);
+        if (method != HttpMethod.Delete && IsRequestBoundary(response.StatusCode))
+            return new TransferRequestException(response.StatusCode, null, null);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             return ReadTransferFailure(response.StatusCode, bytes);
         throw new ApiConnectionException();

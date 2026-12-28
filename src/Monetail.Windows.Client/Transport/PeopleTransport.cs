@@ -2,7 +2,6 @@ using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Monetail.Windows.Client.Transport;
@@ -32,16 +31,21 @@ public sealed partial class MonetailApiClient
     private Task<PeopleInfo> FetchPeopleAsync(string access, Guid ledgerId, CancellationToken token) =>
         SendPeopleAsync(HttpMethod.Get, PeoplePath(ledgerId), access, null, token);
 
-    public Task<PeopleInfo> CreatePersonAsync(Guid ledgerId, PersonCreationDraft draft, CancellationToken token = default) =>
-        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Post, PeoplePath(ledgerId), access,
-            new { draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo }, ct, idempotencyKey: draft.RequestId), Masters.UpdatePeople, token, write: true);
+    public Task<PeopleInfo> CreatePersonAsync(Guid ledgerId, PersonCreationDraft draft, CancellationToken token = default)
+    {
+        var body = PeopleBody(BusinessWriteSize.PersonBody(draft.Input, null, includePeriod: true));
+        return ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Post, PeoplePath(ledgerId), access,
+            body, ct, idempotencyKey: draft.RequestId), Masters.UpdatePeople, token, write: true);
+    }
 
     /// <summary>本人の名前だけの変更では、管理者専用の期間項目を本文へ含めない。</summary>
     public Task<PeopleInfo> UpdatePersonAsync(Guid ledgerId, PersonInfo person, PersonInput input,
-        bool includePeriod, CancellationToken token = default, Action? onNotFound = null) =>
-        ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:D}", access,
-            includePeriod ? new { person.Revision, input.Name, input.ValidFrom, input.ValidTo } :
-                (object)new { person.Revision, input.Name }, ct), Masters.UpdatePeople, token, write: true, onNotFound: onNotFound);
+        bool includePeriod, CancellationToken token = default, Action? onNotFound = null)
+    {
+        var body = PeopleBody(BusinessWriteSize.PersonBody(input, person, includePeriod));
+        return ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Patch, $"{PeoplePath(ledgerId)}/{person.PersonId:D}", access,
+            body, ct), Masters.UpdatePeople, token, write: true, onNotFound: onNotFound);
+    }
 
     public Task<PeopleInfo> DeletePersonAsync(Guid ledgerId, PersonInfo person, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Delete, $"{PeoplePath(ledgerId)}/{person.PersonId:D}?revision={person.Revision:D}", access,
@@ -50,17 +54,19 @@ public sealed partial class MonetailApiClient
     public Task<PeopleInfo> SavePeopleOrderAsync(Guid ledgerId, Guid revision,
         IReadOnlyList<Guid> personIds, CancellationToken token = default)
     {
-        var ids = personIds.ToArray();
+        var body = PeopleBody(BusinessWriteSize.Serialize(new { revision, personIds }));
         return ExecuteMasterAsync(ledgerId, (access, ct) => SendPeopleAsync(HttpMethod.Put, $"{PeoplePath(ledgerId)}/order", access,
-            new { revision, personIds = ids }, ct), Masters.UpdatePeople, token, write: true);
+            body, ct), Masters.UpdatePeople, token, write: true);
     }
+
+    private static byte[] PeopleBody(byte[] body) =>
+        CheckRequestSize(body, static () => new PeopleRequestException(HttpStatusCode.RequestEntityTooLarge, null, null));
 
     private static string PeoplePath(Guid ledgerId) => $"ledgers/{ledgerId:D}/people";
 
-    private async Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, string access, object? input,
+    private async Task<PeopleInfo> SendPeopleAsync(HttpMethod method, string path, string access, byte[]? body,
         CancellationToken token, Guid? idempotencyKey = null)
     {
-        using var body = input is null ? null : JsonContent.Create(input);
         var bytes = await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => new PeopleRequestException(status, code, field), idempotencyKey: idempotencyKey, acceptsForbidden: method != HttpMethod.Get,
             master: MasterResource.People);

@@ -64,7 +64,7 @@ public sealed partial class ReceiptEditorStateTests
         Assert.Equal(snapshot, JsonSerializer.Serialize(editor.Groups)); Assert.Equal(key, editor.SelectedGroupKey); Assert.True(editor.HasUnappliedChanges);
     }
     [Fact]
-    public async Task FormalDisplayAndWriteUseTheSameTextWithoutChangingInput()
+    public void FormalDisplayAndWriteUseTheSameTextWithoutChangingInput()
     {
         var editor = New();
         var text = new string('地', 100);
@@ -80,8 +80,7 @@ public sealed partial class ReceiptEditorStateTests
         Assert.Equal(100, display.Amounts!.TotalAmount);
         var snapshot = editor.PrepareSave(ReceiptSaveKind.Register).Snapshot;
         var request = ReceiptWriteRequest.Create(Guid.NewGuid(), snapshot);
-        using var content = request.Content()!;
-        using var body = JsonDocument.Parse(await content.ReadAsStringAsync());
+        using var body = JsonDocument.Parse(request.Body!);
         Assert.Equal(text, body.RootElement.GetProperty("shopName").GetString());
         Assert.Equal(text, body.RootElement.GetProperty("shopLocation").GetString());
         Assert.Equal(text, body.RootElement.GetProperty("groups")[0].GetProperty("details")[0].GetProperty("name").GetString());

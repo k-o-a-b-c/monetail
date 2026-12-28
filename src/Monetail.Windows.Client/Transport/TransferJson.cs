@@ -25,7 +25,7 @@ internal static class TransferJson
         catch (Exception error) when (error is JsonException or InvalidOperationException) { throw new ApiConnectionException(); }
     }
     internal static T ReadRecord<T>(byte[] bytes) where T : class => Read<T>(bytes, RecordOptions);
-    internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
+    internal static byte[] Serialize<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, Options);
     private sealed class LocalTimestamp : JsonConverter<DateTime>
     {
         public override DateTime Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>

@@ -1,6 +1,5 @@
 using Monetail.Windows.Authentication;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Monetail.Windows.Client.Ledgers;
 
@@ -35,24 +34,32 @@ public sealed partial class MonetailApiClient
         return ReadPayments(json.RootElement);
     }
 
-    public Task<PaymentMethodsInfo> CreatePaymentMethodAsync(Guid ledgerId, PaymentMethodCreationDraft draft, CancellationToken token = default) =>
-        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
+    public Task<PaymentMethodsInfo> CreatePaymentMethodAsync(Guid ledgerId, PaymentMethodCreationDraft draft, CancellationToken token = default)
+    {
+        var body = CheckedPaymentBody(BusinessWriteSize.PaymentBody(draft.Input, draft.OwnerPersonId));
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
             using var json = await SendPaymentAsync(HttpMethod.Post, PaymentPath(ledgerId), access,
-                new { draft.OwnerPersonId, draft.Input.Name, draft.Input.ValidFrom, draft.Input.ValidTo, draft.Input.HasValuation }, cancellation, idempotencyKey: draft.RequestId);
+                body, cancellation, idempotencyKey: draft.RequestId);
             var state = ReadPayments(json.RootElement);
             if (!state.PaymentMethods.Any(row => row.OwnerPersonId == draft.OwnerPersonId)) throw new ApiConnectionException();
             return state;
         }, Masters.UpdatePayments, token, write: true);
+    }
+
     public Task<PaymentMethodsInfo> UpdatePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row,
-        PaymentMethodChanges changes, CancellationToken token = default, Action? onNotFound = null) =>
-        ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
+        PaymentMethodChanges changes, CancellationToken token = default, Action? onNotFound = null)
+    {
+        CheckPaymentRowIds(row);
+        var body = CheckedPaymentBody(BusinessWriteSize.Serialize(changes.Body(row)));
+        return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            CheckPaymentRowIds(row);
             using var json = await SendPaymentAsync(HttpMethod.Patch, $"{PaymentPath(ledgerId)}/{row.PaymentMethodId:D}", access,
-                changes.Body(row), cancellation, acceptsValuationConflict: row.HasValuation && changes.HasValuation == false);
+                body, cancellation, acceptsValuationConflict: row.HasValuation && changes.HasValuation == false);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true, onNotFound: onNotFound);
+    }
+
     public Task<PaymentMethodsInfo> DeletePaymentMethodAsync(Guid ledgerId, PaymentMethodInfo row, CancellationToken token = default, Action? onNotFound = null) =>
         ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
@@ -65,17 +72,21 @@ public sealed partial class MonetailApiClient
         IReadOnlyList<Guid> paymentMethodIds, CancellationToken token = default, Action? onNotFound = null)
     {
         var ids = paymentMethodIds.ToArray();
+        PaymentMethodInput.CheckId(ownerPersonId, "ownerPersonId");
+        PaymentMethodInput.CheckId(revision, "revision");
+        if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
+            throw new PaymentMethodInputException("paymentMethodIds", "支払方法のIDを重複なく指定してください。");
+        var body = CheckedPaymentBody(BusinessWriteSize.Serialize(new { ownerPersonId, revision, paymentMethodIds = ids }));
         return ExecuteMasterAsync(ledgerId, async (access, cancellation) =>
         {
-            PaymentMethodInput.CheckId(ownerPersonId, "ownerPersonId");
-            PaymentMethodInput.CheckId(revision, "revision");
-            if (ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length)
-                throw new PaymentMethodInputException("paymentMethodIds", "支払方法のIDを重複なく指定してください。");
             using var json = await SendPaymentAsync(HttpMethod.Put, $"{PaymentPath(ledgerId)}/order", access,
-                new { ownerPersonId, revision, paymentMethodIds = ids }, cancellation);
+                body, cancellation);
             return ReadPayments(json.RootElement);
         }, Masters.UpdatePayments, token, write: true, onNotFound: onNotFound);
     }
+    private static byte[] CheckedPaymentBody(byte[] bytes) =>
+        CheckRequestSize(bytes, static () => new PaymentMethodRequestException(HttpStatusCode.RequestEntityTooLarge, null, null));
+
     private static void CheckPaymentRowIds(PaymentMethodInfo row)
     {
         PaymentMethodInput.CheckId(row.PaymentMethodId, "paymentMethodId"); PaymentMethodInput.CheckId(row.OwnerPersonId, "ownerPersonId");
@@ -86,10 +97,9 @@ public sealed partial class MonetailApiClient
         PaymentMethodInput.CheckId(ledgerId, "ledgerId");
         return $"ledgers/{ledgerId:D}/payment-methods";
     }
-    private async Task<JsonDocument> SendPaymentAsync(HttpMethod method, string path, string access, object? input,
+    private async Task<JsonDocument> SendPaymentAsync(HttpMethod method, string path, string access, byte[]? body,
         CancellationToken token, Guid? idempotencyKey = null, bool acceptsValuationConflict = false)
     {
-        using var body = input is null ? null : JsonContent.Create(input);
         return ReadBusinessJson(await SendAsync(method, path, access, token, body,
             requestFailure: (status, code, field) => code == "payment_method_valuation_conflict" && !acceptsValuationConflict
                 ? throw new ApiConnectionException() : new PaymentMethodRequestException(status, code, field),

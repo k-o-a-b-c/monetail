@@ -1,5 +1,4 @@
 using Monetail.Domain.Text;
-using System.Text;
 using System.Text.Json.Serialization;
 using Monetail.Domain.Receipts;
 using Monetail.Windows.Client.Transport;
@@ -26,7 +25,7 @@ public sealed class ReceiptWriteRequest
     public Guid? ReceiptId { get; }
     public Guid? Revision { get; }
     public ReceiptWriteOperation Operation { get; }
-    private readonly string? json;
+    internal byte[]? Body { get; }
     private ReceiptWriteRequest(Guid ledgerId, Guid? receiptId, Guid? revision, ReceiptWriteOperation operation, ReceiptSnapshot? snapshot)
     {
         ReceiptQueries.Id(ledgerId, "ledgerId");
@@ -54,7 +53,7 @@ public sealed class ReceiptWriteRequest
                 }).ToArray()
             }).ToArray();
         }
-        json = ReceiptJson.Serialize(body);
+        Body = ReceiptJson.Serialize(body);
     }
     public static ReceiptWriteRequest Create(Guid ledgerId, ReceiptSnapshot snapshot) => new(ledgerId, null, null, ReceiptWriteOperation.Create, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static ReceiptWriteRequest Update(Guid ledgerId, Guid receiptId, Guid revision, ReceiptSnapshot snapshot) => new(ledgerId, receiptId, revision, ReceiptWriteOperation.Update, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
@@ -64,7 +63,7 @@ public sealed class ReceiptWriteRequest
     {
         if (field == "paymentMethodId")
             return true;
-        using var document = System.Text.Json.JsonDocument.Parse(json!);
+        using var document = System.Text.Json.JsonDocument.Parse(Body!);
         var groups = document.RootElement.GetProperty("groups");
         for (var i = 0; i < groups.GetArrayLength(); i++)
         {
@@ -91,7 +90,6 @@ public sealed class ReceiptWriteRequest
         }
         return false;
     }
-    internal HttpContent? Content() => json is null ? null : new StringContent(json, Encoding.UTF8, "application/json");
     internal void CheckTarget(Guid ledger, ReceiptWriteOperation operation)
     {
         if (LedgerId != ledger || Operation != operation) throw new ReceiptInputException("requestId", "元の家計簿・操作の要求を使用してください。");

@@ -36,7 +36,7 @@ internal static class ReceiptJson
         }
     }
 
-    internal static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
+    internal static byte[] Serialize<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, Options);
 
     private sealed class NamedEnum<T> : JsonConverter<T> where T : struct, Enum
     {
