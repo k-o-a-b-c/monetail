@@ -19,6 +19,11 @@ public sealed partial class MainWindow
     private bool closeApproved;
     private async void ConfirmWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (selectingLedger)
+        {
+            args.Cancel = true;
+            return;
+        }
         var management = ManagementPage;
         if (closeApproved || EditorAwaitingLogin || listRecoveryOwner is not null || !RecordEditorActive && management?.RequiresLeaveConfirmation != true && !NeedsOrderLeaveConfirmation)
             return;

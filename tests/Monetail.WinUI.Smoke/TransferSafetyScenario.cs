@@ -159,7 +159,7 @@ public partial class App
     }
     private async Task CheckTransferSavedLedgerSwitchAsync()
     {
-        foreach (var fail in new[] { true, false })
+        foreach (var (save, fail) in new[] { (true, true), (true, false), (false, false) })
         {
             using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true, ChoiceCount = 2, FailLedgerSwitch = fail };
             var masters = new PaymentServer();
@@ -173,18 +173,47 @@ public partial class App
             await StartSyntheticAsync();
             await window!.OpenTransferEditorAsync(saved.TransferId);
             Find<TextBox>(root, "TransferAmount").Text = "2000";
+            if (!save)
+                fixture.LedgerSwitchGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var menu = await OpenManagementLedgerMenuAsync(root);
             await ChooseManagementLedgerMenuItemAsync(menu, "もう一つの家計簿");
             await WaitTransferDialog(root, "未保存の内容があります");
-            await InvokeAsync(() => TransferDialogFooter(root, ContentDialogResult.Primary));
-            await WaitTransferDialog(root, "更新の確認");
-            await ConfirmTransfer(root, ContentDialogResult.Primary);
+            if (save)
+            {
+                await InvokeAsync(() => TransferDialogFooter(root, ContentDialogResult.Primary));
+                await WaitTransferDialog(root, "更新の確認");
+                await ConfirmTransfer(root, ContentDialogResult.Primary);
+            }
+            else
+            {
+                await ConfirmTransfer(root, ContentDialogResult.Secondary);
+                await Wait(() => fixture.Requests.Any(path => path.EndsWith("/open", StringComparison.Ordinal)));
+                var editor = CurrentTransferPage!;
+                var closing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var appWindow = window!.AppWindow;
+                void ObserveClose(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args) =>
+                    closing.TrySetResult(args.Cancel);
+                appWindow.Closing += ObserveClose;
+                try
+                {
+                    RequestEditorWindowClose();
+                    await Wait(() => closing.Task.IsCompleted);
+                    Check(await closing.Task && ReferenceEquals(editor, CurrentTransferPage) && !editor.HasDialog &&
+                        Find<TextBox>(root, "TransferAmount").Text == "2000" && server.Writes.Count == 0,
+                        "切替先openの待機中はWindow終了を取り消し、再確認・振替保存・元編集の解放をしない");
+                }
+                finally
+                {
+                    appWindow.Closing -= ObserveClose;
+                    fixture.LedgerSwitchGate!.TrySetResult(true);
+                }
+            }
             await Wait(() => Visible(root, "HomePage") && Equals(TransferRuntime("busy"), false) &&
                 (fail ? Find<InfoBar>(root, "ErrorNotice").IsOpen : Find<TextBlock>(root, "LedgerName").Text == "もう一つの家計簿"));
-            Check(server.Writes.Count == 1 && server.Rows[saved.TransferId].Amount == 2000 && CurrentTransferPage is null &&
+            Check(server.Writes.Count == (save ? 1 : 0) && server.Rows[saved.TransferId].Amount == (save ? 2000 : saved.Amount) && CurrentTransferPage is null &&
                 fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal)) == 1 &&
                 Find<TextBlock>(root, "LedgerName").Text == (fail ? "家族の家計簿" : "もう一つの家計簿"),
-                $"保存して移動は振替を1回だけ保存し、切替失敗時は元家計簿の保存後一覧に留まる：失敗={fail}");
+                $"切替完了まで二重操作せず保存後の切替失敗では元家計簿の一覧に留まる：保存={save}、失敗={fail}");
         }
     }
 
