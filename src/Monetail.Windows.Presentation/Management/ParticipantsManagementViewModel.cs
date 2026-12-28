@@ -120,7 +120,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private bool InvitationResultUnknown => invitationReplay is InvitationReplay.Unknown or InvitationReplay.NotFound;
     public bool RequiresInvitationLeaveConfirmation => IsInvitations && InvitationResultUnknown;
     public bool InvitationReplayNotFound => IsInvitations && invitationReplay is (InvitationReplay.NotFound or InvitationReplay.ReplacementNotFound);
-    public bool ShowInvitationDraftNotice => HasInvitationDraft && !InvitationReplayNotFound;
+    public bool ShowInvitationDraftNotice => InvitationDraft is { } draft && !InvitationReplayNotFound &&
+        CanSendInvitation(draft.ReplaceInvitationId.HasValue);
     public bool InvitationsRefreshFailed { get; private set; }
     public bool ShowInvitationsRetry => InvitationsRefreshFailed || InvitationReplayNotFound;
     private bool CanRetryInvitations => ShowInvitationsRetry && (CanOperate() || Context.CanRetryPermissionCheck);

@@ -56,6 +56,7 @@ public sealed class InvitationRequestConflictTests
         {
             var draft = model.InvitationDraft;
             Assert.NotNull(draft);
+            Assert.True(model.ShowInvitationDraftNotice);
             await model.IssueCommand.ExecuteAsync(null);
             Assert.Same(draft, model.InvitationDraft);
             Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
@@ -67,6 +68,7 @@ public sealed class InvitationRequestConflictTests
         }
         Assert.Contains(status == 413 ? "上限" : "形式", model.InvitationNotice);
         Assert.Equal(status != 413, model.IssueCommand.CanExecute(null));
+        Assert.Equal(unknown && status != 413, model.ShowInvitationDraftNotice);
         if (status == 413)
             await model.IssueCommand.ExecuteAsync(null);
         Assert.Equal(unknown ? 2 : 1, fixture.Requests.Count);
