@@ -94,7 +94,7 @@ public partial class App
                     "現在対象の改名403・確認GET503は取得済みのAdminデータと操作を停止し自動取得を重ねない");
                 await StartLedgerAdditionFromListAsync(root);
                 await InvokeAsync(CloseCreationButton);
-                await Wait(() => CreationScreen() is null && Visible(root, "ManagementPage") && Equals(TransferRuntime("busy"), false));
+                await Wait(() => CreationClosed() && Visible(root, "ManagementPage") && Equals(TransferRuntime("busy"), false));
                 choices = Find<ManagementPage>(root, "ManagementPage").LedgerChoices!;
                 list = Find<ListView>(choices, "LedgerChoices");
                 list.SelectedIndex = 0;

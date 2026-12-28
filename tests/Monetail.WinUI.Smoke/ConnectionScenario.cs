@@ -104,7 +104,7 @@ public partial class App
             fixture.WrongLedgerListMedia = false;
             var beforeReplay = fixture.Requests.Count;
             await InvokeAsync(CreateButton);
-            await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage"));
+            await Wait(() => CreationClosed() && Visible(root, "LedgerChoicePage"));
             var createdChoices = Find<ListView>(root, "LedgerChoices");
             Check(fixture.Creations.Count == 3 && fixture.Creations[0] == fixture.Creations[2] && createdChoices.Items.Count == 1 &&
                 createdChoices.SelectedItem is null && !Find<Button>(root, "OpenLedgerButton").IsEnabled &&

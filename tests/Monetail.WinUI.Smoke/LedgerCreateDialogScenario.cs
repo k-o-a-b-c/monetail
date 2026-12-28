@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -11,6 +12,8 @@ namespace Monetail.WinUI.Smoke;
 public partial class App
 {
     private LedgerCreateDialog? CreationScreen() => window is null ? null : TransferRuntime("creationDialog") as LedgerCreateDialog;
+
+    private bool CreationClosed() => CreationScreen() is null && TransferRuntime("creationClosing") is Task { IsCompleted: true };
 
     private LedgerCreateDialog CreationDialog() =>
         CreationScreen() ?? throw new InvalidOperationException("作成ダイアログがありません。");
@@ -46,7 +49,7 @@ public partial class App
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
             var root = await OpenSyntheticWindow(fixture, (_, initial) =>
-                Check(CreationScreen() is null && initial.FindName("LedgerPageHost") is null && initial.FindName("NewLedgerName") is null,
+                Check(initial.FindName("LedgerPageHost") is null && initial.FindName("NewLedgerName") is null,
                     "未訪問の作成ダイアログ・旧常駐Gridと内部入力をWindowに生成しない"));
             await StartSyntheticAsync();
             Check(CreationScreen() is null, "有効な前回家計簿を開く通常起動でも作成ダイアログは生成しない");
@@ -81,7 +84,7 @@ public partial class App
             fixture.FailCreation = false;
             var before = fixture.Requests.Count;
             await InvokeAsync(CreateButton);
-            await Wait(() => CreationScreen() is null && Equals(TransferRuntime("busy"), false));
+            await Wait(() => CreationClosed() && Equals(TransferRuntime("busy"), false));
             Check(fixture.Creations.Count == 2 && fixture.Creations[0] == fixture.Creations[1] &&
                 fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }) &&
                 Find<ListView>(root, "LedgerChoices").SelectedItem is null && TransferRuntime("currentLedger") is null,
@@ -126,9 +129,9 @@ public partial class App
                 CreationDialog().PrimaryButtonText.Length == 0,
                 "作成再送の404では個別GETを行わず所属一覧を1回取得し、名前を保持して旧要求を終了する");
             await InvokeAsync(CloseCreationButton);
-            await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage"));
+            await Wait(() => CreationClosed() && Visible(root, "LedgerChoicePage"));
         }
-        foreach (var differentAccount in new[] { false, true })
+        foreach (var (differentAccount, changeEndpoint) in new[] { (false, false), (true, false), (false, true) })
         {
             using var fixture = new SyntheticConnection(saved: true);
             var root = await OpenSyntheticWindow(fixture);
@@ -140,22 +143,29 @@ public partial class App
             name.Select(3, 4);
             fixture.RejectSession = true;
             await InvokeAsync(CreateButton);
-            await Wait(() => Visible(root, "LoginPage") && CreationScreen() is null && Equals(TransferRuntime("busy"), false));
+            await Wait(() => Visible(root, "LoginPage") && CreationClosed() && Equals(TransferRuntime("busy"), false));
             Check(fixture.Creations.Count == 0, "確定401で送信を止め、ログインへ移動する");
             fixture.RejectSession = false;
             fixture.CompleteLogin = true;
             if (differentAccount)
                 fixture.AccountId = Guid.NewGuid();
             var before = fixture.Requests.Count;
-            await InvokeAsync(() => Find<Button>(root, "LoginButton"));
-            if (differentAccount)
+            if (changeEndpoint)
+            {
+                fixture.Settings.Save(Monetail.Windows.Authentication.ApiEndpoint.Parse("https://other.example.test/"));
+                fixture.Tokens.Current = new("synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+                await StartSyntheticAsync(reloadSettings: true);
+            }
+            else
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+            if (differentAccount || changeEndpoint)
             {
                 await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                 Check(CreationScreen() is null && CreationDraft() is null && fixture.Creations.Count == 0,
-                    "別本人のログインに旧ダイアログや作成要求を引き継がない");
+                    "本人または接続先が変わったときに旧ダイアログや作成要求を引き継がない");
                 await StartLedgerAdditionFromListAsync(root);
                 Check(Find<TextBox>(CreationDialog(), "NewLedgerName").Text.Length == 0,
-                    "別本人の明示追加は空欄から開始する");
+                    "新しい認証コンテキストの明示追加は空欄から開始する");
                 continue;
             }
             await WaitForCreationAsync();
@@ -281,7 +291,7 @@ public partial class App
                     fixture.CreationFailure = null;
                     next.Text = "終了済みの作成要求";
                     await InvokeAsync(CreateButton);
-                    await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                    await Wait(() => CreationClosed() && Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                     using var sent = JsonDocument.Parse(fixture.Creations.Last());
                     Check(fixture.Creations.Count == attempts + 1 && sent.RootElement.GetProperty("requestId").GetGuid() != oldId,
                         "明示的な新規作成の送信時だけ新しい要求IDを生成する");
@@ -317,7 +327,7 @@ public partial class App
             await StartLedgerAdditionFromListAsync(root);
             Find<TextBox>(CreationDialog(), "NewLedgerName").Text = "更新前の入力";
             await InvokeAsync(CloseCreationButton);
-            await Wait(() => CreationScreen() is null);
+            await Wait(CreationClosed);
             fixture.ChoiceCount = count;
             fixture.HasPreviousLedger = previous;
             var reads = fixture.Requests.Count;
@@ -338,7 +348,7 @@ public partial class App
             await Wait(() => CreationDialog().CloseButtonText == "結果未確認のまま閉じる" && Equals(TransferRuntime("busy"), false));
             await ActivateReceiptInputWindowAsync();
             await PressReceiptKey(0x1B);
-            await Wait(() => CreationScreen() is null);
+            await Wait(CreationClosed);
             Check(CreationDraft() is null && fixture.Creations.Count == 1, "Escで保留要求を破棄し、確認や通信を追加しない");
             await InvokeAsync(() => Find<Button>(root, "LogoutLedgerListButton"));
             await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
@@ -355,7 +365,7 @@ public partial class App
                 "管理画面でも同じ作成ダイアログを一覧に重ねる");
             Find<TextBox>(CreationDialog(), "NewLedgerName").Text = "追加を取消";
             await InvokeAsync(CloseCreationButton);
-            await Wait(() => CreationScreen() is null && ManagementVisible(root, "AddLedgerButton"));
+            await Wait(() => CreationClosed() && ManagementVisible(root, "AddLedgerButton"));
             Check(CreationScreen() is null && Equals(TransferRuntime("currentLedger"), ledger),
                 "追加キャンセルは元の家計簿へ戻り、ダイアログ参照を解放する");
             await OpenLedgerAdditionAsync(root);
@@ -382,7 +392,7 @@ public partial class App
             await FocusTransferControl(name);
             var before = fixture.Requests.Count;
             await PressReceiptKey(0x0D, 0x11);
-            await Wait(() => CreationScreen() is null && ManagementVisible(root, "AddLedgerButton") && Equals(TransferRuntime("busy"), false));
+            await Wait(() => CreationClosed() && ManagementVisible(root, "AddLedgerButton") && Equals(TransferRuntime("busy"), false));
             using var oldRequest = JsonDocument.Parse(fixture.Creations[0]);
             using var newRequest = JsonDocument.Parse(fixture.Creations[1]);
             Check(fixture.Creations.Count == 2 &&
@@ -411,9 +421,13 @@ public partial class App
             await Wait(() => fixture.Requests.Count == reads + 2);
             Check(!CreationDialog().IsEnabled && Equals(TransferRuntime("busy"), true),
                 "再送404後の所属GET中はダイアログの操作を停止する");
-            await ActivateReceiptInputWindowAsync();
+            var active = CreationDialog();
             await PressReceiptKey(0x1B);
-            Check(CreationScreen() is not null && fixture.Requests.Count == reads + 2,
+            var dispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!active.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, dispatched.SetResult))
+                throw new InvalidOperationException("Esc後のUI処理を確認できません。");
+            await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(ReferenceEquals(CreationScreen(), active) && active.IsLoaded && fixture.Requests.Count == reads + 2,
                 "所属GETが進行中ならEscでも閉じず、重ねて通信しない");
             using var next = new SyntheticConnection();
             if (closing)

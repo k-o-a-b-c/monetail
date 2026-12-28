@@ -25,7 +25,7 @@ public partial class App
             {
                 await StartLedgerAdditionFromListAsync(root);
                 await InvokeAsync(CloseCreationButton);
-                await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage"));
+                await Wait(() => CreationClosed() && Visible(root, "LedgerChoicePage"));
                 Check(Find<ListView>(root, "LedgerChoices").Items.Count == 0 && fixture.Requests.Count == 3,
                     "空の一覧から開いた作成を取消しても、その一覧へ通信なしで戻る");
                 fixture.ChoiceCount = 1;
@@ -82,7 +82,7 @@ public partial class App
                 var beforeCancel = fixture.Requests.Count;
                 await StartLedgerAdditionFromListAsync(root);
                 await InvokeAsync(CloseCreationButton);
-                await Wait(() => CreationScreen() is null && Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await Wait(() => CreationClosed() && Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                 page = Find<Monetail.WinUI.Views.LedgerChoiceView>(root, "LedgerChoicePage");
                 choices = Find<ListView>(page, "LedgerChoices");
                 open = Find<Button>(page, "OpenLedgerButton");
