@@ -9,12 +9,12 @@ namespace Monetail.WinUI.Views.Ledgers;
 public sealed partial class LedgerCreateDialog : ContentDialog
 {
     private readonly FormKeyboard keyboard;
-    private readonly Func<bool, Task> submit;
-    private readonly Action<string> changeName;
+    private readonly Func<LedgerCreateDialog, bool, Task> submit;
+    private readonly Action<LedgerCreateDialog, string> changeName;
     private bool working;
     private bool released;
 
-    internal LedgerCreateDialog(string name, Action<string> changeName, Func<bool, Task> submit)
+    internal LedgerCreateDialog(string name, Action<LedgerCreateDialog, string> changeName, Func<LedgerCreateDialog, bool, Task> submit)
     {
         this.changeName = changeName;
         this.submit = submit;
@@ -22,6 +22,17 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         NewLedgerName.Text = name;
         SingleLineTextPaste.Attach(NewLedgerName);
         keyboard = FormKeyboard.ForDialog(this, SubmitPrimaryAsync, NewLedgerName);
+    }
+
+    internal (int Start, int Length, double Offset) Position
+    {
+        get => (NewLedgerName.SelectionStart, NewLedgerName.SelectionLength, EditorScroll.VerticalOffset);
+        set
+        {
+            NewLedgerName.Select(value.Start, value.Length);
+            if (value.Offset != 0)
+                EditorScroll.ChangeView(null, value.Offset, null, disableAnimation: true);
+        }
     }
 
     internal bool StartNew { get; private set; }
@@ -49,7 +60,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
     {
         if (released)
             return;
-        changeName(NewLedgerName.Text);
+        changeName(this, NewLedgerName.Text);
         if (LedgerNameError?.Visibility == Visibility.Visible &&
             Monetail.Domain.Text.SavedText.TryNormalize(NewLedgerName.Text, required: true, out _))
         {
@@ -59,8 +70,13 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         }
     }
 
-    private void DialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) =>
-        NewLedgerName.Focus(FocusState.Programmatic);
+    private void DialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+    {
+        if (RetryMembership.Visibility == Visibility.Visible)
+            RetryMembership.Focus(FocusState.Programmatic);
+        else
+            NewLedgerName.Focus(FocusState.Programmatic);
+    }
 
     private void DialogClosing(ContentDialog sender, ContentDialogClosingEventArgs args) =>
         args.Cancel = !released && (working || CloseButtonText.Length == 0 && !StartNew);
@@ -99,7 +115,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         Progress.IsActive = true;
         try
         {
-            await submit(retryList);
+            await submit(this, retryList);
         }
         finally
         {

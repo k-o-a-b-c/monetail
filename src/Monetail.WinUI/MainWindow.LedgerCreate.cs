@@ -21,6 +21,7 @@ public sealed partial class MainWindow
         public CreationPhase Phase { get; set; }
         public int? RejectedNameBytes { get; set; }
         public string? Notice { get; set; }
+        public (int Start, int Length, double Offset) Position { get; set; }
     }
 
     private LedgerCreation? ledgerCreation;
@@ -49,23 +50,43 @@ public sealed partial class MainWindow
         LedgerCreateDialog dialog = new(editor.Name, NameChanged, Submit) { XamlRoot = page.XamlRoot };
         creationDialog = dialog;
         RenderLedgerCreation(dialog, editor);
+        dialog.Opened += (_, _) =>
+        {
+            if (ReferenceEquals(creationDialog, dialog))
+                dialog.Position = editor.Position;
+        };
         creationClosing = ShowAsync();
 
-        void NameChanged(string name)
+        void NameChanged(LedgerCreateDialog source, string name)
         {
+            if (!ReferenceEquals(creationDialog, source))
+                return;
             editor.Name = name;
-            if (creationDialog is { } current && ReferenceEquals(ledgerCreation, editor))
-                RenderLedgerCreation(current, editor);
+            RenderLedgerCreation(source, editor);
         }
 
-        Task Submit(bool retryList) => SubmitLedgerCreationAsync(page, editor, dialog, retryList);
+        Task Submit(LedgerCreateDialog source, bool retryList) => SubmitLedgerCreationAsync(page, editor, source, retryList);
 
         async Task ShowAsync()
         {
-            await dialog.ShowAsync();
+            try
+            {
+                await dialog.ShowAsync();
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                if (ReferenceEquals(creationDialog, dialog))
+                {
+                    creationDialog = null;
+                    EndLedgerCreation();
+                    ShowError("家計簿の作成ダイアログを表示できませんでした。");
+                }
+                return;
+            }
             if (!ReferenceEquals(creationDialog, dialog))
                 return;
 
+            creationDialog = null;
             EndLedgerCreation();
             if (closed || !ReferenceEquals(page, OrderChoices))
                 return;
@@ -117,8 +138,9 @@ public sealed partial class MainWindow
 
     private void SuspendLedgerCreation()
     {
-        if (creationDialog is null || account is not { } creator || connection.Endpoint is not { } endpoint)
+        if (creationDialog is not { } dialog || ledgerCreation is not { } editor || account is not { } creator || connection.Endpoint is not { } endpoint)
             return;
+        editor.Position = dialog.Position;
         creationOwner = (creator.AuthUserId, endpoint.Value);
         HideLedgerCreation();
     }
@@ -177,6 +199,8 @@ public sealed partial class MainWindow
 
         async Task RefreshAsync()
         {
+            memberships.BeginRefresh();
+            page.Render(memberships);
             try
             {
                 var list = await api.ListLedgersAsync(lifetime.Token);
@@ -194,9 +218,13 @@ public sealed partial class MainWindow
                     Report(CreationMembershipNotice + " 参加中の家計簿一覧を取得できませんでした。");
                 }
             }
-            catch (Exception error) when (!Current() && error is AuthenticationRejectedException or AuthenticationContextChangedException)
+            catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
             {
-                // 旧ダイアログの認証失敗では画面を切り替えない。
+                if (Current())
+                {
+                    FailMembershipRead();
+                    throw;
+                }
             }
         }
 
