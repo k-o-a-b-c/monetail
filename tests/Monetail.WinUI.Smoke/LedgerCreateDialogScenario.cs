@@ -175,8 +175,16 @@ public partial class App
             var restored = Find<TextBox>(CreationDialog(), "NewLedgerName");
             Check(!ReferenceEquals(CreationDialog(), old) && restored.Text == "401で保持する家計簿名",
                 "認証復帰で新しいダイアログへ入力を戻す");
-            Check(restored.SelectionStart == 3 && restored.SelectionLength == 4,
-                $"認証復帰で入力の選択範囲を復元する（開始={restored.SelectionStart}、長さ={restored.SelectionLength}）");
+            try
+            {
+                await Wait(() => restored.SelectionStart == 3 && restored.SelectionLength == 4);
+            }
+            catch (OperationCanceledException error)
+            {
+                throw new InvalidOperationException(
+                    $"選択範囲を復元できません。開始={restored.SelectionStart}、長さ={restored.SelectionLength}", error);
+            }
+            Check(true, "認証復帰で入力の選択範囲を復元する");
             Check(fixture.Creations.Count == 0 && !fixture.Requests.Skip(before).Contains("/ledgers"),
                 "認証復帰で作成も所属確認も自動実行しない");
         }
