@@ -106,21 +106,25 @@ public sealed partial class LedgerManagementService
             var revision = input.Uuid("revision");
             var ids = input.UuidList("personIds", "人物の一覧を指定してください。", "人物の一覧を確認してください。");
             LedgerPayload.RequireDistinctIds(ids, "personIds");
-            var ledger = await context.Set<Ledger>().SingleAsync(row => row.Id == id, token);
-            if (ledger.PeopleOrderRevision != revision)
+            var current = await context.Set<Ledger>().Where(row => row.Id == id)
+                .Select(row => row.PeopleOrderRevision).SingleAsync(token);
+            if (current != revision)
                 throw Conflict();
-            var people = await context.Set<LedgerPerson>().Where(row => row.LedgerId == id).ToArrayAsync(token);
-            var currentOrder = people.OrderBy(person => person.DisplayOrder).ThenBy(person => person.Id).Select(person => person.Id).ToArray();
-            var decision = MasterOrder.Evaluate(currentOrder, ids);
+            var people = context.Set<LedgerPerson>().Where(row => row.LedgerId == id);
+            var rows = await people.OrderBy(row => row.DisplayOrder).ThenBy(row => row.Id)
+                .Select(row => new StoredPosition(row.Id, row.DisplayOrder)).ToArrayAsync(token);
+            var decision = MasterOrder.Evaluate(rows.Select(row => row.Id).ToArray(), ids);
             if (decision == MasterOrderDecision.Invalid)
                 throw LedgerPayload.Bad("現在の全人物を重複なく指定してください。", "personIds");
             if (decision == MasterOrderDecision.Unchanged)
                 return await PeopleAsync(id, token);
 
-            var positions = ids.Select((key, index) => (key, index)).ToDictionary(value => value.key, value => value.index);
-            foreach (var person in people) person.DisplayOrder = positions[person.Id];
-            ledger.PeopleOrderRevision = Version();
-            await context.SaveChangesAsync(token);
+            var count = await context.Set<Ledger>().Where(row => row.Id == id && row.PeopleOrderRevision == revision)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.PeopleOrderRevision, Version()), token);
+            if (count != 1)
+                throw Conflict();
+            await StoredPosition.UpdateChangedAsync(rows, ids, (key, position) => people.Where(row => row.Id == key)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.DisplayOrder, position), token));
             return await PeopleAsync(id, token);
         }, token);
 
