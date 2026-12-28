@@ -85,13 +85,13 @@ docs/specs/api/
 | 参加者・人物対応 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [参加者API](features/members.md)、[参加者管理](../winui/features/members.md)、[DB](../db/features/members.md) |
 | 招待・参加受諾 | 一部実装済み | [家計簿・参加者・招待](implementation/ledger-management.md) | [招待API](features/invitations.md)、[WinUIの招待管理](../winui/features/invitations.md)、[Webの参加確認](../web/features/ledger-invitations.md)、[DB](../db/features/invitations.md) |
 | 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../winui/features/categories.md) |
-| 支払方法 | CRUD・所有者別順序・評価額属性を実装。残高記録との整合検証は後続 | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-methods.md)、[共通再送](common/retries.md) |
+| 支払方法 | CRUD・所有者別順序・評価額属性を実装。残高・評価額記録との整合を同一トランザクションで検証 | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-methods.md)、[共通再送](common/retries.md) |
 | 共通税区分・税率履歴 | 全履歴GET実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../deployment/api-operations.md#税率履歴の全履歴同期cli)、[Clientキャッシュ](../../architecture/winui.md#共通税率履歴キャッシュ) |
 | レシート | 月指定全件・全期間100件単位で一覧を取得。詳細・書込は一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) |
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../winui/features/receipt-history.md) |
 | 振替 | 一覧・詳細・書込の5操作を実装。Windowsの応答受信・展開上限を適用 | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) |
 | 振替履歴 | 候補・自動補完の2 GETとWindowsの共通受信を実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) |
-| 残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
+| 残高 | 月・日付・全期間GET、変更行の一括PATCH、再送を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 推算残高 | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 支払メモ | 未実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
 | 集計・分析 | 未実装 | 科目別・収支・残高の集計と内訳。[未決定事項](#集計分析の未決定事項) | [業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |

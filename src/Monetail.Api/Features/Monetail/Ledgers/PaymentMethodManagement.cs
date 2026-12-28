@@ -2,6 +2,7 @@ using Monetail.Domain.Ledgers;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Monetail.Api.Features.Monetail.Balances;
 using Monetail.Authentication;
 using Monetail.Api.Features.Monetail.Operations;
 
@@ -84,6 +85,9 @@ public sealed partial class LedgerManagementService
 
             var (from, to) = input.MergePeriod(row.ValidFrom, row.ValidTo);
             Period(from, to);
+            if (hasValuation == false && row.HasValuation && await context.Set<LedgerBalance>()
+                .AnyAsync(b => b.LedgerId == id && b.PaymentMethodId == key && b.ValuationAmount != null, token))
+                throw new LedgerApiFault(409, "payment_method_valuation_conflict", "評価額の記録があるため、評価額なしに変更できません。", "hasValuation");
             var invalidField = await FindPaymentMethodPeriodViolationAsync(id, key, from, to, token);
             if (invalidField is not null)
                 throw ReferencePeriodConflict(invalidField);

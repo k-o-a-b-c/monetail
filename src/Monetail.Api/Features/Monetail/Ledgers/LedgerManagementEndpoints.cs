@@ -10,6 +10,7 @@ public static class LedgerManagementEndpoints
     {
         global::Monetail.Api.Features.Monetail.Receipts.ReceiptEndpoints.Map(app);
         global::Monetail.Api.Features.Monetail.Transfers.TransferEndpoints.Map(app);
+        global::Monetail.Api.Features.Monetail.Balances.BalanceEndpoints.Map(app);
         global::Monetail.Api.Features.Monetail.Receipts.ReceiptHistoryEndpoints.Map(app);
         var routes = app.MapGroup("/ledgers/{ledgerId:guid}").RequireAuthorization()
             .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>();

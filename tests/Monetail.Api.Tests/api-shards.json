@@ -2,6 +2,7 @@
   "1": [
     "Monetail.Api.Tests.AuthenticationCommandTests",
     "Monetail.Api.Tests.CategoryApiTests",
+    "Monetail.Api.Tests.BalanceListTests",
     "Monetail.Api.Tests.CategoryTaxSchemaTests",
     "Monetail.Api.Tests.LedgerAccountStateTests",
     "Monetail.Api.Tests.PasskeyNamingFlowTests",
@@ -18,6 +19,7 @@
   "2": [
     "Monetail.Api.Tests.AdminEnrollmentCodeReissueTests",
     "Monetail.Api.Tests.AuthenticationRevocationTests",
+    "Monetail.Api.Tests.BalanceBatchTests",
     "Monetail.Api.Tests.DatabaseSchemaTests",
     "Monetail.Api.Tests.DesktopOAuthTests",
     "Monetail.Api.Tests.LedgerManagementTests",
