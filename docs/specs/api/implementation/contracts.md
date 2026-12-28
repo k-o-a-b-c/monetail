@@ -82,7 +82,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 ### Problem Details（DEC-444）
 
-版競合は409 `revision_conflict` の標準Problem Detailsで通知する。実装済みの全操作（家計簿の並び順PUTを含む）は共通仕様どおり `latest` を返さない。Windowsは書込の操作・HTTP状態・問題種別・既知の項目構成を照合し、`latest` があればnullでも正常な競合にしない。競合直後のGETは行わず、[明示再読込](../../winui/common/errors.md#更新競合と認証復帰)で通常のGETを使う。旧形式を並行受理しないため、API・Windows Clientは組にして更新する。残高PATCHの版競合は行の `field`（latestなし）を返す。残高の画面接続と支払メモは後続。
+版競合は409 `revision_conflict` の標準Problem Detailsで通知する。実装済みの全操作（家計簿の並び順PUTを含む）は共通仕様どおり `latest` を返さない。Windowsは書込の操作・HTTP状態・問題種別・既知の項目構成を照合し、`latest` があればnullでも正常な競合にしない。競合直後のGETは行わず、[明示再読込](../../winui/common/errors.md#更新競合と認証復帰)で通常のGETを使う。旧形式を並行受理しないため、API・Windows Clientは組にして更新する。残高・支払メモPATCHの版競合は行の `field`（latestなし）を返す。画面接続は後続。
 
 参加者PATCHの人物対応重複は `field=personId` の標準409。自己操作の403や他の業務エラー、成功応答、版照合・認可の順序は変えない。
 
@@ -122,7 +122,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 | 更新 | `period_conflict`（`field=validFrom` または `validTo`） |
 | 科目の更新のみ | `category_income_expense_conflict`（`field=incomeExpense`） |
 
-他機能の再送結果には適用しない。更新版競合と残る機能固有の問題種別の移行は後続。家計簿の `referenced` は[家計簿DELETEの実装時](ledger-management.md)、登録残高に伴う参照／期間制約は[マスタ](masters.md)に接続済み。支払メモの参照制約は後続。
+他機能の再送結果には適用しない。更新版競合と残る機能固有の問題種別の移行は後続。家計簿の `referenced` は[家計簿DELETEの実装時](ledger-management.md)、登録残高に伴う参照／期間制約は[マスタ](masters.md)に接続済み。支払メモを持つ支払方法・家計簿の参照制約も接続済み。
 
 ### 更新版の方式の見直し（既存契約維持）
 
@@ -154,11 +154,11 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 ### 要求IDの不一致再使用（DEC-445）
 
-正本は[共通再送](../common/retries.md#要求の識別再送)・[業務エラー](../common/errors.md#共通エラーコード)・[認証アカウント](../auth/accounts.md#作成再送と招待管理)。成功記録のある要求IDの不一致再使用は422とし、業務エラーのtypeは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict` を維持する。認証側は既存の安全な説明とHTTP状態による分岐を維持する。RFC 9110 §15.5.21およびIETF Idempotency-Key草案の分類を参考とする。認証の作成再送は[工程2-D](auth.md#auth-implementation)で対応済み。実装済み11業務書込入口（5種類の作成／発行POST、レシート／振替のPOST・PUT・DELETE）の不一致再使用は標準Results.Problemによる422へ移行し、元の要求の情報・field・latest・errors・permissionsを返さない。Windowsは同一URIおよび応答形式の厳密な検証後に既存の停止・入力保持へ接続する。異なる操作者・操作・対象・内容、認可・同一成功再送・原子性を回帰確認する。その他の409・保存・保持期間は変更しない。残高PATCHは204の成功再送・異内容422に対応。支払メモは未実装。業務エラー全体のProblem Details化・権限情報の除去は後続。
+正本は[共通再送](../common/retries.md#要求の識別再送)・[業務エラー](../common/errors.md#共通エラーコード)・[認証アカウント](../auth/accounts.md#作成再送と招待管理)。成功記録のある要求IDの不一致再使用は422とし、業務エラーのtypeは `https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict` を維持する。認証側は既存の安全な説明とHTTP状態による分岐を維持する。RFC 9110 §15.5.21およびIETF Idempotency-Key草案の分類を参考とする。認証の作成再送は[工程2-D](auth.md#auth-implementation)で対応済み。実装済み11業務書込入口（5種類の作成／発行POST、レシート／振替のPOST・PUT・DELETE）の不一致再使用は標準Results.Problemによる422へ移行し、元の要求の情報・field・latest・errors・permissionsを返さない。Windowsは同一URIおよび応答形式の厳密な検証後に既存の停止・入力保持へ接続する。異なる操作者・操作・対象・内容、認可・同一成功再送・原子性を回帰確認する。その他の409・保存・保持期間は変更しない。残高PATCHは204の成功再送・異内容422に対応。支払メモPATCHは200の現在一覧の成功再送・異内容422に対応。業務エラー全体のProblem Details化・権限情報の除去は後続。
 
 ### 要求IDのヘッダー化（DEC-446）
 
-正本は[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)。再送対象の9業務機能と認証アカウント作成POSTで、要求IDをJSON・クエリではなくHTTPヘッダーに指定する。IETF草案の単一Structured Field Stringを使用し、標準ヘッダー取得・Guid解析を優先する。認証の作成は[工程2-D](auth.md#auth-implementation)で対応済み。業務のレシート・振替DELETEも[版クエリと共に対応](http.md#delete要求のクエリ化dec-422)。残る実装済み9入口（作成／発行POST 5種類、レシート／振替のPOST・PUT）もヘッダー化し、旧JSONの要求IDへのフォールバックは設けない。API／Windowsは同時更新を前提とする。標準Guid解析は空UUIDを拒否し、バージョンを限定しない。支払方法POSTは所有者・名前・日付の型・形式確認から所有者認可を経た後でヘッダーの不備を通知する。異内容再送422は上記DEC-445。残高PATCHも同じヘッダーを使用する。支払メモは後続。業務側では、認証・基本権限・JSON共通検証と原則段階4の入力検証（支払方法POSTは個別認可後）、欠落／複数値／不正構文／空UUID、`errors` のキー `Idempotency-Key`、同値UUID・同一成功再送・422の不一致再使用・同時再送・書込原子性・Client／Webの送信処理を検証する。成功記録の物理保存、保持期間、対象操作、認可、既存同一要求の成功応答・照合ハッシュは維持する。全業務入力型の順序移行・未実装機能・既存個別の再送応答残差は後続。
+正本は[Idempotency-Keyヘッダー](../common/retries.md#idempotency-keyヘッダー)。再送対象の9業務機能と認証アカウント作成POSTで、要求IDをJSON・クエリではなくHTTPヘッダーに指定する。IETF草案の単一Structured Field Stringを使用し、標準ヘッダー取得・Guid解析を優先する。認証の作成は[工程2-D](auth.md#auth-implementation)で対応済み。業務のレシート・振替DELETEも[版クエリと共に対応](http.md#delete要求のクエリ化dec-422)。残る実装済み9入口（作成／発行POST 5種類、レシート／振替のPOST・PUT）もヘッダー化し、旧JSONの要求IDへのフォールバックは設けない。API／Windowsは同時更新を前提とする。標準Guid解析は空UUIDを拒否し、バージョンを限定しない。支払方法POSTは所有者・名前・日付の型・形式確認から所有者認可を経た後でヘッダーの不備を通知する。異内容再送422は上記DEC-445。残高・支払メモPATCHも同じヘッダーを使用する。業務側では、認証・基本権限・JSON共通検証と原則段階4の入力検証（支払方法POSTは個別認可後）、欠落／複数値／不正構文／空UUID、`errors` のキー `Idempotency-Key`、同値UUID・同一成功再送・422の不一致再使用・同時再送・書込原子性・Client／Webの送信処理を検証する。成功記録の物理保存、保持期間、対象操作、認可、既存同一要求の成功応答・照合ハッシュは維持する。全業務入力型の順序移行・未実装機能・既存個別の再送応答残差は後続。
 
 ### 要求IDの生成・新規操作（DEC-401）
 

@@ -5,6 +5,7 @@ using Monetail.Api.Features.Monetail.Balances;
 using Monetail.Authentication;
 using Monetail.Api.Persistence;
 using Monetail.Api.Features.Monetail.Operations;
+using Monetail.Api.Features.Monetail.PaymentMemos;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Api.Features.Monetail.Transfers;
 
@@ -166,7 +167,8 @@ public sealed class LedgerService(ApiDbContext context, TimeProvider time, ILogg
 
         if (await context.Set<LedgerReceipt>().AnyAsync(row => row.LedgerId == ledgerId, token) ||
             await context.Set<LedgerTransfer>().AnyAsync(row => row.LedgerId == ledgerId, token) ||
-            await context.Set<LedgerBalance>().AnyAsync(row => row.LedgerId == ledgerId, token))
+            await context.Set<LedgerBalance>().AnyAsync(row => row.LedgerId == ledgerId, token) ||
+            await context.Set<LedgerPaymentMemo>().AnyAsync(row => row.LedgerId == ledgerId, token))
             throw new LedgerApiFault(409, "referenced", "業務記録がある家計簿は削除できません。");
 
         var members = context.Set<LedgerMember>().Where(row => row.LedgerId == ledgerId);

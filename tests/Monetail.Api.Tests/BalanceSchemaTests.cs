@@ -75,12 +75,14 @@ public sealed partial class ReceiptSchemaTests
         Assert.Equal(DateTimeKind.Utc, row.UpdatedAtUtc.Kind);
     }
 
-    [Fact]
-    public async Task DatabaseWithoutBalanceTableIsRejectedWithoutRepair()
+    [Theory]
+    [InlineData("ledger_balances")]
+    [InlineData("ledger_payment_memos")]
+    public async Task DatabaseWithoutRequiredBusinessTableIsRejectedWithoutRepair(string table)
     {
         using var db = new AuthDatabaseFixture();
         await SeedAsync(db);
-        db.Execute("DROP TABLE ledger_balances");
+        db.Execute($"DROP TABLE {table}");
         var before = db.Snapshot();
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.InitializeAsync());
         await using var services = db.CreateServices();

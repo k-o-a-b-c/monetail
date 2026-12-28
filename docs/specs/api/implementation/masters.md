@@ -57,7 +57,7 @@ Windowsは[接続先・認証アカウント単位のキャッシュ](../../../a
 - 所有者別順PUTの要求は全 `paymentMethodIds` を含む。版競合時には所有者・一覧・順序版を返さない。成功応答の`ownerOrderRevisions[]`の所有者ID項目名は`ownerPersonId`へ統一済み。人物APIの`personId`は変更しない。`ownerOrderRevisions`の配列順も`paymentMethods`の所有者順と同じ`ownerPersonId`の文字列昇順に統一済み。API・Client・関連テストで0件、欠番・同順位、他所有者情報の除外、最新順への切替、応答キーの一致、人物の設定順変更が支払方法APIの配列順・順序版に影響しないことを検証する。
 - 行版・所有者別順序版の競合より先に、同一書込トランザクションで対象所有者への操作権限を確認する。許可されない要求は403等で拒否する。
 - 支払方法の評価額属性（DEC-305〜311）は、初期スキーマの `has_valuation` で保持し、5操作の成功一覧とWindowsで真偽値として扱う。POSTは省略とfalseを同一要求とみなし、trueは区別する。PATCHは省略で保持し、同値なら版を維持、実値変更時は行版のみ更新する。Windowsの追加はオフで開始し、編集では履歴の事前照会をしない。オフへの変更を拒否する正規の `payment_method_valuation_conflict` は理由を表示し、入力を保持する。
-- 登録残高（評価額のみ・0円も含む）は人物・支払方法の期間変更と参照中削除の制約に含む。評価額あり→なしでは、非NULL評価額があれば期間競合より先に409 `payment_method_valuation_conflict` を返す。残高のみなら変更可。[マスタと残高のHTTP回帰](../../../../tests/Monetail.Api.Tests/BalanceMasterReferenceTests.cs)。支払メモ（A-13）は期間検証に含めず、削除制約だけを追加する。
+- 登録残高（評価額のみ・0円も含む）は人物・支払方法の期間変更と参照中削除の制約に含む。評価額あり→なしでは、非NULL評価額があれば期間競合より先に409 `payment_method_valuation_conflict` を返す。残高のみなら変更可。[マスタと残高のHTTP回帰](../../../../tests/Monetail.Api.Tests/BalanceMasterReferenceTests.cs)。支払メモは支払方法の削除制約に含め、人物・支払方法の期間変更は妨げない。
 
 物理DBの正本は、[共通DB](../../db/common.md)、[人物DB](../../db/features/persons.md)、[レシートDB](../../db/features/receipts.md)、[振替DB](../../db/features/transfers.md)、[残高DB](../../db/features/balances.md)を参照する。
 

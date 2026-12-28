@@ -6,7 +6,7 @@
 
 - **残高**：一覧・日付指定GET・変更行一括PATCHを実装。同じ登録日でも別の支払方法の版は独立する。12列の個別レコードDBと共通再送表を使い、版・所有者・有効期間・評価額属性を保存と同一トランザクションで検証。HTTP・SQLiteの回帰は[一覧](../../../../tests/Monetail.Api.Tests/BalanceListTests.cs)・[書込](../../../../tests/Monetail.Api.Tests/BalanceBatchTests.cs)・[マスタとの整合](../../../../tests/Monetail.Api.Tests/BalanceMasterReferenceTests.cs)を参照。Windows接続はW-8。
 - **推算残高**：指定日の一括GETを実装。参加確認と同じSQLite読取スナップショットで対象マスタ・直前の非NULL基準・対象期間の取引を取得し、基準と日時順の取引を逐次Domainへ渡す。取引全件をアプリの配列に保持せず、支払方法ごとにSQLを発行しない。Client/WinUI接続はW-8。
-- **支払メモ**：GET全件・変更分一括PATCH・200最新一覧・行版・再送・権限・共通入力・DB参照保護・Client/WinUI接続が未対応
+- **支払メモ**：保存済み行の全件GET、変更分の一括PATCH、9列の保存表と削除時の参照保護を実装。書込と同じトランザクションで全行・成功記録と返却一覧を確定。再送では再適用せず、現在の参加・書込ロールを確認してその時点の全件を返す。[実HTTP回帰](../../../../tests/Monetail.Api.Tests/PaymentMemoApiTests.cs)・[マスタ／家計簿との整合](../../../../tests/Monetail.Api.Tests/PaymentMemoMasterReferenceTests.cs)。Windows接続はW-9。
 
 [Domain](../../../architecture/api.md#業務型共通計算の参照関係)には残高の保存意図・評価額可否・推算と、支払メモの保存・削除・無変更判定がある。支払方法の評価額属性を変更する際は、評価額0円も含む保存済みの評価額がないことを、可から不可に変更する場合に同一トランザクションで確認する。Domain単体試験はこのDB照会や競合の検証を代替しない。
 

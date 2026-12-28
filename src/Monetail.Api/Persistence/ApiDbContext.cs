@@ -24,6 +24,7 @@ public sealed class ApiDbContext(DbContextOptions<ApiDbContext> options)
         DesktopOAuthModel.Configure(builder);
         LedgerModel.Configure(builder);
         Monetail.Api.Features.Monetail.Balances.LedgerBalanceModel.Configure(builder);
+        Monetail.Api.Features.Monetail.PaymentMemos.LedgerPaymentMemoModel.Configure(builder);
         LedgerCategoryModel.Configure(builder);
         Monetail.Api.Features.Monetail.Receipts.LedgerReceiptModel.Configure(builder);
         Monetail.Api.Features.Monetail.Transfers.LedgerTransferModel.Configure(builder);

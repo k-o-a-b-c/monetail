@@ -63,6 +63,7 @@
     "Monetail.Api.Tests.PasskeyLoginTests",
     "Monetail.Api.Tests.PasskeyRenameTests",
     "Monetail.Api.Tests.PaymentMethodSchemaTests",
+    "Monetail.Api.Tests.PaymentMemoApiTests",
     "Monetail.Api.Tests.ReceiptSuggestionsApiTests",
     "Monetail.Api.Tests.ReceiptWriteApiTests",
     "Monetail.Api.Tests.TransferSuggestionsApiTests"
