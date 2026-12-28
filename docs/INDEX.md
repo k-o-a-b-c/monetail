@@ -60,7 +60,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | --- | --- | --- |
 | D | Domainの業務型・共通ルールの整備 | D-1〜D-5の共通処理を実装・接続。D-6の残高登録・評価額判定はA-11、推算はA-12でAPIへ接続。D-7の支払メモはA-13でAPIへ接続。[D-8の横断点検と保存文字列の整合修正を完了](https://github.com/k-o-a-b-c/monetail/pull/485)。残高・支払メモの画面、集計のAPI／画面は後続 |
 | DI | API・Windowsの依存関係と寿命の整理 | DI-1は既存APIの標準登録・同一Scoped DbContextと実HTTPホスト／テスト構成を点検。DI-2・DI-3は[WindowsのWindow単位の合成・解放](architecture/winui.md#接続と認証)を実装 |
-| A | 業務API・DBの確定仕様への適合と内部構造整理 | A-1の業務応答圧縮・要求メディアタイプ・本文不要操作・429通知・実装済みDELETEのAPI／Windows接続・業務JSONの厳密読取と読取前の基本ロール確認を整備し、A-2の実装済み業務要求IDのヘッダー化・不一致再使用の422・業務保存先障害503・3マスタの同名・作成結果削除済み・参照・期間競合409のProblem Detailsを実装。[共通HTTPの残る差分](specs/api/implementation/http.md)は別途対応。[A-3-1](https://github.com/k-o-a-b-c/monetail/pull/522)で家計簿一覧・順序版と作成／開く操作を分離 |
+| A | 業務API・DBの確定仕様への適合と内部構造整理 | A-1〜A-13の各機能に続き、A-14で[HTTP・機能台帳](specs/api/README.md#3-機能別の実装状況契約参照先)と[DB](specs/db/implementation/business.md#更新版順序版の生成と照合)を横断照合。順序変更時のDB更新条件に残件あり。Windows側の受信・送信前検証はW-1、実際の画面への接続は各W工程 |
 | W | Windows Client・Presentation・WinUIの確定仕様への適合 | 後続（同時変更が必要なAPI契約はAで同期） |
 | F | 集計・分析、データ点検、未決定機能 | 詳細設計は後続 |
 | B | Web業務画面 | Windows業務画面の後続 |
@@ -106,7 +106,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | A-11 | 登録残高の月／日付／全期間GET、変更行の一括PATCH、マスタ・家計簿の参照保護を実装。Windows画面・Client接続はW-8（[実装台帳](specs/api/implementation/balances.md)） |
 | A-12 | 指定日の推算残高GETを実装。登録残高・レシート・振替・対象マスタは同じ時点の取得。Windows接続はW-8（[実装台帳](specs/api/implementation/balances.md)） |
 | A-13 | 支払方法別の確認日・メモの全件GET、変更分一括PATCH・再送と削除の参照保護を実装。Windows接続はW-9（[実装台帳](specs/api/implementation/balances.md)） |
-| A-14 | API/DB全体の責務・契約・参照制限・性能・検証の横断レビュー |
+| A-14 | [横断レビュー](specs/api/README.md#業務apiの横断照合a-14)。列挙名称の受付・再送を修正し、一覧と一括書込の同時実行を検証。DBの順序版と行版の更新条件は未完了 |
 
 APIの変更に不可欠なWindows Client・既存画面・テストの同期は同一工程で行い、恒久的な互換層は作らない。残高・支払メモの追加に伴う家計簿・人物・支払方法等の参照制限も対応工程で更新する。通常のリリース前開発ではMigrationの生成・適用や既存DBの自動変更を行わない。
 

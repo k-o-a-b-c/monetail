@@ -12,7 +12,7 @@
 - **書込・開く・招待受領**：本人はHTTP受付の認証結果を使用する。本文読取前の基本認可が必要な入口ではこれを残し、書込トランザクションを開始した時点の所属・役割・本人対応から、対象の個別権限、再送・版・保存を判定する。同一トランザクションの確定直前や競合応答用に本人・権限を再照会しない。招待previewは単一SELECTで参加状況と招待を取得し、acceptの有効期限、使用・取消状態と参加の原子性を維持する。認証・全体アカウント管理固有の本人確認は変更しない。支払メモのGET・PATCHも同じ境界を使用する。
 
 ### 応答圧縮の標準化（DEC-448）
-正本は[形式と選択](../common/http.md#形式と選択)・[応答形式](../common/http.md#応答形式が受理されない場合)。API側は認証済みBearerの非秘密業務ルートだけでASP.NET Core標準の応答圧縮を適用する。対象のMIMEはJSONとProblem Details。API独自のq値パーサー・400/406・書込確定前チェックは廃止した。採用版[11.0.1](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Middleware/ResponseCompression/src/ResponseCompressionProvider.cs#L97-L124)がワイルドカードで明示拒否したzstdも選び得る組み合わせだけ、標準型付きヘッダーで除外する（[RFC 9110 §12.5.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3)）。[実HTTP・境界テスト](../../../../tests/README.md#apiのhttp圧縮)で業務本文・再送、認証方式と招待の除外、要求の上限と拒否を確認する。業務エラー全体のProblem Details形式への移行やWindows Clientの受信処理は別工程。
+正本は[形式と選択](../common/http.md#形式と選択)・[応答形式](../common/http.md#応答形式が受理されない場合)。API側は認証済みBearerの非秘密業務ルートだけでASP.NET Core標準の応答圧縮を適用する。対象のMIMEはJSONとProblem Details。API独自のq値パーサー・400/406・書込確定前チェックは廃止した。採用版[11.0.1](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Middleware/ResponseCompression/src/ResponseCompressionProvider.cs#L97-L124)がワイルドカードで明示拒否したzstdも選び得る組み合わせだけ、標準型付きヘッダーで除外する（[RFC 9110 §12.5.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3)）。[実HTTP・境界テスト](../../../../tests/README.md#apiのhttp圧縮)で業務本文・再送、認証方式と招待の除外、要求の上限と拒否を確認する。業務エラー形式は[共通契約台帳](contracts.md#problem-detailsdec-444)、Windows Clientの受信対応は下記DEC-398を参照。
 
 ### 圧縮開始サイズ（DEC-447）
 正本は[形式と選択](../common/http.md#形式と選択)。APIは応答の1 KiB閾値と全体バッファリングを設けず、既知長・不明長とも標準機能で出力する。要求の受理に下限はない。Clientの要求圧縮の最適化と実配備での性能測定は未実施。
@@ -31,7 +31,7 @@ Webの家計簿招待における業務3経路の対応は[Web台帳](../../web/
 
 ### リソース消費対策の実装時検証（DEC-478）
 
-[OWASP API Security Top 10 2023 API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) を参照し、認証・業務APIの既存の本文サイズ、展開上限、回数、全件取得・ページング、Client受信上限・タイムアウトを維持する。実装時に大量データの全件取得・月指定一覧・一括書込・推算残高計算、同時要求について負荷試験を行い、応答時間・CPU・メモリ・DB負荷・既存制限の有効性を確認する。必要な追加制限は測定結果に基づき利用者に確認し、ASP.NET Core標準の要求タイムアウト・同時実行数制限を優先する。現時点では新たな制限値やページングを確定しない。負荷試験は未実施。
+[OWASP API Security Top 10 2023 API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) を参照し、認証・業務APIの既存の本文サイズ、展開上限、回数、全件取得・ページング、Client受信上限・タイムアウトを維持する。実装時に大量データの全件取得・月指定一覧・一括書込・推算残高計算、同時要求について負荷試験を行い、応答時間・CPU・メモリ・DB負荷・既存制限の有効性を確認する。必要な追加制限は測定結果に基づき利用者に確認し、ASP.NET Core標準の要求タイムアウト・同時実行数制限を優先する。現時点では新たな制限値やページングを確定しない。[レシート月一覧](../../../../tests/Monetail.Api.Tests/ReceiptListPerformanceTests.cs)・[振替月一覧](../../../../tests/Monetail.Api.Tests/TransferMonthListPerformanceTests.cs)・[登録残高](../../../../tests/Monetail.Api.Tests/BalanceListPerformanceTests.cs)の合成10万行と、[推算](../../../../tests/Monetail.Api.Tests/BalanceEstimatePerformanceTests.cs)の大量履歴で、取得件数・実行計画またはSQL回数・応答時間を測定済み。A-14の[同時参照・一括書込](../../../../tests/Monetail.Api.Tests/BalanceMixedLoadTests.cs)は隔離SQLiteの10万行で同じ月のGET 3件と58行のPATCH 1件を同時に発行し、一覧に新旧データが混在しないことを確かめる。記録するCPUとメモリはテストプロセスの値で、割当量・プロセスの起動以来の最大使用量は各要求のピークではない。本番機・長時間の継続負荷や飽和点の測定は未実施。
 
 ### HTTP境界エラーの優先順位（DEC-482）
 
@@ -84,4 +84,4 @@ Webの家計簿招待における業務3経路の対応は[Web台帳](../../web/
 
 ### DELETE要求のクエリ化（DEC-422）
 
-正本は[DELETE要求](../common/validation.md#delete要求)。実装済みの人物・参加者・科目・支払方法・レシート・振替の削除はAPIとWindows Clientを同時に更新。本文不要、更新版は単一の `revision` クエリ、レシート・振替だけが [Idempotency-Key](../common/retries.md#idempotency-keyヘッダー) を使う。旧形式だけの要求は拒否する。参加・基本権限・本人除外禁止の順序を保ち、入力の不備は対象や現在版の照合より前に通知する。既存の再送記録に使ったUUID値とハッシュは変えない。招待取消は従来どおり版・要求IDなし。この6経路のWindows側は、新しい400入力エラーを確定拒否として採用する前に、未知項目を含む全階層のキー・文字列が正しいUnicodeであることを検証する。家計簿削除は未実装。異内容再送の422への切替と要求IDヘッダー化は[共通業務契約](contracts.md#要求idの不一致再使用dec-445)に対応。業務エラー全体の移行は後続。
+正本は[DELETE要求](../common/validation.md#delete要求)。実装済みの人物・参加者・科目・支払方法・レシート・振替の削除はAPIとWindows Clientを同時に更新。本文不要、更新版は単一の `revision` クエリ、レシート・振替だけが [Idempotency-Key](../common/retries.md#idempotency-keyヘッダー) を使う。旧形式だけの要求は拒否する。参加・基本権限・本人除外禁止の順序を保ち、入力の不備は対象や現在版の照合より前に通知する。既存の再送記録に使ったUUID値とハッシュは変えない。招待取消は従来どおり版・要求IDなし。この6経路のWindows側は、新しい400入力エラーを確定拒否として採用する前に、未知項目を含む全階層のキー・文字列が正しいUnicodeであることを検証する。[家計簿DELETE](ledger-management.md#家計簿apiの未対応差分)も本文不要で行版をクエリに指定し、要求IDや専用再送保証を持たない。異内容再送の422への切替と要求IDヘッダー化は[共通業務契約](contracts.md#要求idの不一致再使用dec-445)に対応。業務エラー形式は[共通契約台帳](contracts.md#problem-detailsdec-444)を参照。
