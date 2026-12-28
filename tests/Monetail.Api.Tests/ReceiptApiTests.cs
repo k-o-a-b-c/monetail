@@ -84,16 +84,26 @@ public sealed partial class ReceiptWriteApiTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExplicitFalseReplaysThePreProvisionalSuccessRecord(bool update)
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, true, true)]
+    public async Task ReplaysSuccessFromBeforeTaxWireChange(bool update, bool provisional, bool inclusive, bool halfUp)
     {
         await using var f = await RecordApiFixture.Create();
         var create = f.Input();
+        var inclusion = inclusive ? "Inclusive" : "Exclusive";
+        var rounding = halfUp ? "HalfUp" : "Floor";
+        create["taxInclusionMode"] = inclusion;
+        create["taxRoundingMode"] = rounding;
+        create["isProvisional"] = provisional;
         var id = await f.CreateReceipt(create);
-        var input = update ? f.Update(await f.Get(id)) : create;
+        var saved = await f.Get(id);
+        Assert.Equal(inclusion, saved["taxInclusionMode"]!.GetValue<string>());
+        Assert.Equal(rounding, saved["taxRoundingMode"]!.GetValue<string>());
+        var input = update ? f.Update(saved) : create;
         var key = Guid.NewGuid();
-        // #536 時点の標準入力の正規形。実装側の ReceiptPayload.Canonical は使用しない。
+        // #537 時点の正常な要求の正規形。実装側の ReceiptPayload.Canonical は使用しない。
         static string N(string value) => Guid.Parse(value).ToString("N");
         static string? Id(JsonNode? value) => value is null ? null : N(value.GetValue<string>());
         var line = Line(input);
@@ -106,24 +116,52 @@ public sealed partial class ReceiptWriteApiTests
         var canonical = JsonSerializer.Serialize(new
         {
             TransactionAt = "2026-11-10T12:34:56", ShopName = "店舗", ShopLocation = (string?)null, PaymentMethodId = N(f.Payment),
-            TaxInclusionMode = 1, TaxRoundingMode = "floor", RecurrenceInterval = (long?)null, RecurrenceUnit = (string?)null,
+            TaxInclusionMode = inclusive ? 0 : 1, TaxRoundingMode = halfUp ? "half_up" : "floor", RecurrenceInterval = (long?)null, RecurrenceUnit = (string?)null,
             Memo = (string?)null, Groups = new[] { new { Id = Id(Group(input)["groupId"]), CategoryId = N(f.Category), Memo = (string?)null, Details = new[] { detail } } }
         });
-        var legacyHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new string?[] { N(f.Ledger), update ? N(id) : null, Id(input["revision"]), canonical })));
+        string?[] parts = [N(f.Ledger), update ? N(id) : null, Id(input["revision"]), canonical];
+        if (provisional)
+            parts = [.. parts, "isProvisional:true"];
+        var legacyHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)));
         var operation = update ? "receipt.update" : "receipt.create";
         f.App.Database.Execute($"""
             INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
             VALUES('{AuthDatabaseFixture.DbUuid(key)}','{operation}','{f.App.UserId}',X'{legacyHash}','{AuthDatabaseFixture.DbUuid(id)}','2026-11-10 00:00:00')
             """);
         input["requestId"] = key.ToString("D");
+        input["taxInclusionMode"] = inclusion.ToUpperInvariant();
+        input["taxRoundingMode"] = rounding.ToLowerInvariant();
         var before = f.Snapshot();
         if (update)
             await f.Call("PUT", input, 204, "/" + id);
         else
             Assert.Equal(id, await f.CreateReceipt(input));
-        input["isProvisional"] = true;
-        await f.Call(update ? "PUT" : "POST", input, 422, update ? "/" + id : "");
+        var method = update ? "PUT" : "POST";
+        var suffix = update ? "/" + id : "";
+        input["isProvisional"] = !provisional;
+        await f.Call(method, input, 422, suffix);
+        input["isProvisional"] = provisional;
+        input["taxRoundingMode"] = halfUp ? "Floor" : "HalfUp";
+        await f.Call(method, input, 422, suffix);
+        input["taxRoundingMode"] = "half_up";
+        await f.Call(method, input, 422, suffix);
+        input["taxInclusionMode"] = inclusive ? 0 : 1;
+        Assert.Equal("taxInclusionMode", InvalidInputAssertions.ReadField(await f.Call(method, input, 400, suffix)));
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Fact]
+    public async Task TaxNameValidationFollowsTargetAuthorizationAndPrecedesRevision()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var input = f.Update(await f.Get(id));
+        input["revision"] = Guid.NewGuid().ToString("D");
+        input["taxRoundingMode"] = "half_up";
+        var before = f.Snapshot();
+        await f.Call("PUT", input, 404, "/" + Guid.NewGuid().ToString("D"));
+        var problem = await f.Call("PUT", input, 400, "/" + id);
+        Assert.Equal("taxRoundingMode", InvalidInputAssertions.ReadField(problem));
         Assert.Equal(before, f.Snapshot());
     }
 
@@ -160,6 +198,8 @@ public sealed partial class ReceiptWriteApiTests
         Assert.NotEqual(original["revision"]!.GetValue<string>(), changed["revision"]!.GetValue<string>());
         f.App.Database.Execute("CREATE TRIGGER no_parent_update BEFORE UPDATE ON ledger_receipts BEGIN SELECT RAISE(ABORT,'unchanged_parent_update'); END");
         var before = f.BusinessSnapshot(); var unchanged = f.Update(changed);
+        unchanged["taxInclusionMode"] = "EXCLUSIVE";
+        unchanged["taxRoundingMode"] = "floor";
         Line(unchanged)["taxRate"] = "010.00"; Line(unchanged)["discountRate"] = "00.0";
         Line(unchanged)["personIds"] = new JsonArray(D(f.Other), D(f.Owner));
         await f.Call("PUT", unchanged, 204, "/" + id);

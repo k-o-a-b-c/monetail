@@ -90,7 +90,7 @@ public sealed partial class ReceiptsClientTests
         var detail = JsonSerializer.SerializeToNode(Detail())!; detail["groups"] = new JsonArray();
         using var f = new Fixture(_ => Json(operation switch {
             "list" => Page([]), "detail" => detail, "suggestions" => new { suggestions = Array.Empty<string>(), hasMore = false },
-            _ => new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null }
+            _ => new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (string?)null, taxRoundingMode = (string?)null }
         }));
         switch (operation) {
             case "list": var page = await f.Api.ListReceiptsAsync(Ledger, new("all")); Assert.Empty(page.Receipts); Assert.Null(page.NextCursor); break;
@@ -107,15 +107,16 @@ public sealed partial class ReceiptsClientTests
     [InlineData("detail", "paddedUuid")] [InlineData("detail", "uuidNumber")]
     [InlineData("detail", "wrongReceipt")] [InlineData("detail", "duplicatePerson")] [InlineData("detail", "decimalNumber")]
     [InlineData("detail", "decimalPrecision")] [InlineData("detail", "decimalWhitespace")] [InlineData("detail", "fractionalQuantity")]
-    [InlineData("detail", "taxMode")] [InlineData("detail", "rounding")] [InlineData("detail", "period")] [InlineData("detail", "occurrence")]
+    [InlineData("detail", "taxMode")] [InlineData("detail", "rounding")] [InlineData("detail", "wrongCase")] [InlineData("detail", "period")] [InlineData("detail", "occurrence")]
     [InlineData("detail", "expense")]
     [InlineData("suggestions", "missing")] [InlineData("suggestions", "nullName")] [InlineData("suggestions", "duplicateName")] [InlineData("suggestions", "hasMoreString")]
-    [InlineData("autofill", "missing")] [InlineData("autofill", "emptyId")] [InlineData("autofill", "taxMode")] [InlineData("autofill", "period")]
+    [InlineData("autofill", "missing")] [InlineData("autofill", "emptyId")] [InlineData("autofill", "taxMode")] [InlineData("autofill", "legacyTaxMode")]
+    [InlineData("autofill", "period")] [InlineData("autofill", "missingTax")]
     public async Task InvalidJsonOrWireTypesDoNotBecomeUsableData(string operation, string error)
     {
         JsonNode payload = JsonSerializer.SerializeToNode(operation switch {
             "list" => Page(), "detail" => Detail(), "suggestions" => new { suggestions = new[] { "候補" }, hasMore = false },
-            _ => new { shopLocation = (string?)null, paymentMethodId = (Guid?)Payment, taxInclusionMode = (int?)0, taxRoundingMode = "floor" }
+            _ => new { shopLocation = (string?)null, paymentMethodId = (Guid?)Payment, taxInclusionMode = "Inclusive", taxRoundingMode = "Floor" }
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         if (error == "missing") payload.AsObject().Remove(operation switch { "list" => "nextCursor", "detail" => "revision", "suggestions" => "hasMore", _ => "paymentMethodId" });
         else if (operation == "list") switch (error) {
@@ -140,8 +141,9 @@ public sealed partial class ReceiptsClientTests
                 case "decimalPrecision": line["discountRate"] = "0.12345678901234567890123456789"; break;
                 case "decimalWhitespace": line["discountRate"] = " 1 "; break;
                 case "fractionalQuantity": line["quantity"] = 1.5; break;
-                case "taxMode": payload["taxInclusionMode"] = 2; break;
-                case "rounding": payload["taxRoundingMode"] = "round"; break;
+                case "taxMode": payload["taxInclusionMode"] = 1; break;
+                case "rounding": payload["taxRoundingMode"] = "half_up"; break;
+                case "wrongCase": payload["taxRoundingMode"] = "floor"; break;
                 case "period": payload["recurrenceInterval"] = 1; break;
                 case "expense":
                     line["expenseType"] = "Unknown";
@@ -157,7 +159,9 @@ public sealed partial class ReceiptsClientTests
         else switch (error) {
             case "emptyId": payload["paymentMethodId"] = Guid.Empty; break;
             case "taxMode": payload["taxInclusionMode"] = "0"; break;
+            case "legacyTaxMode": payload["taxInclusionMode"] = 0; break;
             case "period": payload["taxRoundingMode"] = null; break;
+            case "missingTax": payload.AsObject().Remove("taxRoundingMode"); break;
         }
         var text = payload.ToJsonString(); if (error == "duplicateProperty") text = text.Insert(1, "\"nextCursor\":null,");
         using var f = new Fixture(_ => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") });

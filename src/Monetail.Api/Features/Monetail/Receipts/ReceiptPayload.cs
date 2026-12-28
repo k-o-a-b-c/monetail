@@ -9,7 +9,7 @@ namespace Monetail.Api.Features.Monetail.Receipts;
 /// <summary>HTTPの型・省略・重複項目とD形式IDを検証する。業務値の検証は工程2へ渡す。</summary>
 internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid PaymentMethodId, string? Memo,
     string TransactionAt, DateTime LocalTransactionAt, string ShopName, string? ShopLocation,
-    int TaxInclusionMode, string TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit, bool IsProvisional, ReceiptPayloadGroup[] Groups)
+    TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, long? RecurrenceInterval, string? RecurrenceUnit, bool IsProvisional, ReceiptPayloadGroup[] Groups)
 {
     internal static ReceiptPayload Decode(JsonElement root, bool update, BusinessRequestId requestKey)
     {
@@ -22,9 +22,9 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         var shop = SavedText.Normalize(Text(root, "shopName")!);
         var location = OptionalSavedText(root, "shopLocation");
         var payment = Uuid(Value(root, "paymentMethodId"), "paymentMethodId");
-        var inclusion = Integer(Value(root, "taxInclusionMode"), "taxInclusionMode");
-        if (inclusion is < int.MinValue or > int.MaxValue) throw Bad("taxInclusionMode");
-        var rounding = Text(root, "taxRoundingMode"); var intervalValue = Value(root, "recurrenceInterval");
+        var inclusion = NamedValue<TaxInclusionMode>(Text(root, "taxInclusionMode")!, ignoreCase: true);
+        var rounding = NamedValue<TaxRoundingMode>(Text(root, "taxRoundingMode")!, ignoreCase: true);
+        var intervalValue = Value(root, "recurrenceInterval");
         var interval = intervalValue.ValueKind == JsonValueKind.Null ? (long?)null : Integer(intervalValue, "recurrenceInterval");
         var unit = Text(root, "recurrenceUnit", nullable: true);
         var memo = OptionalSavedText(root, "memo");
@@ -75,24 +75,20 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             }
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
-        return new(requestKey.Require(), revision, payment, memo, at, transactionAt, shop!, location, (int)inclusion, rounding!, interval, unit, provisional, groups.ToArray());
+        return new(requestKey.Require(), revision, payment, memo, at, transactionAt, shop!, location, inclusion, rounding, interval, unit, provisional, groups.ToArray());
     }
 
     internal ReceiptCalculationInput ToCalculationInput() => new(LocalTransactionAt, ShopName, ShopLocation,
-        (TaxInclusionMode)TaxInclusionMode, TaxRoundingMode switch
-        {
-            "floor" => global::Monetail.Domain.Receipts.TaxRoundingMode.Floor,
-            "half_up" => global::Monetail.Domain.Receipts.TaxRoundingMode.HalfUp,
-            _ => (global::Monetail.Domain.Receipts.TaxRoundingMode)(-1)
-        }, RecurrenceInterval, RecurrenceUnit is null ? null : NamedValue<RecurrenceUnit>(RecurrenceUnit),
+        TaxInclusionMode, TaxRoundingMode, RecurrenceInterval, RecurrenceUnit is null ? null : NamedValue<RecurrenceUnit>(RecurrenceUnit),
         Groups.Select(group => new ReceiptCalculationGroup(group.CategoryId,
             group.Details.Select(detail => new ReceiptCalculationDetail(detail.Name, detail.UnitPrice, detail.Quantity,
                 detail.DiscountAmount, detail.DiscountRate, detail.TaxRate, NamedValue<ExpenseType>(detail.ExpenseType),
                 NamedValue<OccurrenceType>(detail.OccurrenceType), detail.DisplayOrder)).ToArray())).ToArray());
 
     // 未定義値は未設定にせず、業務検証の元の位置で拒否する。
-    private static T NamedValue<T>(string name) where T : struct, Enum =>
-        Enum.TryParse<T>(name, out var value) && Enum.IsDefined(value) && value.ToString() == name
+    private static T NamedValue<T>(string name, bool ignoreCase = false) where T : struct, Enum =>
+        Enum.TryParse<T>(name, ignoreCase, out var value) &&
+        string.Equals(Enum.GetName(value), name, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
             ? value : (T)Enum.ToObject(typeof(T), -1);
 
     private static Guid Uuid(JsonElement value, string field)
@@ -158,8 +154,16 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
 
     internal string Canonical() => JsonSerializer.Serialize(new
     {
-        TransactionAt, ShopName, ShopLocation, PaymentMethodId = PaymentMethodId.ToString("N"), TaxInclusionMode,
-        TaxRoundingMode, RecurrenceInterval, RecurrenceUnit, Memo,
+        TransactionAt, ShopName, ShopLocation, PaymentMethodId = PaymentMethodId.ToString("N"),
+        // 成功記録との照合に限り、従来の数値と端数方式の文字列を使う。
+        TaxInclusionMode = (int)TaxInclusionMode,
+        TaxRoundingMode = TaxRoundingMode switch
+        {
+            global::Monetail.Domain.Receipts.TaxRoundingMode.Floor => "floor",
+            global::Monetail.Domain.Receipts.TaxRoundingMode.HalfUp => "half_up",
+            _ => null
+        },
+        RecurrenceInterval, RecurrenceUnit, Memo,
         Groups = Groups.OrderBy(g => g.CategoryId).Select(g => new
         {
             Id = g.Id?.ToString("N"), CategoryId = g.CategoryId.ToString("N"), g.Memo,

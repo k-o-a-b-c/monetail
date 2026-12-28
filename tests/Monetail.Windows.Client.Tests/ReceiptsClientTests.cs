@@ -20,7 +20,7 @@ public sealed partial class ReceiptsClientTests
     private static object Detail() => new
     {
         receiptId = Receipt, transactionAt = "2026-11-10T23:59:59", shopName = "店舗", isProvisional = false, shopLocation = (string?)null, paymentMethodId = Payment,
-        taxInclusionMode = 1, taxRoundingMode = "half_up", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null, revision = Guid.NewGuid(),
+        taxInclusionMode = "Exclusive", taxRoundingMode = "HalfUp", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null, revision = Guid.NewGuid(),
         groups = new[] { new { groupId = Guid.NewGuid(), categoryId = Guid.NewGuid(), memo = (string?)null, details = new[] {
             new { detailId = Guid.NewGuid(), displayOrder = 7, name = "非課税", unitPrice = -100, quantity = 2, discountAmount = -3, discountRate = "12.50", taxRate = (string?)null,
                 expenseType = "Excluded", occurrenceType = "Irregular", memo = (string?)null, personIds = Array.Empty<Guid>() },
@@ -59,7 +59,7 @@ public sealed partial class ReceiptsClientTests
     public async Task SuggestionsAndAutofillPreserveRawStringsAndAllNullableFields()
     {
         using var f = new Fixture(request => request.RequestUri!.AbsolutePath.EndsWith("/receipts/autofill", StringComparison.Ordinal)
-            ? Json(new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null })
+            ? Json(new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (string?)null, taxRoundingMode = (string?)null })
             : Json(new { suggestions = new[] { "スーパー", "ｽｰﾊﾟｰ" }, hasMore = false }));
         foreach (var kind in Enum.GetValues<ReceiptSuggestionKind>())
         {

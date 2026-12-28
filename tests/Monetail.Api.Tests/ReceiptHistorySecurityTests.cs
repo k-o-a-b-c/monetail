@@ -44,13 +44,13 @@ public sealed partial class ReceiptSuggestionsApiTests
         Assert.True(probe.Committed);
         Assert.Equal(D(f.Payment), current["paymentMethodId"]?.GetValue<string>());
         Assert.Equal("本人の支店", current["shopLocation"]?.GetValue<string>());
-        Assert.Equal(0, current["taxInclusionMode"]!.GetValue<int>());
+        Assert.Equal("Inclusive", current["taxInclusionMode"]!.GetValue<string>());
 
         var next = await HistoryGet(f, "autofill", AutofillQuery(), client: client);
         Assert.Equal(change == "person" ? D(f.OtherPayment) : null, next["paymentMethodId"]?.GetValue<string>());
         Assert.Equal(change switch { "person" => "別人の支店", "role" => "変更後の支店", _ => null },
             next["shopLocation"]?.GetValue<string>());
-        Assert.Equal(1, next["taxInclusionMode"]!.GetValue<int>());
+        Assert.Equal("Exclusive", next["taxInclusionMode"]!.GetValue<string>());
     }
 
     [Theory]

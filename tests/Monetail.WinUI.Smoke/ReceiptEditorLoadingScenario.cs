@@ -37,8 +37,8 @@ public partial class App
             // 実APIと同じくDecimalは文字列、日時はオフセットなし、NULLは省略しない。
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new {
                 info.ReceiptId, transactionAt = info.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
-                info.ShopName, info.ShopLocation, info.PaymentMethodId, info.IsProvisional, TaxInclusionMode = (int)info.TaxInclusionMode,
-                TaxRoundingMode = info.TaxRoundingMode == TaxRoundingMode.Floor ? "floor" : "half_up",
+                info.ShopName, info.ShopLocation, info.PaymentMethodId, info.IsProvisional, TaxInclusionMode = info.TaxInclusionMode.ToString(),
+                TaxRoundingMode = info.TaxRoundingMode.ToString(),
                 info.RecurrenceInterval, RecurrenceUnit = info.RecurrenceUnit?.ToString(), info.Memo, info.Revision,
                 groups = info.Groups.Select(g => new { g.GroupId, g.CategoryId, g.Memo, details = g.Details.Select(d => new {
                     d.DetailId, d.DisplayOrder, d.Name, d.UnitPrice, d.Quantity, d.DiscountAmount,

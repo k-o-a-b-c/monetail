@@ -181,8 +181,8 @@ public sealed partial class ReceiptWriteApiTests
                   "isProvisional": false,
                   "shopLocation": null,
                   "paymentMethodId": "f05f0ba4-9ce8-4e16-b468-1641317b7c55",
-                  "taxInclusionMode": 1,
-                  "taxRoundingMode": "half_up",
+                  "taxInclusionMode": "Exclusive",
+                  "taxRoundingMode": "HalfUp",
                   "recurrenceInterval": 2,
                   "recurrenceUnit": "Month",
                   "memo": null,
@@ -220,8 +220,8 @@ public sealed partial class ReceiptWriteApiTests
                   "isProvisional": false,
                   "shopLocation": null,
                   "paymentMethodId": "f05f0ba4-9ce8-4e16-b468-1641317b7c55",
-                  "taxInclusionMode": 0,
-                  "taxRoundingMode": "half_up",
+                  "taxInclusionMode": "Inclusive",
+                  "taxRoundingMode": "HalfUp",
                   "recurrenceInterval": 2,
                   "recurrenceUnit": "Month",
                   "memo": null,
@@ -283,7 +283,7 @@ public sealed partial class ReceiptWriteApiTests
         using var response = await f.Client.SendAsync(message);
         Assert.Equal(status, (int)response.StatusCode);
         if (method == "POST") Assert.EndsWith("/" + receipt, response.Headers.Location!.OriginalString);
-        body["taxRoundingMode"] = "floor";
+        body["taxRoundingMode"] = "Floor";
         var conflict = (await f.Call(method, body, 422, suffix))!;
         Assert.Equal(BusinessRequest.ConflictType, conflict["type"]!.GetValue<string>());
         Assert.Equal(before, f.Snapshot());
@@ -434,7 +434,10 @@ public sealed partial class ReceiptWriteApiTests
 
     [Theory]
     [InlineData("taxInclusionMode", "0", "taxInclusionMode")]
-    [InlineData("taxRoundingMode", "FLOOR", "taxRoundingMode")]
+    [InlineData("taxRoundingMode", "half_up", "taxRoundingMode")]
+    [InlineData("taxRoundingMode", " Floor ", "taxRoundingMode")]
+    [InlineData("taxInclusionMode", "Inclusive, Exclusive", "taxInclusionMode")]
+    [InlineData("taxInclusionMode", "undefined", "taxInclusionMode")]
     [InlineData("taxRoundingMode", null, "taxRoundingMode")]
     [InlineData("expenseType", "0", "groups[0].details[0].expenseType")]
     [InlineData("expenseType", " Fixed ", "groups[0].details[0].expenseType")]

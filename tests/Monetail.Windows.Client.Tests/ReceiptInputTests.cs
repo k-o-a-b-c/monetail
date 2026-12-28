@@ -54,7 +54,7 @@ public sealed partial class ReceiptsClientTests
                 return Json(new { suggestions = Array.Empty<string>(), hasMore = false });
             }
             Assert.Equal(text, query["shopName"]); Assert.Single(query);
-            return Json(new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (int?)null, taxRoundingMode = (string?)null });
+            return Json(new { shopLocation = (string?)null, paymentMethodId = (Guid?)null, taxInclusionMode = (string?)null, taxRoundingMode = (string?)null });
         });
         await f.Api.ListReceiptsAsync(Ledger, new("all", q: "", cursor: ""));
         await f.Api.GetReceiptSuggestionsAsync(Ledger, new(ReceiptSuggestionKind.ShopLocation, " すーぱー ", q: text));
@@ -86,13 +86,14 @@ public sealed partial class ReceiptsClientTests
     }
 
     [Theory]
-    [InlineData(false, 0, "floor")] [InlineData(true, 1, "half_up")]
-    public async Task AutofillReadsNullableAndPresentPaymentWithoutChoosingAnother(bool payment, int mode, string rounding)
+    [InlineData(false, TaxInclusionMode.Inclusive, TaxRoundingMode.Floor)]
+    [InlineData(true, TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp)]
+    public async Task AutofillReadsNullableAndPresentPaymentWithoutChoosingAnother(bool payment, TaxInclusionMode mode, TaxRoundingMode rounding)
     {
-        using var f = new Fixture(_ => Json(new { shopLocation = " 店舗所在地 ", paymentMethodId = payment ? (Guid?)Payment : null, taxInclusionMode = mode, taxRoundingMode = rounding }));
+        using var f = new Fixture(_ => Json(new { shopLocation = " 店舗所在地 ", paymentMethodId = payment ? (Guid?)Payment : null, taxInclusionMode = mode.ToString(), taxRoundingMode = rounding.ToString() }));
         var result = await f.Api.GetReceiptAutofillAsync(Ledger, new("店舗"));
         Assert.Equal(" 店舗所在地 ", result.ShopLocation);
-        Assert.Equal(payment ? (Guid?)Payment : null, result.PaymentMethodId); Assert.Equal(mode, (int?)result.TaxInclusionMode); Assert.Equal(rounding is null ? (TaxRoundingMode?)null : rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp, result.TaxRoundingMode);
+        Assert.Equal(payment ? (Guid?)Payment : null, result.PaymentMethodId); Assert.Equal(mode, result.TaxInclusionMode); Assert.Equal(rounding, result.TaxRoundingMode);
     }
 
     [Theory]
