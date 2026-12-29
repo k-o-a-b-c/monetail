@@ -5,6 +5,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Views.Transfers;
 using Monetail.Windows.Client.Transport;
 using Windows.Foundation;
@@ -126,27 +127,63 @@ public partial class App
         SendTransferMouse(0x0800, unchecked((uint)-120));
         await FinishPage(5);
 
-        await NearEnd();
         pageGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var bar = All(scroll).OfType<ScrollBar>().First(b => b.Orientation == Orientation.Vertical);
-        // 標準テンプレートには水平Thumbもある。ホバーで表示された垂直Thumbを操作する。
         var thumb = All(bar).OfType<Thumb>().Single(t => t.Name == "VerticalThumb");
-        await PositionTransferPointer(root, bar, bar.ActualWidth / 2, bar.ActualHeight / 2);
-        await Wait(() => thumb.IsLoaded && thumb.ActualHeight > 0 && thumb.Opacity > 0.9);
-        await PositionTransferPointer(root, thumb, thumb.ActualWidth / 2, thumb.ActualHeight / 2);
-        SendTransferMouse(0x0002);
+        // 30 DIP手前では長い一覧のThumb移動量が1物理画素未満になり得る。
+        // 末尾を許さず、復元先とスクロールバーの実位置が一致してからドラッグする。
+        var targetOffset = Math.Floor(scroll.ScrollableHeight * 0.85);
+        double startOffset = -1, dragDelta = 0;
+        ReceiptScreenPoint start = default, end = default;
+        var pressed = false;
+        var released = false;
+        PointerEventHandler press = (_, _) => pressed = true;
+        PointerEventHandler release = (_, _) => released = true;
+        void Drag(object sender, DragDeltaEventArgs args) => dragDelta += args.VerticalChange;
+        thumb.AddHandler(UIElement.PointerPressedEvent, press, true);
+        thumb.AddHandler(UIElement.PointerReleasedEvent, release, true);
+        thumb.DragDelta += Drag;
         try
         {
-            await Wait(() => (bool)ViewportValue(view, "scrollIntent")! || model.IsLoading);
-            if (!model.IsLoading)
-                SendTransferMouse(0x0001, deltaY: 20);
-            await Wait(() => model.IsLoading && reads.Count == 6);
+            model.ViewPosition = new(scroll.HorizontalOffset, targetOffset);
+            view.RestorePosition();
+            await Wait(() => Math.Abs(scroll.VerticalOffset - targetOffset) <= 1 &&
+                Math.Abs(bar.Value - targetOffset) <= 1 && !model.IsLoading);
+            await PositionTransferPointer(root, bar, bar.ActualWidth / 2, bar.ActualHeight / 2);
+            await Wait(() => thumb.IsLoaded && thumb.ActualHeight > 0 && thumb.Opacity > 0.9);
+            start = await PositionTransferPointer(root, thumb, thumb.ActualWidth / 2, thumb.ActualHeight / 2);
+            end = TransferScreenPoint(root, bar, bar.ActualWidth / 2, bar.ActualHeight - 1);
+            startOffset = scroll.VerticalOffset;
+            if (Math.Abs(startOffset - targetOffset) > 1 || end.Y - start.Y < 10 ||
+                reads.Count != 5 || model.NextCursor != "500" || model.IsLoading)
+                throw new InvalidOperationException("垂直Thumbの操作前提が成立していません。");
+            SendTransferMouse(0x0002);
+            try
+            {
+                await Wait(() => pressed);
+                if (reads.Count != 5 || model.IsLoading)
+                    throw new InvalidOperationException("ドラッグ移動前に次ページが要求されました。");
+                // 速度やマウス加速に依存せず、実カーソルを下端へ一度だけ移す。
+                if (!SetCursorPos(start.X, end.Y))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                await Wait(() => dragDelta > 0 && scroll.VerticalOffset > startOffset + 1);
+            }
+            finally
+            {
+                SendTransferMouse(0x0004);
+            }
+            await Wait(() => released && model.IsLoading && reads.Count == 6);
         }
-        catch (OperationCanceledException error)
+        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException or Win32Exception)
         {
-            throw new InvalidOperationException($"垂直Thumb操作後: offset={scroll.VerticalOffset}/{scroll.ScrollableHeight}, value={bar.Value}/{bar.Maximum}, thumb={thumb.ActualWidth}x{thumb.ActualHeight}, intent={ViewportValue(view, "scrollIntent")}, queued={ViewportValue(view, "queuedUserScroll")}, reads={string.Join(',', reads)}", error);
+            throw new InvalidOperationException($"垂直Thumb: target={targetOffset}; start={startOffset}; offset={scroll.VerticalOffset}/{scroll.ScrollableHeight}; value={bar.Value}/{bar.Maximum}; point=({start.X},{start.Y})→({start.X},{end.Y}); thumb={thumb.ActualWidth}x{thumb.ActualHeight}; pressed={pressed}; delta={dragDelta}; released={released}; cursor={model.NextCursor}; reads={string.Join(',', reads)}", error);
         }
-        finally { SendTransferMouse(0x0004); }
+        finally
+        {
+            thumb.RemoveHandler(UIElement.PointerPressedEvent, press);
+            thumb.RemoveHandler(UIElement.PointerReleasedEvent, release);
+            thumb.DragDelta -= Drag;
+        }
         await FinishPage(6);
 
         await NearEnd();
@@ -199,9 +236,16 @@ public partial class App
     {
         await Wait(() => target.IsLoaded && target.ActualWidth > 0 && target.ActualHeight > 0);
         await ActivateReceiptInputWindowAsync();
+        var point = TransferScreenPoint(root, target, x, y);
+        if (!SetCursorPos(point.X, point.Y))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return point;
+    }
+    private ReceiptScreenPoint TransferScreenPoint(FrameworkElement root, FrameworkElement target, double x, double y)
+    {
         var logical = target.TransformToVisual(root).TransformPoint(new Point(x, y));
         var point = new ReceiptScreenPoint { X = (int)Math.Round(logical.X * root.XamlRoot.RasterizationScale), Y = (int)Math.Round(logical.Y * root.XamlRoot.RasterizationScale) };
-        if (!ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(window!), ref point) || !SetCursorPos(point.X, point.Y))
+        if (!ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(window!), ref point))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         var area = DisplayArea.GetFromWindowId(window!.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         if (logical.X < 0 || logical.Y < 0 || logical.X >= root.ActualWidth || logical.Y >= root.ActualHeight ||

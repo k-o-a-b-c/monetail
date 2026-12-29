@@ -169,7 +169,7 @@ $paths = @{
 
 通常の全件スモークは撮影せず、選択実行の回帰検証が撮影機能を確認する。レビュー用の画像は必要時に合成データで撮影し、環境・DPI・サイズ・フォント差を記録する。Actionsで撮る場合は[WinUI 3 foundation](../.github/workflows/winui.yml)を既存ブランチで `capture=true` として手動実行する。レビュー用の撮影結果は通常検証の成功記録に登録しない。
 
-科目日付フォーカス・振替の遅延補完の安定性を確認するPRでは、作成時または次のpush前に本文に `[repeat-winui-inputs]` を付ける。本文編集だけではCIを起動しない。PRのCI計画はこの指定がある場合に限り、差分が文書だけでもWinUIを対象に加え、WinUIの成功記録を再利用しない。他のジョブの選択・成功記録には影響しない。WinUIジョブで通常の全件検証に加え、`categories` と `transfer-suggestions` をそれぞれ10回、個別の新規プロセスで実行する。最初の失敗で停止し、途中までの診断と回別の結果を残す。成功するまでの再試行や通常CIの恒常的な反復は行わない。
+科目日付フォーカス・振替の遅延補完・振替一覧の垂直スクロールバー操作の安定性を確認するPRでは、作成時または次のpush前に本文に `[repeat-winui-inputs]` を付ける。本文編集だけではCIを起動しない。PRのCI計画はこの指定がある場合に限り、差分が文書だけでもWinUIを対象に加え、WinUIの成功記録を再利用しない。他のジョブの選択・成功記録には影響しない。WinUIジョブで通常の全件検証に加え、`categories`・`transfer-suggestions`・`transfer-list` をそれぞれ10回、個別の新規プロセスで実行する。最初の失敗で停止し、途中までの診断と回別の結果を残す。成功するまでの再試行や通常CIの恒常的な反復は行わない。
 
 参加者の認証復帰を調査する場合は、そのシナリオだけを `-RepeatParticipantRecovery`（直接起動は `--repeat-participant-recovery`）で5回反復する。通常CIは1セット。`ui-invoke.txt` のinvoke番号からUIAの `target/create_peer/get_pattern/invoke_provider/returned` とダイアログの開閉を照合する。Invokeは[ButtonAutomationPeer](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.automation.peers.buttonautomationpeer?view=windows-app-sdk-1.8)を使う。
 
