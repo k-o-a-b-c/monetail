@@ -320,7 +320,10 @@ public partial class App
         };
         var owner = Find<ComboBox>(root, "ReceiptOwner");
         owner.SelectedItem = owner.Items.Cast<RecordFilterChoice>().Single(choice => choice.Id == masters.Mine);
-        await Wait(() => receiptReads.Count == 1 && home.Receipts.IsLoading && home.Transfers.HasLoaded);
+        await Wait(() => receiptReads.Count == 1 && home.Receipts.IsLoading);
+        // 認証通信は直列。実GETの到達後にVM境界で離脱時と同じ中断を作り、振替詳細GETの枠を空ける。
+        home.Receipts.Suspend();
+        await Wait(() => home.Transfers.HasLoaded && !home.Receipts.IsLoading);
         await editorWindow.OpenTransferEditorAsync(saved.TransferId);
         await Wait(() => TransferEditing is not null);
         var context = TransferView.ViewModel!.Context!;
