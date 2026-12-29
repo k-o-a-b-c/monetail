@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Input;
 using Monetail.WinUI.Views.Ledgers;
@@ -109,7 +108,7 @@ public partial class App
                 close.Content is "結果未確認のまま閉じる" && dialog.IsEnabled);
             var message = All(notice).OfType<TextBlock>().First(t => t.Text == notice.Message);
             message.FontSize *= 2;
-            layout.Add(await MeasureCreationMessage(message, scroll));
+            layout.Add(await MeasureCreationMessage(message, scroll, notice));
             foreach (var button in new[] { create, close })
             {
                 var label = All(button).OfType<TextBlock>().FirstOrDefault(t => t.Text == (string)button.Content);
@@ -121,13 +120,15 @@ public partial class App
                 var top = button.TransformToVisual(null).TransformPoint(new Point());
                 var innerWidth = button.ActualWidth - button.Padding.Left - button.Padding.Right;
                 var innerHeight = button.ActualHeight - button.Padding.Top - button.Padding.Bottom;
-                var fit = MeasureCreationText(label, button,
-                    new Rect(button.Padding.Left, button.Padding.Top, innerWidth, innerHeight));
+                var bounds = label.TransformToVisual(button).TransformBounds(new Rect(0, 0, label.ActualWidth, label.ActualHeight));
+                var inner = new Rect(button.Padding.Left, button.Padding.Top, innerWidth, innerHeight);
+                var fits = InsideCreationBounds(bounds, inner) && !label.IsTextTrimmed &&
+                    (button != close || label.TextWrapping != TextWrapping.NoWrap && label.MaxLines == 0);
                 var window = root.XamlRoot.Size;
-                layout.Add((fit.Fits && button.IsEnabled && label.FontSize == button.FontSize &&
+                layout.Add((fits && button.IsEnabled && label.FontSize == button.FontSize &&
                     top.X >= -1 && top.Y >= -1 && top.X + button.ActualWidth <= window.Width + 1 &&
                     top.Y + button.ActualHeight <= window.Height + 1,
-                    $"{button.Name}: {fit.Details}, button={button.ActualWidth}x{button.ActualHeight}@{top.X},{top.Y}, window={window}"));
+                    $"{button.Name}: label={bounds}, inner={inner}, wrap={label.TextWrapping}, trimmed={label.IsTextTrimmed}, button={button.ActualWidth}x{button.ActualHeight}@{top.X},{top.Y}, window={window}"));
             }
             Check(layout.All(item => item.Fits), "狭幅・2倍文字でエラー、結果不明通知、再試行・閉じるの両ボタンを全文読める: " +
                 string.Join("; ", layout.Select(item => $"{(item.Fits ? "OK" : "NG")} {item.Details}")));
@@ -155,13 +156,19 @@ public partial class App
         }
     }
 
-    private static async Task<(bool Fits, string Details)> MeasureCreationMessage(TextBlock text, ScrollViewer scroll)
+    private static async Task<(bool Fits, string Details)> MeasureCreationMessage(TextBlock text, ScrollViewer scroll, FrameworkElement? container = null)
     {
         // 1画面に収まらない通知も、先頭から末尾まで縦スクロールで読めればよい。
         text.UpdateLayout();
         var height = text.ActualHeight;
         var width = text.ActualWidth;
-        var fit = MeasureCreationText(text, text, new Rect(0, 0, width, height));
+        var bounds = new Rect(0, 0, width, height);
+        var fits = width > 0 && height > 0 && text.TextWrapping != TextWrapping.NoWrap && text.MaxLines == 0 &&
+            !text.IsTextTrimmed && double.IsNaN(text.Height) &&
+            text.DesiredSize.Height - text.Margin.Top - text.Margin.Bottom <= height + 1;
+        if (container is not null)
+            fits &= InsideCreationBounds(text.TransformToVisual(container).TransformBounds(bounds),
+                new Rect(0, 0, container.ActualWidth, container.ActualHeight));
         async Task<(bool Visible, string Bounds)> Edge(double y)
         {
             text.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, TargetRect = new Rect(0, y, width, 1) });
@@ -173,44 +180,13 @@ public partial class App
         }
         var start = await Edge(0);
         var end = await Edge(Math.Max(0, height - 1));
-        return (fit.Fits && start.Visible && end.Visible,
-            $"{text.Name}: {fit.Details}, viewport={scroll.ViewportWidth}x{scroll.ViewportHeight}, " +
+        return (fits && start.Visible && end.Visible,
+            $"{text.Name}: text={bounds}, desired={text.DesiredSize}, wrap={text.TextWrapping}, maxLines={text.MaxLines}, " +
+            $"trimmed={text.IsTextTrimmed}, viewport={scroll.ViewportWidth}x{scroll.ViewportHeight}, " +
             $"extent={scroll.ExtentWidth}x{scroll.ExtentHeight}, first={start.Bounds}, last={end.Bounds}");
     }
 
-    private static (bool Fits, string Details) MeasureCreationText(TextBlock text, FrameworkElement host, Rect available)
-    {
-        // 別のTextBlockへ実幅を渡すと、折返し境界の丸めや継承設定で行数が変わる。
-        // 製品上の実際の文字配置を取得し、省略だけでなく親によるクリップも検出する。
-        var run = text.Inlines.OfType<Run>().SingleOrDefault();
-        if (run is null || run.Text != text.Text || run.Text.Length == 0)
-            return (false, "表示中のラベル全文の位置を取得できない");
-        var start = run.ContentStart;
-        text.UpdateLayout();
-        var transform = text.TransformToVisual(host);
-        var fits = !text.IsTextTrimmed;
-        var left = double.PositiveInfinity;
-        var right = double.NegativeInfinity;
-        var top = double.PositiveInfinity;
-        var bottom = double.NegativeInfinity;
-        for (var i = 0; i < run.Text.Length; i++)
-        {
-            var leading = start.GetPositionAtOffset(i, LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Forward);
-            var trailing = start.GetPositionAtOffset(i + 1, LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Backward);
-            fits &= leading.Height > 0 && trailing.Height > 0;
-            foreach (var edge in new[] { leading, trailing })
-            {
-                var a = transform.TransformPoint(new Point(edge.X, edge.Y));
-                var b = transform.TransformPoint(new Point(edge.X, edge.Y + edge.Height));
-                left = Math.Min(left, a.X);
-                right = Math.Max(right, a.X);
-                top = Math.Min(top, a.Y);
-                bottom = Math.Max(bottom, b.Y);
-            }
-        }
-        return (fits && left >= available.X - 1 && right <= available.X + available.Width + 1 &&
-            top >= available.Y - 1 && bottom <= available.Y + available.Height + 1,
-            $"font={text.FontSize}, wrap={text.TextWrapping}, maxLines={text.MaxLines}, trimmed={text.IsTextTrimmed}, " +
-            $"available={available}, glyphEdges=({left},{top})–({right},{bottom})");
-    }
+    private static bool InsideCreationBounds(Rect actual, Rect available) =>
+        actual.Width > 0 && actual.Height > 0 && actual.X >= available.X - 1 && actual.Y >= available.Y - 1 &&
+        actual.Right <= available.Right + 1 && actual.Bottom <= available.Bottom + 1;
 }
