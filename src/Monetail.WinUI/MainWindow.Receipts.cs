@@ -60,7 +60,7 @@ public sealed partial class MainWindow
             RecordPage?.SetViewModel(null);
     }
 
-    private void ReceiptMasterChanged(MonetailApiClient api, Guid ledger, long version)
+    private async void ReceiptMasterChanged(MonetailApiClient api, Guid ledger, long version)
     {
         if (!DispatcherQueue.HasThreadAccess)
         {
@@ -73,10 +73,13 @@ public sealed partial class MainWindow
         management?.Context.RefreshPermissions();
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();
-        recordHome?.MastersChanged(ledger);
+        var home = recordHome;
+        var filtersChanged = home?.MastersChanged(ledger) == true;
         ReturnFromLostAdministration();
         UpdateReceiptActions();
         UpdateTransferActions();
+        if (filtersChanged && ReferenceEquals(home, recordHome) && IsRecordPageVisible && !RecordEditorActive && RecordPage is { } page)
+            await page.RefreshMasterFiltersAsync();
     }
 
     private async void ReceiptListChanged(object? sender, PropertyChangedEventArgs args)

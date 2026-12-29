@@ -49,17 +49,17 @@ public sealed partial class TransferListViewModel(
         PeopleRequestException or PaymentMethodRequestException => "マスタ情報を取得できませんでした。参加状態と権限を確認してください。",
         _ => "振替を取得できませんでした"
     };
-    private TransferListQuery? conditions;
-    protected override bool HasQuery => conditions is not null;
-    public Task StartAsync(TransferListQuery query, CancellationToken token = default) =>
-        FailedSavedTarget is Guid id && query == conditions
+    internal TransferListQuery? Conditions { get; private set; }
+    protected override bool HasQuery => Conditions is not null;
+    public Task StartAsync(TransferListQuery query, CancellationToken token = default, bool keepSelection = false) =>
+        FailedSavedTarget is Guid id && query == Conditions
             ? ReadSavedMonthAsync(query, id, token)
-            : StartReadAsync(query, token);
+            : StartReadAsync(query, token, keepSelection && query == Conditions ? SelectedTransferId ?? SelectionAfterLoad : null);
 
-    private Task StartReadAsync(TransferListQuery query, CancellationToken token, Guid? selectAfterLoad = null)
+    private Task StartReadAsync(TransferListQuery query, CancellationToken token, Guid? selectAfterLoad = null, bool showSaved = false)
     {
-        ResetPages(selectAfterLoad);
-        conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q);
+        ResetPages(selectAfterLoad, showSaved);
+        Conditions = new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q);
         return ReadAsync(false, token);
     }
 
@@ -71,13 +71,13 @@ public sealed partial class TransferListViewModel(
     private Task ReadSavedMonthAsync(TransferListQuery query, Guid id, CancellationToken token)
     {
         if (query.Month == "all") throw new ArgumentException("保存した振替の取引月が必要です。", nameof(query));
-        return StartReadAsync(query, token, id);
+        return StartReadAsync(query, token, id, showSaved: true);
     }
 
     protected override TransferListItem? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row.TransferId == id);
     protected override async Task<CursorPage<TransferListItem>> LoadPageAsync(string? cursor, CancellationToken token)
     {
-        var query = conditions!;
+        var query = Conditions!;
         var page = await load(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, cursor), token);
         return new(page.Transfers.Select(row => new TransferListItem(row, paymentName)), page.NextCursor);
     }

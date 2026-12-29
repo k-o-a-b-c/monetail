@@ -65,7 +65,9 @@ public partial class App
         window!.AppWindow.ResizeClient(new SizeInt32(760, 620)); await Settle();
         Check(filter.ScrollableWidth > 0 && Find<StackPanel>(root, "RecordFilterRow").Orientation == Orientation.Horizontal && owner.Visibility == Visibility.Visible && payment.Visibility == Visibility.Visible,
             "狭幅でも全項目を1行のまま維持しフィルター内だけ横スクロール");
-        filter.ChangeView(0, null, null, true); Find<Button>(root, "RecordMonthApply").Focus(FocusState.Keyboard);
+        Check(All(Find<StackPanel>(root, "RecordFilterRow")).OfType<Button>().Count(b => Equals(b.Content, "検索")) == 1,
+            "記録の検索ボタンは年月とキーワードに共通の1個");
+        filter.ChangeView(0, null, null, true); Find<Button>(root, "ReceiptNextMonth").Focus(FocusState.Keyboard);
         FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = root }); await Settle();
         FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = root });
         await Wait(() => { var p = payment.TransformToVisual(filter).TransformPoint(new Point()); return filter.HorizontalOffset > 0 && p.X >= -1 && p.X + payment.ActualWidth <= filter.ViewportWidth + 1; });
@@ -76,9 +78,10 @@ public partial class App
         window.AppWindow.ResizeClient(new SizeInt32(1100, 780)); await Settle();
         var month = Find<TextBox>(root, "ReceiptMonth"); var keyword = Find<TextBox>(root, "RecordKeyword");
         var current = DateTime.Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-        month.Text = "bad"; await InvokeAsync(() => Find<Button>(root, "RecordMonthApply"));
+        month.Text = "bad"; await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch"));
         Check(transfers.Count == 1 && receipts.Count == 1 && Find<TextBlock>(root, "ReceiptMonthError").Visibility == Visibility.Visible, "不正共通年月は両APIを呼ばず近傍エラー");
-        month.Text = "2027-01"; keyword.Text = "未確定";
+        var next = DateTime.Now.AddMonths(1).ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        month.Text = next; keyword.Text = "未確定";
         payment.SelectedItem = payment.Items.Cast<Monetail.Windows.Presentation.Workspace.RecordFilterChoice>().Single(v => v.Id == masters.ActiveId);
         await Wait(() => window.ReceiptHomeReady && transfers.Count == 2 && receipts.Count == 2);
         owner.SelectedItem = owner.Items.Cast<Monetail.Windows.Presentation.Workspace.RecordFilterChoice>().Single(v => v.Id == masters.Other);
@@ -86,17 +89,25 @@ public partial class App
         var values = TransferQueryValues(transfers[^1]);
         Check(values["month"] == current && values["q"] == "" && values["ownerPersonId"] == masters.Other.ToString("D") && values["paymentMethodId"] == masters.ActiveId.ToString("D") && ((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)payment.SelectedItem).Id == masters.ActiveId,
             "人物・支払方法は独立ANDで両一覧へ適用し未確定年月や名前を確定しない");
-        await InvokeAsync(() => Find<Button>(root, "RecordMonthApply")); await Wait(() => window.ReceiptHomeReady && transfers.Count == 4 && receipts.Count == 4);
-        Check(TransferQueryValues(transfers[^1])["month"] == "2027-01" && TransferQueryValues(transfers[^1])["q"] == "" && TransferQueryValues(receipts[^1])["q"] == "" && keyword.Text == "未確定",
+        await FocusTransferControl(month);
+        await PressReceiptKey(0x0D);
+        await Wait(() => window.ReceiptHomeReady && transfers.Count == 4 && receipts.Count == 4);
+        Check(TransferQueryValues(transfers[^1])["month"] == next && TransferQueryValues(transfers[^1])["q"] == "" && TransferQueryValues(receipts[^1])["q"] == "" && keyword.Text == "未確定",
             "共通年月だけの確定はキーワード下書きを確定しない");
+        Check(!TransferQueryValues(transfers[^1]).ContainsKey("paymentMethodId") &&
+            TransferQueryValues(transfers[^1])["ownerPersonId"] == masters.Other.ToString("D") &&
+            !payment.Items.Cast<Monetail.Windows.Presentation.Workspace.RecordFilterChoice>().Any(v => v.Id == masters.ActiveId),
+            "適用月の期間外になった支払方法だけ解除してから一覧を各1回取得");
         await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch"));
         await Wait(() => window.ReceiptHomeReady && receipts.Count == 5 && transfers.Count == 5);
         Check(TransferQueryValues(receipts[^1])["q"] == "未確定" && TransferQueryValues(transfers[^1])["q"] == "未確定",
             "共通キーワードの確定は店名と振替名の両方へ適用して各一覧を再取得");
         Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true; await Wait(() => window.ReceiptHomeReady && transfers.Count == 6 && receipts.Count == 6);
-        Check(TransferQueryValues(transfers[^1])["month"] == "all" && !month.IsEnabled, "全期間は両一覧へ共通適用し年月操作を無効化");
+        Check(TransferQueryValues(transfers[^1])["month"] == "all" && !month.IsEnabled &&
+            payment.Items.Cast<Monetail.Windows.Presentation.Workspace.RecordFilterChoice>().Any(v => v.Id == masters.ActiveId) &&
+            !TransferQueryValues(transfers[^1]).ContainsKey("paymentMethodId"), "全期間は期間外候補を含むが解除済みの条件を復元しない");
         Find<RadioButton>(root, "RecordMonthPeriod").IsChecked = true; await Wait(() => window.ReceiptHomeReady && transfers.Count == 7 && receipts.Count == 7);
-        Check(TransferQueryValues(transfers[^1])["month"] == "2027-01" && ((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)owner.SelectedItem).Id == masters.Other, "月指定復帰は保持年月・人物・支払方法を維持");
+        Check(TransferQueryValues(transfers[^1])["month"] == next && ((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)owner.SelectedItem).Id == masters.Other, "月指定復帰は保持年月・人物・支払方法を維持");
         count = 101;
         await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch"));
         await Wait(() => list.Items.Count == 101 && window.TransferHomeReady);
@@ -121,6 +132,9 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "TransferNextRetry")); await Wait(() => list.Items.Count == 101 && !state.IsLoading);
         Check(ReferenceEquals(list.SelectedItem, first) && transfers[^1] == transfers[failures - 1], "異常なカーソル応答の明示再試行は同じカーソル・選択を維持して末尾へ追記");
         await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch")); await Wait(() => list.Items.Count == 100 && !state.IsLoading);
+        Check(list.SelectedItem is Monetail.Windows.Presentation.Transfers.TransferListItem retained &&
+            retained.TransferId == first.TransferId && !ReferenceEquals(first, retained) && transfers.Count == failures + 3 &&
+            !TransferQueryValues(transfers[^1]).ContainsKey("cursor"), "同条件で全期間を再検索すると先頭1回で同じIDの新しい行を選択する");
         cursorErrorField = "cursor";
         var beforeRecovery = transfers.Count;
         await state.ObserveViewportAsync(79, true, true);

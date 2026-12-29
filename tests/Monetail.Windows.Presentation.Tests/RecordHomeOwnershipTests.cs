@@ -327,6 +327,101 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(endpoint == "receipts" ? 1 : 0, fixture.Count("receipts"));
     }
 
+    [Fact]
+    public async Task AppliedMonthBoundsAndAllPeriodsFilterEachMasterIndependently()
+    {
+        using var fixture = new Fixture();
+        var mine = fixture.People.People[0] with { ValidTo = new(2026, 11, 1) };
+        var other = mine with { PersonId = Guid.NewGuid(), Name = "別人", ValidFrom = new(2026, 11, 30), ValidTo = null };
+        var former = other with { PersonId = Guid.NewGuid(), Name = "期間外", ValidTo = new(2026, 10, 31), ValidFrom = null };
+        var method = new PaymentMethodInfo(Guid.NewGuid(), former.PersonId, "有効な方法", new(2026, 11, 30), new(2026, 11, 30), Guid.NewGuid());
+        var future = method with { PaymentMethodId = Guid.NewGuid(), OwnerPersonId = mine.PersonId, Name = "翌月", ValidFrom = new(2026, 12, 1), ValidTo = null };
+        var cache = fixture.Cache;
+        cache.ConfirmPermissions(cache.Capture(), fixture.Ledger, new(LedgerRole.Admin, mine.PersonId), default);
+        cache.UpdatePeople(cache.Capture(), fixture.Ledger, new([other, former, mine], Guid.NewGuid()));
+        cache.UpdatePayments(cache.Capture(), fixture.Ledger, new([future, method], []));
+        using var home = fixture.Create();
+        await home.StartAsync();
+        Assert.Equal(new Guid?[] { null, mine.PersonId, other.PersonId }, home.Owners.Select(p => p.Id));
+        Assert.Equal(new Guid?[] { null, method.PaymentMethodId }, home.Payments.Select(p => p.Id));
+        await home.SetOwnerCommand.ExecuteAsync(home.Owners[2]);
+        await home.SetPaymentCommand.ExecuteAsync(home.Payments[1]);
+        home.MonthText = "2026-12";
+        home.Keyword = "未確定";
+        var reads = fixture.Paths.Count;
+        await home.ApplyMonthCommand.ExecuteAsync(null);
+        Assert.Equal(reads + 2, fixture.Paths.Count);
+        Assert.Equal(other.PersonId, home.Owner?.Id);
+        Assert.Null(home.Payment?.Id);
+        Assert.Equal("未確定", home.Keyword);
+        Assert.Equal(new Guid?[] { null, future.PaymentMethodId }, home.Payments.Select(p => p.Id));
+        await home.SetPeriodCommand.ExecuteAsync(true);
+        Assert.Equal(new Guid?[] { null, mine.PersonId, other.PersonId, former.PersonId }, home.Owners.Select(p => p.Id));
+        Assert.Equal(new Guid?[] { null, future.PaymentMethodId, method.PaymentMethodId }, home.Payments.Select(p => p.Id));
+        await home.SetPaymentCommand.ExecuteAsync(home.Payments[2]);
+        home.MonthText = "不正な下書き";
+        await home.ApplyKeywordCommand.ExecuteAsync(null);
+        Assert.Equal(method.PaymentMethodId, home.Payment?.Id);
+        Assert.Equal("2026-12", home.Search.Receipts.AppliedMonth);
+        Assert.Equal("不正な下書き", home.MonthText);
+        Assert.Equal("未確定", home.Search.AppliedTransferName);
+        Assert.Null(home.MonthError);
+        Assert.Equal(0, fixture.Count("people"));
+        Assert.Equal(0, fixture.Count("payment-methods"));
+    }
+
+    [Fact]
+    public async Task ClearedCacheIsNotDeletionAndAHiddenMasterChangeWaitsForResume()
+    {
+        using var fixture = new Fixture();
+        using var home = fixture.Create();
+        await home.StartAsync();
+        home.MastersChanged(fixture.Ledger);
+        await home.SetOwnerCommand.ExecuteAsync(home.Owners[1]);
+        await home.SetPaymentCommand.ExecuteAsync(home.Payments[1]);
+        var method = home.Payment!.Id;
+        home.Suspend();
+        var reads = fixture.Paths.Count;
+        fixture.Cache.Clear();
+        Assert.False(home.MastersChanged(fixture.Ledger));
+        Assert.Equal(fixture.Person, home.Search.Receipts.OwnerPersonId);
+        Assert.Equal(method, home.Search.Receipts.PaymentMethodId);
+        fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Admin, null), default);
+        fixture.Cache.UpdatePeople(fixture.Cache.Capture(), fixture.Ledger, new([], Guid.NewGuid()));
+        Assert.False(home.MastersChanged(fixture.Ledger));
+        fixture.Cache.UpdatePayments(fixture.Cache.Capture(), fixture.Ledger, new([new(method!.Value, Guid.NewGuid(), "残る方法", null, null, Guid.NewGuid())], []));
+        Assert.True(home.MastersChanged(fixture.Ledger));
+        Assert.Null(home.Search.Receipts.OwnerPersonId);
+        Assert.Equal(method, home.Search.Receipts.PaymentMethodId);
+        Assert.Equal(reads, fixture.Paths.Count);
+        await home.ResumeAsync();
+        Assert.Equal(reads + 2, fixture.Paths.Count);
+        await home.ResumeAsync();
+        Assert.Equal(reads + 2, fixture.Paths.Count);
+    }
+
+    [Fact]
+    public async Task NewlyLoadedMastersClearMissingIdsBeforeEitherListIsRequested()
+    {
+        using var fixture = new Fixture();
+        using var home = fixture.Create();
+        home.Search.Receipts.OwnerPersonId = Guid.NewGuid();
+        home.Search.Receipts.PaymentMethodId = Guid.NewGuid();
+        var queries = new List<Uri>();
+        fixture.Observe = queries.Add;
+        await home.StartAsync();
+        Assert.Null(home.Search.Receipts.OwnerPersonId);
+        Assert.Null(home.Search.Receipts.PaymentMethodId);
+        Assert.Single(home.Receipts.Rows);
+        Assert.Single(home.Transfers.Rows);
+        Assert.Equal(4, queries.Count);
+        Assert.All(queries, uri =>
+        {
+            Assert.DoesNotContain("ownerPersonId", uri.Query);
+            Assert.DoesNotContain("paymentMethodId", uri.Query);
+        });
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;
@@ -346,6 +441,7 @@ public sealed class RecordHomeOwnershipTests
         public string? OversizedEndpoint { get; init; }
         public HttpStatusCode OversizedStatus { get; init; }
         public HttpStatusCode? PermissionFailure { get; init; }
+        public Action<Uri>? Observe { get; set; }
         public List<string> Paths { get; } = [];
         public List<string?> AccessTokens { get; } = [];
         public int Count(string suffix) => Paths.Count(path => path.EndsWith('/' + suffix, StringComparison.Ordinal));
@@ -356,6 +452,7 @@ public sealed class RecordHomeOwnershipTests
             {
                 var path = request.RequestUri!.AbsolutePath;
                 Paths.Add(path);
+                Observe?.Invoke(request.RequestUri!);
                 if (OversizedEndpoint is { } segment && path.EndsWith('/' + segment, StringComparison.Ordinal))
                 {
                     var body = new ByteArrayContent([]);
