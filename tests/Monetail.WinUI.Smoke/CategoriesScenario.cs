@@ -206,8 +206,17 @@ public partial class App
             using (var body = JsonDocument.Parse(server.Writes[^1].Body)) Check(body.RootElement.GetProperty("categoryIds").EnumerateArray().Select(r => r.GetGuid()).SequenceEqual(ids) && list.SelectedItem is null && server.Reads == 3, "順序保存は最新全ID・新版を送信し応答一覧へ復帰");
             before = server.Writes.Count; await OpenCategoryOrderScreen(root); order().SelectedIndex = 0; await InvokeAsync(() => Find<Button>(root, "MoveCategoryDownButton")); await InvokeAsync(() => Find<Button>(root, "CancelCategoryOrderButton"));
             Check(server.Writes.Count == before && server.Reads == 3, "並び替えキャンセルは通信なし");
-            await OpenCategoryOrderScreen(root); Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "AccountNavigation"); await Settle();
-            Check(!ManagementVisible(root, "CategoryOrderContent"), "左メニュー移動で未保存科目順を破棄");
+            await OpenCategoryOrderScreen(root);
+            order().SelectedIndex = 0;
+            await InvokeAsync(() => Find<Button>(root, "MoveCategoryDownButton"));
+            var navigation = Find<NavigationView>(root, "ManagementNavigation");
+            var account = Find<NavigationViewItem>(root, "AccountNavigation");
+            navigation.SelectedItem = account;
+            var leave = await LedgerSwitchConfirmationAsync();
+            await InvokeAsync(() => LedgerSwitchFooter(leave, true));
+            await Wait(() => ReferenceEquals(navigation.SelectedItem, account) && !ManagementVisible(root, "CategoryOrderContent"));
+            Check(server.Writes.Count == before && server.Reads == 3,
+                "左メニューでは明示の離脱承認後にだけ未保存順を破棄し、追加通信しない");
         }
         foreach (var role in new[] { "Editor", "Viewer" })
         {

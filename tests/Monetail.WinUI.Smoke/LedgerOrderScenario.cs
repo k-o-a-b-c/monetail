@@ -10,8 +10,77 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
+    private async Task CheckRetainedLedgerOrderDeparture()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        var choices = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+        await InvokeAsync(() => Find<Button>(choices, "LedgerOrderButton"));
+        var order = (LedgerOrderView)Find<ContentControl>(choices, "OrderHost").Content;
+        var rows = Find<ListView>(order, "LedgerOrderRows");
+        rows.SelectedIndex = 0;
+        await InvokeAsync(() => Find<Button>(order, "MoveLedgerDown"));
+        var selected = rows.SelectedItem;
+        fixture.LoseOrderReply = true;
+        await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
+        await Wait(() => order.Model.IsResultUnknown && Equals(TransferRuntime("busy"), false));
+        fixture.RejectSession = true;
+        await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
+        await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
+        fixture.RejectSession = false;
+
+        SendEditorWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(window!), 0x0010, IntPtr.Zero, IntPtr.Zero);
+        var dialog = await LedgerSwitchConfirmationAsync();
+        Check(Equals(dialog.Title, "並び順の保存結果を確認できていません") && dialog.DefaultButton == ContentDialogButton.Close,
+            "認証退避中のWindow終了も結果未確認の順序を確認する");
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+        await Wait(() => TransferRuntime("orderLeaveDialog") is null);
+        Check(Visible(root, "LoginPage") && ReferenceEquals(choices.Order, order.Model) &&
+            order.Model.IsResultUnknown && ReferenceEquals(rows.SelectedItem, selected),
+            "退避中の終了取消は同じ版・順序・選択と結果未確認の要求を保持する");
+
+        await FocusTransferControl(Find<HyperlinkButton>(root, "LoginChangeConnection"));
+        await PressReceiptKey(0x0D);
+        await Wait(() => ConnectionSetupVisible(root));
+        const string candidate = "https://order-departure.example.test/";
+        Find<TextBox>(root, "ServerUrl").Text = candidate;
+        await InvokeAsync(() => Find<Button>(root, "ConnectButton"));
+        dialog = await LedgerSwitchConfirmationAsync();
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+        await Wait(() => TransferRuntime("orderLeaveDialog") is null && Find<Button>(root, "ConnectButton").IsEnabled);
+        Check(fixture.OtherServerRequests.Count == 0 && ReferenceEquals(choices.Order, order.Model),
+            "退避中の接続先変更を取り消しても通信や編集破棄を行わない");
+
+        fixture.FailConnection = true;
+        await InvokeAsync(() => Find<Button>(root, "ConnectButton"));
+        dialog = await LedgerSwitchConfirmationAsync();
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+        await Wait(() => FailureScreen(root) is not null && Equals(TransferRuntime("busy"), false));
+        Check(fixture.Settings.Load()!.Equals(SyntheticConnection.Endpoint) && ReferenceEquals(choices.Order, order.Model) &&
+            order.Model.IsResultUnknown && ReferenceEquals(rows.SelectedItem, selected) && fixture.OtherServerRequests.Count == 1,
+            "接続先確認に失敗したら同じ順序と結果未確認の要求を保持する");
+
+        await InvokeAsync(() => Find<Button>(root, "FailureExit"));
+        dialog = await LedgerSwitchConfirmationAsync();
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+        await Wait(() => TransferRuntime("orderLeaveDialog") is null);
+        Check(FailureScreen(root) is not null && ReferenceEquals(choices.Order, order.Model),
+            "接続失敗画面にも同じ終了確認を適用する");
+
+        fixture.FailConnection = false;
+        await InvokeAsync(() => Find<Button>(root, "RetryButton"));
+        dialog = await LedgerSwitchConfirmationAsync();
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+        await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
+        Check(fixture.Settings.Load()!.Value == candidate && choices.Order is null &&
+            fixture.OrderWrites.Count == 1 && fixture.OtherServerRequests.Count == 2,
+            "接続先変更が成功した時だけ退避順序を破棄し、順序PUTを再送しない");
+    }
+
     private async Task CheckAccountLedgerOrder()
     {
+        await CheckRetainedLedgerOrderDeparture();
         foreach (var managed in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2, HasPreviousLedger = managed };
@@ -52,7 +121,7 @@ public partial class App
                 await InvokeAsync(() => Find<Button>(root, "RecordButton"));
                 var dialog = await LedgerSwitchConfirmationAsync();
                 await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
-                await Wait(() => TransferRuntime("ledgerSwitchDialog") is null);
+                await Wait(() => TransferRuntime("orderLeaveDialog") is null);
                 Check(ReferenceEquals(choices.Order, order.Model) && rows.SelectedIndex == 1,
                     "管理からの離脱取消で家計簿の編集順と選択を保つ");
             }

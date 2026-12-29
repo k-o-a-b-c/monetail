@@ -21,8 +21,9 @@ internal sealed class AuthenticationFlow(
     Action endpointConfirmed,
     Action<string?> loginRequired,
     Func<Task> changeConnection,
+    Func<ApiEndpoint, Task<bool>> confirmEndpointDeparture,
     Action<string?> notice,
-    Action close) : IDisposable
+    Func<Task> close) : IDisposable
 {
     private Frame? frame = new() { IsNavigationStackEnabled = false };
     private CancellationTokenSource? readCancellation;
@@ -118,11 +119,14 @@ internal sealed class AuthenticationFlow(
             await authenticated(account, token, false);
     }
 
-    public Task ConnectAsync(ApiEndpoint candidate, CancellationToken token)
+    public async Task ConnectAsync(ApiEndpoint candidate, CancellationToken token)
     {
-        if (frame is null || !canOperate() || token.IsCancellationRequested)
-            return Task.CompletedTask;
-        return RunConnectionReadAsync(async readToken =>
+        var page = Page;
+        if (frame is null || !canOperate() || token.IsCancellationRequested ||
+            !await confirmEndpointDeparture(candidate) ||
+            frame is null || !ReferenceEquals(page, Page) || !canOperate() || token.IsCancellationRequested)
+            return;
+        await RunConnectionReadAsync(async readToken =>
         {
             try
             {
@@ -328,7 +332,7 @@ internal sealed class AuthenticationFlow(
         if (frame is not null && canOperate() && retry is { } repeat)
             await repeat();
     }
-    private void Exit(object sender, RoutedEventArgs args) => close();
+    private async void Exit(object sender, RoutedEventArgs args) => await close();
 
     public void Dispose()
     {

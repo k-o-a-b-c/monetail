@@ -144,7 +144,7 @@ public partial class App
             Check(server.Reads == reads && server.Writes.Count == writes, "並び順キャンセルでは保存も追加GETもしない");
             await OpenOrderFor(root, server.Mine);
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "AccountNavigation");
-            await Settle(); Check(!ManagementVisible(root, "PaymentOrderContent"), "左メニュー移動時は未保存順を破棄");
+            await Settle(); Check(!ManagementVisible(root, "PaymentOrderContent"), "未変更の支払方法順は左メニュー移動で確認しない");
         }
         foreach (var role in new[] { "Editor", "Viewer" })
         {

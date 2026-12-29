@@ -13,15 +13,18 @@ public sealed partial class ManagementPage : Page
     public bool CanRestoreAuthentication => Feature?.CanRestoreAuthentication == true;
     public LedgerChoiceView? LedgerChoices => DetailsHost.Content as LedgerChoiceView;
     public Func<LedgerChoiceView, Task>? LoadLedgerChoices { get; set; }
-    public Func<Task<bool>>? ConfirmLedgerOrderLeave { get; set; }
-    public bool RequiresLeaveConfirmation => LedgerChoices?.Order is { HasOrderChanges: true } or { IsResultUnknown: true } || Feature is ParticipantsPage { RequiresLeaveConfirmation: true };
-
-    public Task<bool> ConfirmLeaveAsync()
+    public Func<Task<bool>>? ConfirmOrderLeave { get; set; }
+    public bool IsEditingMasterOrder => Feature switch
     {
-        if (LedgerChoices?.Order is not null && ConfirmLedgerOrderLeave is not null)
-            return ConfirmLedgerOrderLeave();
-        return Feature is ParticipantsPage participants ? participants.ConfirmLeaveAsync() : Task.FromResult(true);
-    }
+        PeoplePage people => people.ViewModel.IsOrdering,
+        CategoriesPage categories => categories.ViewModel.IsOrdering,
+        PaymentMethodsPage payments => payments.ViewModel.IsOrdering,
+        _ => false
+    };
+    public bool RequiresInvitationLeaveConfirmation => Feature is ParticipantsPage { RequiresLeaveConfirmation: true };
+
+    public Task<bool> ConfirmInvitationLeaveAsync() =>
+        Feature is ParticipantsPage participants ? participants.ConfirmLeaveAsync() : Task.FromResult(true);
 
     public event EventHandler? ReturnRequested;
     public bool ShouldReturnAfterRecovery => Feature is ParticipantsPage { CanStay: false, HasDialog: false };
@@ -44,14 +47,18 @@ public sealed partial class ManagementPage : Page
             return;
         if (section == ManagementSection.Logout)
         {
-            await OpenSectionAsync(ManagementSection.Account);
-            if (ViewModel.SelectedSection == ManagementSection.Account)
-                await ViewModel.LogoutAsync();
+            RenderSelection();
+            await ViewModel.LogoutAsync();
             return;
         }
-        if (!await ConfirmLeaveAsync())
+        var details = DetailsHost.Content;
+        if (details is not null && section == ViewModel.SelectedSection)
+            return;
+        if (ConfirmOrderLeave is not { } confirm || !await confirm() || !await ConfirmInvitationLeaveAsync() ||
+            ConfirmOrderLeave is null || !ReferenceEquals(details, DetailsHost.Content) || ViewModel.Context.IsSuspended)
         {
-            RenderSelection();
+            if (ConfirmOrderLeave is not null)
+                RenderSelection();
             return;
         }
 
@@ -206,7 +213,7 @@ public sealed partial class ManagementPage : Page
         ReleaseDetails();
         ReturnRequested = null;
         LoadLedgerChoices = null;
-        ConfirmLedgerOrderLeave = null;
+        ConfirmOrderLeave = null;
         Bindings.StopTracking();
     }
 

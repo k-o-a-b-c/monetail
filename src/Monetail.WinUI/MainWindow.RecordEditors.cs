@@ -17,23 +17,34 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private bool closeApproved;
+    private bool WindowCloseBlocked => selectingLedger || orderLeaveDialog is not null || busy && OrderEditing;
+    private bool NeedsWindowLeaveConfirmation => NeedsOrderLeaveConfirmation ||
+        !EditorAwaitingLogin && listRecoveryOwner is null &&
+        (RecordEditorActive || ManagementPage?.RequiresInvitationLeaveConfirmation == true);
+
     private async void ConfirmWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (selectingLedger)
-        {
-            args.Cancel = true;
-            return;
-        }
-        var management = ManagementPage;
-        if (closeApproved || EditorAwaitingLogin || listRecoveryOwner is not null || !RecordEditorActive && management?.RequiresLeaveConfirmation != true && !NeedsOrderLeaveConfirmation)
+        if (closeApproved || !WindowCloseBlocked && !NeedsWindowLeaveConfirmation)
             return;
         args.Cancel = true;
-        if ((!busy || OrderChoices?.Order is null) && await LeaveRecordEditorAsync() && (management is null ? await ConfirmOrderLeaveAsync() : await management.ConfirmLeaveAsync()))
-        {
-            closeApproved = true;
-            Close();
-        }
+        await RequestWindowCloseAsync();
     }
+
+    private async Task RequestWindowCloseAsync()
+    {
+        if (closed || WindowCloseBlocked)
+            return;
+        if (NeedsWindowLeaveConfirmation &&
+            (!await ConfirmOrderLeaveAsync() ||
+             !EditorAwaitingLogin && listRecoveryOwner is null &&
+             (!await LeaveRecordEditorAsync() || ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync())))
+            return;
+        if (closed || WindowCloseBlocked)
+            return;
+        closeApproved = true;
+        Close();
+    }
+
     private bool IsEditorLeaveTarget(DependencyObject? element) => ReferenceEquals(element, SettingsButton) ||
         ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
     private RecordEditorContext CreateRecordEditorContext() => new(connection.Api,
