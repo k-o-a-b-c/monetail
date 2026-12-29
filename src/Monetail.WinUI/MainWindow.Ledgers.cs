@@ -18,7 +18,7 @@ public sealed partial class MainWindow
     private (Guid LedgerId, string Name)? currentLedger;
     private readonly LedgerChoiceState memberships = new();
     private const string MembershipLost = "この家計簿には参加していないか、家計簿が存在しません。";
-    private string? UnknownMasterRemovalNotice => management?.HasUnconfirmedMasterCreation == true
+    private string? UnknownCreationRemovalNotice => management is { HasUnconfirmedMasterCreation: true } or { HasUnconfirmedInvitation: true }
         ? ManagementContext.LostCreationReplayPermission + "。" + MembershipLost
         : null;
     private MenuFlyout? ledgerMenu;
@@ -34,7 +34,7 @@ public sealed partial class MainWindow
             if (opened is null)
             {
                 // 管理側の一覧を解放する前に、旧ダイアログの閉鎖待ちだけを遷移先へ引き継ぐ。
-                var notice = UnknownMasterRemovalNotice ?? MembershipLost;
+                var notice = UnknownCreationRemovalNotice ?? MembershipLost;
                 EndLedgerCreation();
                 DiscardLedgerContents();
                 ClearLedger(clearMemberships: false);
@@ -103,7 +103,7 @@ public sealed partial class MainWindow
 
     private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
     {
-        var unknown = UnknownMasterRemovalNotice;
+        var unknown = UnknownCreationRemovalNotice;
         var notice = unknown ?? MembershipLost;
         // 入力・要求はここで破棄する。続く所属GETの401で復帰させるのは本人別の一覧と終了理由だけ。
         (Guid AccountId, string Origin, string? Notice)? recovery =

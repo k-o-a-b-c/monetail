@@ -1,4 +1,5 @@
 using Monetail.Windows.Presentation.Management;
+using Monetail.Windows.Presentation.Workspace;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Sockets;
@@ -282,9 +283,12 @@ public sealed partial class MainWindow
                     var permissions = api.LedgerPermissions(ledger.LedgerId);
                     if (permissions is { CurrentRole: null })
                         await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
-                    else if (permissions is null && !EditorAwaitingLogin &&
+                    else if (permissions is not null)
+                        ReturnFromLostAdministration();
+                    else if (!EditorAwaitingLogin &&
                         !(ManagementPage?.HasDialog == true && management?.HasUnconfirmedMasterCreation == true) &&
-                        ManagementPage?.ViewModel.Participants.InvitationReplayNotFound != true)
+                        !(ManagementPage?.HasDialog == true && management?.SelectedSection == ManagementSection.Participants) &&
+                        ManagementPage?.ViewModel.Participants.NeedsInvitationPermissionCheck != true)
                         ShowPermissionCheckError(ledger.LedgerId, api);
                 }
             }

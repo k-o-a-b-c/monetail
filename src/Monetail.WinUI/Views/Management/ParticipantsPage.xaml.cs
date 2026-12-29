@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -47,7 +48,13 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             CloseButtonText = "結果の確認に戻る",
             DefaultButton = ContentDialogButton.Close
         };
+        return await ConfirmInvitationAsync(confirmation);
+    }
+
+    private async Task<bool> ConfirmInvitationAsync(ContentDialog confirmation)
+    {
         dialog = confirmation;
+        ViewModel.Context.PropertyChanged += CheckPermission;
         try
         {
             using var cancellation = ViewModel.Context.Token.Register(confirmation.Hide);
@@ -55,9 +62,24 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
         }
         finally
         {
-            if (ReferenceEquals(dialog, confirmation))
-                dialog = null;
+            ViewModel.Context.PropertyChanged -= CheckPermission;
+            FinishInvitationDialog(confirmation);
         }
+
+        void CheckPermission(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(ManagementContext.Permissions) && ViewModel.Context.Permissions is { CurrentRole: not LedgerRole.Admin })
+                confirmation.Hide();
+        }
+    }
+
+    private void FinishInvitationDialog(ContentDialog current)
+    {
+        if (!ReferenceEquals(dialog, current))
+            return;
+        dialog = null;
+        if (ViewModel.Context.Permissions is { CurrentRole: LedgerRole.Editor or LedgerRole.Viewer })
+            ReturnRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private async void BackFromInvitations(object sender, RoutedEventArgs args)
@@ -156,18 +178,8 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             CloseButtonText = "キャンセル",
             DefaultButton = ContentDialogButton.Close
         };
-        dialog = confirmation;
-        try
-        {
-            using var cancellation = ViewModel.Context.Token.Register(confirmation.Hide);
-            if (await confirmation.ShowAsync() != ContentDialogResult.Primary || !ReferenceEquals(dialog, confirmation))
-                return;
-        }
-        finally
-        {
-            if (ReferenceEquals(dialog, confirmation))
-                dialog = null;
-        }
+        if (!await ConfirmInvitationAsync(confirmation))
+            return;
         if (ReferenceEquals(ViewModel.Context.Api, api) && version is not null &&
             api.AdminAccessVersion(ViewModel.Context.LedgerId) == version)
             await ViewModel.ReissueAsync(row.Invitation);
@@ -200,8 +212,7 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
             ViewModel.Context.PropertyChanged -= CheckAccess;
             result.PrimaryButtonClick -= Copy;
             result.Content = null;
-            if (ReferenceEquals(dialog, result))
-                dialog = null;
+            FinishInvitationDialog(result);
         }
 
         void CheckAccess(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -242,6 +253,7 @@ public sealed partial class ParticipantsPage : Page, IManagementFeature
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private Visibility Hide(bool value) => Show(!value);
     private Visibility Error(string? value) => Show(HasError(value));
+    private InfoBarSeverity Severity(bool information) => information ? InfoBarSeverity.Informational : InfoBarSeverity.Error;
     private bool HasError(string? value) => !string.IsNullOrEmpty(value);
     public void Release()
     {

@@ -1,3 +1,4 @@
+using Monetail.Domain.Ledgers;
 using Monetail.Windows.Presentation.Management;
 using Monetail.Windows.Presentation.Workspace;
 using Monetail.WinUI.Views.Workspace;
@@ -27,10 +28,24 @@ public sealed partial class MainWindow
         management = null;
     }
 
+    // 権限が未確認なら留まる。参加者編集・除外は利用者が閉じてからホームへ戻す。
+    private bool ReturnFromLostAdministration()
+    {
+        if (closed || busy || authentication is not null || ManagementPage?.MustLeaveParticipants != true ||
+            management?.Context.Permissions?.CurrentRole is not (LedgerRole.Editor or LedgerRole.Viewer))
+            return false;
+        var notice = management.EndedInvitationNotice;
+        NavigateWorkspace(WorkspaceScreen.HomePage);
+        ShowError(notice ?? "参加者・招待を管理する権限がなくなりました。");
+        return true;
+    }
+
     private void ReturnFromManagement(object? sender, EventArgs args)
     {
         if (!closed && !busy && ReferenceEquals(sender, ManagementPage) && !ManagementDialogOpen)
         {
+            if (ReturnFromLostAdministration())
+                return;
             NavigateWorkspace(WorkspaceScreen.HomePage);
             // 確認未了のまま閉じた場合は、ダイアログに代わり遷移先で既存の確認操作を示す。
             if (currentLedger is { } ledger && connection.Api.LedgerPermissions(ledger.LedgerId) is null)

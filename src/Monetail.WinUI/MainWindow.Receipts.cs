@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();
         recordHome?.MastersChanged(ledger);
+        ReturnFromLostAdministration();
         UpdateReceiptActions();
         UpdateTransferActions();
     }

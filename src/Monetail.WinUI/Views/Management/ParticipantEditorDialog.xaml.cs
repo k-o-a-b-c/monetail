@@ -102,6 +102,7 @@ public sealed partial class ParticipantEditorDialog : ContentDialog
     private bool Not(bool value) => !value;
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private Visibility Hide(bool value) => Show(!value);
-    private Visibility Error(string? value) => Show(!string.IsNullOrEmpty(value));
+    private bool HasError(string? value) => !string.IsNullOrEmpty(value);
+    private Visibility Error(string? value) => Show(HasError(value));
     private ContentDialogButton Default(bool excluding) => excluding ? ContentDialogButton.Close : ContentDialogButton.None;
 }

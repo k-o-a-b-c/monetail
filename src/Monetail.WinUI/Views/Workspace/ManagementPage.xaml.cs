@@ -27,7 +27,7 @@ public sealed partial class ManagementPage : Page
         Feature is ParticipantsPage participants ? participants.ConfirmLeaveAsync() : Task.FromResult(true);
 
     public event EventHandler? ReturnRequested;
-    public bool ShouldReturnAfterRecovery => Feature is ParticipantsPage { CanStay: false, HasDialog: false };
+    public bool MustLeaveParticipants => Feature is ParticipantsPage { CanStay: false, HasDialog: false };
     private IManagementFeature? Feature => DetailsHost.Content as IManagementFeature;
 
     public ManagementPage() => InitializeComponent();
