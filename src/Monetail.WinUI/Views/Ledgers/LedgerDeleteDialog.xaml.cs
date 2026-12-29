@@ -75,6 +75,8 @@ public sealed partial class LedgerDeleteDialog : ContentDialog
 
     internal void Release()
     {
+        if (released)
+            return;
         released = true;
         Hide();
     }

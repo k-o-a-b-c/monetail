@@ -12,7 +12,7 @@ public sealed partial class LedgerChoiceView
     internal Task RenameClosing { get; private set; } = Task.CompletedTask;
     internal LedgerRenameViewModel? Rename => renameDialog?.Model;
     internal LedgerDeleteViewModel? Delete => deleteDialog?.Model;
-    internal bool HasRowDialog => !RenameClosing.IsCompleted || deleteDialog is not null;
+    internal bool HasRowDialog => renameDialog is not null || deleteDialog is not null;
     internal Func<bool>? MayOpenRow { get; set; }
     internal Func<Func<LedgerRowActions, Task<LedgerRowActions.Outcome?>>, Action<string>?, Task>? RunRowAction { get; set; }
 
@@ -70,9 +70,8 @@ public sealed partial class LedgerChoiceView
 
     internal void CloseRowDialog()
     {
-        var rename = renameDialog;
-        renameDialog = null;
-        rename?.Release();
+        // Hideは閉じ終わりではない。ShowAsyncの完了まで表示中の参照と再入判定を一致させる。
+        renameDialog?.Release();
         deleteDialog?.Release();
     }
 

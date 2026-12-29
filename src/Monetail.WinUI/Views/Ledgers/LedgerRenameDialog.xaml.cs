@@ -65,6 +65,8 @@ public sealed partial class LedgerRenameDialog : ContentDialog
 
     public void Release()
     {
+        if (released)
+            return;
         released = true;
         Hide();
         Bindings.StopTracking();

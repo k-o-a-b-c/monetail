@@ -127,6 +127,8 @@ public partial class App
 
             if (!managed)
             {
+                Check(!page.HasRowDialog && page.RenameClosing.IsCompleted,
+                    "保存後の解放は標準ダイアログの終了と一致し、次の改名操作を取りこぼさない");
                 list.SelectedIndex = 0;
                 await InvokeAsync(() => edit);
                 dialog = await RenameReadyAsync();
