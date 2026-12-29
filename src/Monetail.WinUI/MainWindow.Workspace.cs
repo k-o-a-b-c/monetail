@@ -59,7 +59,9 @@ public sealed partial class MainWindow
             case WorkspaceScreen.HomePage:
                 EnsureRecordHome();
                 WorkspaceHost.Navigate(typeof(RecordHomePage), recordHome);
-                ((RecordHomePage)WorkspaceHost.Content).Failed += WorkspaceFailed;
+                var home = (RecordHomePage)WorkspaceHost.Content;
+                home.Failed += WorkspaceFailed;
+                home.ConfigureLayout(layoutSettings);
                 break;
             case WorkspaceScreen.ReceiptEditor:
                 WorkspaceHost.Navigate(typeof(Monetail.WinUI.Views.Receipts.ReceiptEditorPage), parameter);
@@ -76,6 +78,8 @@ public sealed partial class MainWindow
                 EnsureManagement();
                 WorkspaceHost.Navigate(typeof(ManagementPage), management);
                 var settings = (ManagementPage)WorkspaceHost.Content;
+                settings.LayoutSettings = layoutSettings;
+                settings.LayoutError = ShowError;
                 settings.ReturnRequested += ReturnFromManagement;
                 settings.LoadLedgerChoices = LoadManagementLedgerListAsync;
                 settings.ConfirmOrderLeave = () => ConfirmOrderLeaveAsync();

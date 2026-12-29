@@ -2,6 +2,7 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using System.Runtime.InteropServices;
+using Monetail.WinUI.Views.Workspace;
 using Monetail.Windows.Client.Transport;
 using Windows.Graphics;
 
@@ -11,8 +12,11 @@ public sealed partial class MainWindow : Window
 {
     private readonly Action releaseWindowServices;
 
-    internal MainWindow(ClientConnection connection, Action releaseWindowServices)
+    private readonly HomeLayoutSettings layoutSettings;
+
+    internal MainWindow(ClientConnection connection, Action releaseWindowServices, HomeLayoutSettings layoutSettings)
     {
+        this.layoutSettings = layoutSettings;
         this.connection = connection;
         this.releaseWindowServices = releaseWindowServices;
         InitializeComponent();

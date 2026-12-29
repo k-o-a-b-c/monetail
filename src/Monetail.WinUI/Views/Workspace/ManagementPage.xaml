@@ -8,7 +8,7 @@
             <TextBlock Text="管理・設定" Style="{ThemeResource TitleTextBlockStyle}"/>
             <TextBlock x:Name="LedgerContext" Text="{x:Bind ViewModel.LedgerName, Mode=OneWay}" Style="{StaticResource Description}"/>
         </StackPanel>
-        <NavigationView x:Name="ManagementNavigation" Grid.Row="1" PaneDisplayMode="Left" IsPaneOpen="True" OpenPaneLength="240" IsPaneToggleButtonVisible="False" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsTitleBarAutoPaddingEnabled="False" SelectionChanged="SelectManagement" AutomationProperties.AutomationId="ManagementNavigation">
+        <NavigationView x:Name="ManagementNavigation" Grid.Row="1" PaneDisplayMode="Left" IsPaneOpen="True" OpenPaneLength="240" IsPaneToggleButtonVisible="False" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsTitleBarAutoPaddingEnabled="False" SelectionChanged="SelectManagement" ItemInvoked="InvokeManagement" AutomationProperties.AutomationId="ManagementNavigation">
             <NavigationView.MenuItems>
                 <NavigationViewItemHeader Content="マスタ管理"/>
                 <NavigationViewItem x:Name="PeopleNavigation" IsEnabled="{x:Bind ViewModel.PeopleEnabled, Mode=OneWay}" Tag="People" Content="人物管理" Icon="Contact" AutomationProperties.AutomationId="PeopleNavigation"/>
@@ -19,6 +19,7 @@
                 <NavigationViewItem x:Name="ParticipantsNavigation" Visibility="{x:Bind Show(ViewModel.ParticipantsVisible), Mode=OneWay}" Tag="Participants" Content="参加者管理" Icon="People" AutomationProperties.AutomationId="ParticipantsNavigation"/>
                 <NavigationViewItemHeader Content="アプリ設定"/>
                 <NavigationViewItem x:Name="ConnectionNavigation" Tag="Connection" Content="接続先の設定" AutomationProperties.AutomationId="ConnectionNavigation"/>
+                <NavigationViewItem x:Name="ResetLayoutNavigation" SelectsOnInvoked="False" Content="表示レイアウトをリセット" AutomationProperties.AutomationId="ResetLayoutNavigation"/>
                 <NavigationViewItemHeader Content="アカウント"/>
                 <NavigationViewItem x:Name="AccountNavigation" Tag="Account" Content="ログイン情報" IsEnabled="{x:Bind ViewModel.HasAccount, Mode=OneWay}" AutomationProperties.AutomationId="AccountNavigation"/>
                 <NavigationViewItem x:Name="LogoutNavigation" Tag="Logout" Content="ログアウト" IsEnabled="{x:Bind ViewModel.HasAccount, Mode=OneWay}" AutomationProperties.AutomationId="LogoutNavigation"/>

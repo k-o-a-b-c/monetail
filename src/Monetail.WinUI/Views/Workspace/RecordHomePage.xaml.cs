@@ -125,6 +125,7 @@ public sealed partial class RecordHomePage : Page
 
     public void Release()
     {
+        ReleaseLayout();
         Suspend();
         RememberPositions();
         Bindings.StopTracking();

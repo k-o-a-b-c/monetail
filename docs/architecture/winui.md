@@ -79,6 +79,8 @@
 
 [境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)と[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)に対応する保存先を定める。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`layout.json`（接続設定・認証情報と同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。支払メモの設定も同じファイルに追加する。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。[表示レイアウトの一括リセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)では対象4項目の保存状態を初期化し、同じローカル設定に反映する。認証情報や他の設定の保存先を初期化しない。
 
+境界の入力は `HomeLayoutBoundary`（WinUIの `RangeBase`、`Thumb`、標準RangeValue）、利用できる範囲の測定とGridへの適用は `RecordHomePage` が担う。一覧の状態やキーボード入力をShellへ移さない。ホーム表示中のWindow最小寸法は標準 `OverlappedPresenter` に適用し、離脱時に元に戻す。ローカル設定は `HomeLayoutSettings` が明示調整／リセット時だけ更新する。リサイズによる比率の補正では書き込まない。管理メニューは現在の機能を閉じず、標準の確認ダイアログから現在実装されている2比率を初期化する。
+
 ### 記録ホームの取得・マスタ更新の所有者
 
 `RecordHomeViewModel`が`RecordSearchState`と両一覧VMを生成し、人物・支払方法・レシート・振替を現在の業務APIから取得する。共有マスタの通信は業務Clientの `MasterCache` が所有する。一覧ごとの取消やホームのDisposeはホーム側の待機を終了する。通常のPage離脱はSuspendで行・選択・検索・表示位置を保持する。全待機者が離れても、有効な文脈で開始済みのマスタ通信は完了できる。取消済みの一覧は後続のマスタや一覧の通信を始めない。業務APIの差替え後は現在のAPIのキャッシュだけを参照する。

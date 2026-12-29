@@ -95,9 +95,9 @@ public partial class App
         Check(model.Rows.Count == 400 && reads.Count == 4, "狭い領域へのリサイズで充足状態を再測定し、取得済み行を保持する");
         // 実入力は画面内に十分な高さを確保して行う。合成の巨大/狭小レイアウトを持ち越さない。
         var record = Find<Grid>(root, "RecordContent");
-        foreach (var child in record.Children.OfType<FrameworkElement>().Where(child => Grid.GetRow(child) == 1))
+        foreach (var child in record.Children.OfType<FrameworkElement>().Where(child => Grid.GetRow(child) == 0))
             child.Visibility = Visibility.Collapsed;
-        record.RowDefinitions[1].Height = new GridLength(0);
+        record.RowDefinitions[0].Height = new GridLength(0);
         record.RowDefinitions[2].Height = new GridLength(1, GridUnitType.Star);
         view.Height = double.NaN;
         await Wait(() => scroll.ViewportHeight > 150 && scroll.ScrollableHeight > 0);
