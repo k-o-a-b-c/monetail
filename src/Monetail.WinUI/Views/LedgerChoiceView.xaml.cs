@@ -39,22 +39,49 @@ public sealed partial class LedgerChoiceView : Page
 
     public void SelectLedger(Guid id) =>
         LedgerChoices.SelectedItem = Ledgers.FirstOrDefault(row => row.LedgerId == id);
-    public event EventHandler? OrderRequested;
-    public event EventHandler? SaveOrderRequested;
-    public event EventHandler? ReloadOrderRequested;
-    public event EventHandler? CancelOrderRequested;
+    internal Func<bool>? MayStart { get; set; }
+    internal Func<LedgerOrderViewModel, Task>? SaveOrder { get; set; }
+    internal Func<LedgerOrderViewModel, Task>? ReloadOrder { get; set; }
     public event EventHandler<Guid>? OpenRequested;
 
-    private void BeginOrder(object sender, RoutedEventArgs args) => OrderRequested?.Invoke(this, EventArgs.Empty);
+    private void BeginOrder(object sender, RoutedEventArgs args)
+    {
+        if (MayStart?.Invoke() == true && Order is null && state is { CanStartOrder: true } choices)
+            ShowOrder(new LedgerOrderViewModel(choices), allowLogout: !hasOpenLedger);
+    }
 
-    public void ShowOrder(LedgerOrderViewModel model, bool allowLogout)
+    internal void ShowOrder(LedgerOrderViewModel model, bool allowLogout)
     {
         var view = new LedgerOrderView(model, allowLogout);
-        view.ReloadRequested += (_, _) => ReloadOrderRequested?.Invoke(this, EventArgs.Empty);
-        view.SaveRequested += (_, _) => SaveOrderRequested?.Invoke(this, EventArgs.Empty);
-        view.RefreshRequested += (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty);
-        view.CancelRequested += (_, _) => CancelOrderRequested?.Invoke(this, EventArgs.Empty);
-        view.LogoutRequested += (_, _) => LogoutRequested?.Invoke(this, EventArgs.Empty);
+        bool Current() => ReferenceEquals(view, OrderHost.Content) && MayStart?.Invoke() == true;
+        view.SaveRequested += async (_, _) =>
+        {
+            if (Current() && model.CanSave && SaveOrder is { } save)
+                await save(model);
+        };
+        view.ReloadRequested += async (_, _) =>
+        {
+            if (Current() && model.IsConflicted && ReloadOrder is { } reload)
+                await reload(model);
+        };
+        view.RefreshRequested += (_, _) =>
+        {
+            if (Current())
+                RefreshRequested?.Invoke(this, EventArgs.Empty);
+        };
+        view.CancelRequested += (_, _) =>
+        {
+            if (Current() && state is { } choices)
+            {
+                ReleaseOrder();
+                Render(choices);
+            }
+        };
+        view.LogoutRequested += (_, _) =>
+        {
+            if (Current())
+                LogoutRequested?.Invoke(this, EventArgs.Empty);
+        };
         OrderHost.Content = view;
         ListPanel.Visibility = Visibility.Collapsed;
         OrderHost.Visibility = Visibility.Visible;
@@ -62,12 +89,12 @@ public sealed partial class LedgerChoiceView : Page
 
     public void ReleaseOrder()
     {
+        (OrderHost.Content as LedgerOrderView)?.Release();
         OrderHost.Content = null;
         OrderHost.Visibility = Visibility.Collapsed;
         ListPanel.Visibility = Visibility.Visible;
     }
 
-    public event EventHandler? AddRequested;
     public event EventHandler? RefreshRequested;
     public event EventHandler? LogoutRequested;
     public event EventHandler? ReturnRequested;
@@ -82,16 +109,17 @@ public sealed partial class LedgerChoiceView : Page
         }
     }
 
+    private bool hasOpenLedger;
     public bool HasOpenLedger
     {
         set
         {
+            hasOpenLedger = value;
             LogoutLedgerListButton.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             ReturnToLedgerButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
-    private void AddLedger(object sender, RoutedEventArgs args) => AddRequested?.Invoke(this, EventArgs.Empty);
     private void RefreshList(object sender, RoutedEventArgs args) => RefreshRequested?.Invoke(this, EventArgs.Empty);
     private void Logout(object sender, RoutedEventArgs args) => LogoutRequested?.Invoke(this, EventArgs.Empty);
     private void ReturnToLedger(object sender, RoutedEventArgs args) => ReturnRequested?.Invoke(this, EventArgs.Empty);

@@ -173,7 +173,7 @@ public sealed partial class MainWindow
 
     private async void ReturnFromLedgerList(object? sender, EventArgs args)
     {
-        if (!selectingLedger && currentLedger is not null && ReferenceEquals(sender, CurrentPage) && await ConfirmOrderLeaveAsync())
+        if (!selectingLedger && currentLedger is not null && ReferenceEquals(sender, OrderChoices) && await ConfirmOrderLeaveAsync())
             NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 
