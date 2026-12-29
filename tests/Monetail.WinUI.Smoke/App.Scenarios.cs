@@ -21,13 +21,12 @@ public partial class App
         new("transfer-suggestions", "transfer-editor", CheckTransferSuggestions),
         new("transfer-saved-month", "transfer-editor", CheckTransferSavedMonth),
         new("transfer-opening", "transfer-editor", CheckTransferOpening),
-        // 起動/接続の独立試験は先行プロセスへ配分し、全件と各120秒上限を維持する。
-        new("connection-flow", "transfer-editor", () => CheckConnectionFlow(output, capture)),
-        // 各120秒を維持するため、新設Page寿命と独立した人物の削除/順序試験を前半へ配分する。
-        // 既存の実IME入力試験とparticipant recoveryの反復対象は元のプロセスに残す。
         new("editor-page-lifetime", "transfer-editor", CheckEditorPageLifetime),
         new("person-deletion", "transfer-editor", CheckPersonDeletion),
         new("person-order", "transfer-editor", CheckPersonOrder),
+        new("categories", "transfer-editor", CheckCategories),
+        // 起動・接続・家計簿は単独実行し、各プロセスの120秒上限に収める。
+        new("connection-flow", "connection-flow", () => CheckConnectionFlow(output, capture)),
         new("shell", "existing", () => CheckShell(output, capture)),
         new("person-order-reauthentication", "existing", CheckPersonOrderReauthentication),
         new("participant-authentication-recovery", "existing", async () =>
@@ -42,7 +41,6 @@ public partial class App
         }),
         new("management-mvvm", "existing", CheckManagementMvvm),
         new("management-ledger-switch", "existing", CheckManagementLedgerSwitch),
-        new("categories", "existing", CheckCategories),
         new("people-filter", "existing", CheckPeopleFilter),
         new("tax-rate-connection-cache", "existing", CheckTaxRateConnectionCache),
         new("people-flow", "existing", () => CheckPeopleFlow(output, capture)),
