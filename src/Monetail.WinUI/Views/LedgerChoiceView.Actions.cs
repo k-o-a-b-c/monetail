@@ -13,19 +13,18 @@ public sealed partial class LedgerChoiceView
     // 編集はRelease時点で終了する。閉鎖完了までは次のダイアログだけを待たせ、401退避の対象にはしない。
     internal LedgerRenameViewModel? Rename => renameDialog is { IsReleased: false } active ? active.Model : null;
     internal LedgerDeleteViewModel? Delete => deleteDialog?.Model;
-    internal bool HasRowDialog => renameDialog is not null || deleteDialog is not null;
-    internal Func<bool>? MayOpenRow { get; set; }
+    internal bool HasListDialog => createDialog is not null || renameDialog is not null || deleteDialog is not null;
     internal Func<Func<LedgerRowActions, Task<LedgerRowActions.Outcome?>>, Action<string>?, Task>? RunRowAction { get; set; }
 
     private void EditLedger(object sender, RoutedEventArgs args)
     {
-        if (MayOpenRow?.Invoke() == true && LedgerChoices.SelectedItem is LedgerInfo row && CanManageRow(row))
+        if (MayStart?.Invoke() == true && LedgerChoices.SelectedItem is LedgerInfo row && CanManageRow(row))
             ShowRename(new LedgerRenameViewModel(row));
     }
 
     internal void ShowRename(LedgerRenameViewModel editor)
     {
-        if (HasRowDialog || RunRowAction is not { } run)
+        if (HasListDialog || RunRowAction is not { } run)
             return;
         var dialog = new LedgerRenameDialog(editor, reload => run(actions => actions.RenameAsync(editor, reload), null))
         {
@@ -49,7 +48,7 @@ public sealed partial class LedgerChoiceView
 
     private async void DeleteLedger(object sender, RoutedEventArgs args)
     {
-        if (MayOpenRow?.Invoke() != true || LedgerChoices.SelectedItem is not LedgerInfo row || !CanManageRow(row) ||
+        if (MayStart?.Invoke() != true || LedgerChoices.SelectedItem is not LedgerInfo row || !CanManageRow(row) ||
             RunRowAction is not { } run)
             return;
         var editor = new LedgerDeleteViewModel(row);
@@ -80,15 +79,16 @@ public sealed partial class LedgerChoiceView
     {
         CloseRowDialog();
         RunRowAction = null;
-        MayOpenRow = null;
+        MayStart = null;
         OpenRequested = null;
-        AddRequested = null;
+        CloseCreation();
+        ReleaseOrder();
+        SubmitCreation = null;
+        ShowFailure = null;
         RefreshRequested = null;
         LogoutRequested = null;
         ReturnRequested = null;
-        OrderRequested = null;
-        SaveOrderRequested = null;
-        ReloadOrderRequested = null;
-        CancelOrderRequested = null;
+        SaveOrder = null;
+        ReloadOrder = null;
     }
 }

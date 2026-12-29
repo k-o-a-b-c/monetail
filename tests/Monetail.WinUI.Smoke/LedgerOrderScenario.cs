@@ -183,6 +183,33 @@ public partial class App
             choiceList.SelectedIndex = 0;
             var selected = (LedgerInfo)choiceList.SelectedItem;
             var start = fixture.Requests.Count;
+            // 両入口で同じ一覧を使う。閉鎖の途中は次の追加・並び順を開始しない。
+            await StartLedgerAdditionFromListAsync(root);
+            var adding = CreationDialog();
+            Find<TextBox>(adding, "NewLedgerName").Text = "破棄する入力";
+            ContentDialogClosingDeferral? closing = null;
+            void HoldClosing(ContentDialog sender, ContentDialogClosingEventArgs args) => closing ??= args.GetDeferral();
+            adding.Closing += HoldClosing;
+            try
+            {
+                await InvokeAsync(CloseCreationButton);
+                await Wait(() => closing is not null);
+                Check(choices.Creation is null && !choices.CreationClosing.IsCompleted &&
+                    choices.HasListDialog && choices.MayStart?.Invoke() == false,
+                    "作成の取消で入力の退避を終了し、閉鎖完了までは別の操作を開始しない");
+            }
+            finally
+            {
+                adding.Closing -= HoldClosing;
+                closing?.Complete();
+            }
+            await Wait(CreationClosed);
+            await InvokeAsync(() => Find<Button>(choices, "LedgerOrderButton"));
+            var cancelled = (LedgerOrderView)Find<ContentControl>(choices, "OrderHost").Content;
+            await InvokeAsync(() => Find<Button>(cancelled, "CancelLedgerOrder"));
+            await Wait(() => choices.Order is null);
+            Check(choices.SelectedId == selected.LedgerId && fixture.Requests.Count == start,
+                "追加を閉じて並び順を開始・取消しても通信せず元の行選択を保つ");
             await InvokeAsync(() => Find<Button>(choices, "LedgerOrderButton"));
             var order = (LedgerOrderView)Find<ContentControl>(choices, "OrderHost").Content;
             var rows = Find<ListView>(order, "LedgerOrderRows");

@@ -16,7 +16,8 @@ public partial class App
     {
         if (TransferRuntime("OrderChoices") is not LedgerChoiceView choices)
             return null;
-        var field = typeof(T) == typeof(LedgerRenameDialog) ? "renameDialog" : "deleteDialog";
+        var field = typeof(T) == typeof(LedgerCreateDialog) ? "createDialog" :
+            typeof(T) == typeof(LedgerRenameDialog) ? "renameDialog" : "deleteDialog";
         return (T?)typeof(LedgerChoiceView).GetField(field,
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(choices);
     }
@@ -127,7 +128,7 @@ public partial class App
 
             if (!managed)
             {
-                Check(!page.HasRowDialog && page.RenameClosing.IsCompleted,
+                Check(!page.HasListDialog && page.RenameClosing.IsCompleted,
                     "保存後の解放は標準ダイアログの終了と一致し、次の改名操作を取りこぼさない");
                 list.SelectedIndex = 0;
                 await InvokeAsync(() => edit);
@@ -265,7 +266,7 @@ public partial class App
         {
             await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
             await Wait(() => fixture.Requests.Skip(before).Contains("/ledgers"));
-            Check(page.HasRowDialog && !page.RenameClosing.IsCompleted &&
+            Check(page.HasListDialog && !page.RenameClosing.IsCompleted &&
                 fixture.Requests.Skip(before).SequenceEqual(new[] { path, path, "/ledgers" }),
                 "改名PATCHと個別GETの404で操作を終了し、ダイアログの閉鎖中に所属一覧だけを取得する");
             fixture.LedgerListGate.SetResult(true);
@@ -286,7 +287,7 @@ public partial class App
         await fixture.CallbackTask!;
         var restored = Find<LedgerChoiceView>(root, "LedgerChoicePage");
         Check(restored.Ledgers.Any(row => row.LedgerId == target.LedgerId) && restored.SelectedId is null &&
-            !restored.HasRowDialog && fixture.RenameBodies.Count == 1 &&
+            !restored.HasListDialog && fixture.RenameBodies.Count == 1 &&
             fixture.Requests.Skip(before).Where(p => p.StartsWith("/ledgers")).SequenceEqual(new[] { "/ledgers/open-last", "/ledgers" }),
             "一覧401の後で同じ本人が再参加しても、終了した改名の旧版・旧入力・個別GET・PATCHを復元しない");
     }
@@ -316,7 +317,7 @@ public partial class App
         try
         {
             await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
-            await Wait(() => !page.HasRowDialog && Equals(TransferRuntime("busy"), false));
+            await Wait(() => !page.HasListDialog && Equals(TransferRuntime("busy"), false));
             var notice = Find<InfoBar>(root, "ErrorNotice");
             Check(fixture.Tokens.LoadFailure is not null && page.Ledgers.Count == 1 && page.SelectedId is null &&
                 notice.IsOpen && notice.Message.Contains("保存先へのアクセスを確認") &&
@@ -332,7 +333,7 @@ public partial class App
         }
         await InvokeAsync(() => Find<Button>(page, "RefreshLedgerListButton"));
         await Wait(() => Equals(TransferRuntime("busy"), false) && Find<Button>(page, "LedgerOrderButton").IsEnabled);
-        Check(!page.HasRowDialog && fixture.RenameBodies.Count == 1 &&
+        Check(!page.HasListDialog && fixture.RenameBodies.Count == 1 &&
             fixture.Requests.Skip(before).SequenceEqual(new[] { path, path, "/ledgers" }),
             "保存先の復旧後は明示した一覧GETだけを行い、改名や個別確認を再実行しない");
     }

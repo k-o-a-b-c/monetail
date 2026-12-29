@@ -30,6 +30,8 @@ public sealed partial class MainWindow
             var opened = list.Ledgers.FirstOrDefault(row => row.LedgerId == current.LedgerId);
             if (opened is null)
             {
+                // 管理側の一覧を解放する前に、旧ダイアログの閉鎖待ちだけを遷移先へ引き継ぐ。
+                EndLedgerCreation();
                 DiscardLedgerContents();
                 ClearLedger(clearMemberships: false);
                 NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
@@ -173,7 +175,7 @@ public sealed partial class MainWindow
 
     private async void ReturnFromLedgerList(object? sender, EventArgs args)
     {
-        if (!selectingLedger && currentLedger is not null && ReferenceEquals(sender, CurrentPage) && await ConfirmOrderLeaveAsync())
+        if (!selectingLedger && currentLedger is not null && ReferenceEquals(sender, OrderChoices) && await ConfirmOrderLeaveAsync())
             NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 

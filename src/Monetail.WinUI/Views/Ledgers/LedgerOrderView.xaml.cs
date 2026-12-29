@@ -29,6 +29,15 @@ public sealed partial class LedgerOrderView : UserControl
         RetryLedgerOrderMembership.Visibility = Show(showRetry && !Model.IsConflicted);
     }
 
+    internal void Release()
+    {
+        SaveRequested = null;
+        RefreshRequested = null;
+        ReloadRequested = null;
+        CancelRequested = null;
+        LogoutRequested = null;
+    }
+
     private void Reload(object sender, RoutedEventArgs args) => ReloadRequested?.Invoke(this, EventArgs.Empty);
     private void Refresh(object sender, RoutedEventArgs args) => RefreshRequested?.Invoke(this, EventArgs.Empty);
     private void Save(object sender, RoutedEventArgs args) => SaveRequested?.Invoke(this, EventArgs.Empty);

@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Monetail.Windows.Client.Ledgers;
+using Monetail.Windows.Presentation.Management;
 using Monetail.WinUI.Input;
 
 namespace Monetail.WinUI.Views.Ledgers;
@@ -9,20 +9,25 @@ namespace Monetail.WinUI.Views.Ledgers;
 public sealed partial class LedgerCreateDialog : ContentDialog
 {
     private readonly FormKeyboard keyboard;
-    private readonly Func<LedgerCreateDialog, bool, Task> submit;
-    private readonly Action<LedgerCreateDialog, string> changeName;
+    private readonly Func<bool, Task> submit;
+    private readonly bool allowNewAfterRejection;
+    private bool closing;
+    internal LedgerCreateViewModel Model { get; }
+    internal bool Active => !released && !closing;
     private bool working;
     private bool released;
     private (int Start, int Length, double Offset)? submittedPosition;
 
-    internal LedgerCreateDialog(string name, Action<LedgerCreateDialog, string> changeName, Func<LedgerCreateDialog, bool, Task> submit)
+    internal LedgerCreateDialog(LedgerCreateViewModel model, bool allowNewAfterRejection, Func<bool, Task> submit)
     {
-        this.changeName = changeName;
+        Model = model;
+        this.allowNewAfterRejection = allowNewAfterRejection;
         this.submit = submit;
         InitializeComponent();
-        NewLedgerName.Text = name;
+        NewLedgerName.Text = model.Name;
         SingleLineTextPaste.Attach(NewLedgerName);
         keyboard = FormKeyboard.ForDialog(this, SubmitShortcutAsync, NewLedgerName);
+        Render();
     }
 
     internal (int Start, int Length, double Offset) Position
@@ -38,15 +43,16 @@ public sealed partial class LedgerCreateDialog : ContentDialog
 
     internal bool StartNew { get; private set; }
 
-    internal void Render(string primary, string close, bool readOnly, bool canSubmit, bool retryList, string? notice)
+    internal void Render()
     {
-        NewLedgerName.IsReadOnly = readOnly;
-        PrimaryButtonText = primary;
-        CloseButtonText = close;
-        IsPrimaryButtonEnabled = canSubmit;
-        RetryMembership.Visibility = retryList ? Visibility.Visible : Visibility.Collapsed;
-        CreationNotice.Message = notice ?? "";
-        CreationNotice.IsOpen = notice is not null;
+        var startNew = Model.IsRejected && allowNewAfterRejection;
+        NewLedgerName.IsReadOnly = Model.IsReadOnly;
+        PrimaryButtonText = startNew ? "新しい家計簿を作成" : Model.PrimaryLabel;
+        CloseButtonText = startNew ? "" : Model.CloseLabel;
+        IsPrimaryButtonEnabled = startNew || Model.CanSubmit;
+        RetryMembership.Visibility = Model.NeedsMembership ? Visibility.Visible : Visibility.Collapsed;
+        CreationNotice.Message = Model.Notice ?? "";
+        CreationNotice.IsOpen = Model.Notice is not null;
     }
 
     internal void ShowNameError(string message)
@@ -61,7 +67,9 @@ public sealed partial class LedgerCreateDialog : ContentDialog
     {
         if (released)
             return;
-        changeName(this, NewLedgerName.Text);
+        Model.Name = NewLedgerName.Text;
+        if (CreationNotice is not null && RetryMembership is not null)
+            Render();
         if (LedgerNameError?.Visibility == Visibility.Visible &&
             Monetail.Domain.Text.SavedText.TryNormalize(NewLedgerName.Text, required: true, out _))
         {
@@ -81,8 +89,11 @@ public sealed partial class LedgerCreateDialog : ContentDialog
             NewLedgerName.Focus(FocusState.Programmatic);
     }
 
-    private void DialogClosing(ContentDialog sender, ContentDialogClosingEventArgs args) =>
+    private void DialogClosing(ContentDialog sender, ContentDialogClosingEventArgs args)
+    {
         args.Cancel = !released && (working || CloseButtonText.Length == 0 && !StartNew);
+        closing = !args.Cancel;
+    }
 
     private async void PrimaryClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
@@ -125,7 +136,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
             return;
         }
         // 貼り付け直後も、送信時点のコントロールから現在の入力を取得する。
-        changeName(this, NewLedgerName.Text);
+        Model.Name = NewLedgerName.Text;
         submittedPosition = Position;
         working = true;
         IsEnabled = false;
@@ -133,7 +144,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         Progress.IsActive = true;
         try
         {
-            await submit(this, retryList);
+            await submit(retryList);
         }
         finally
         {
@@ -141,6 +152,7 @@ public sealed partial class LedgerCreateDialog : ContentDialog
             submittedPosition = null;
             if (!released)
             {
+                Render();
                 Progress.IsActive = false;
                 Progress.Visibility = Visibility.Collapsed;
                 IsEnabled = true;
@@ -150,8 +162,13 @@ public sealed partial class LedgerCreateDialog : ContentDialog
         }
     }
 
+    internal bool Dismissed { get; private set; }
+
     internal void Release()
     {
+        if (released)
+            return;
+        Dismissed = true;
         released = true;
         if (!working)
             DispatcherQueue.TryEnqueue(Hide);

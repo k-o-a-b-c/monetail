@@ -22,29 +22,25 @@ public sealed partial class MainWindow
         view.IsManagementList = managementList;
         view.Render(memberships, clearSelection: true);
         view.OpenRequested += OpenSelectedLedger;
-        view.AddRequested += AddFromLedgerList;
         view.RefreshRequested += RefreshLedgerList;
         view.LogoutRequested += LogoutFromLedgerList;
         view.ReturnRequested += ReturnFromLedgerList;
-        view.OrderRequested += BeginLedgerOrder;
-        view.MayOpenRow = () => !closed && !busy && authentication is null && !ManagementDialogOpen && ReferenceEquals(view, OrderChoices);
+        view.MayStart = () => !LedgerNavigationBlocked && account is not null && ReferenceEquals(view, OrderChoices);
         view.RunRowAction = (action, failed) => RunLedgerRowActionAsync(view, action, failed);
-        view.SaveOrderRequested += SaveLedgerOrder;
-        view.ReloadOrderRequested += ReloadLedgerOrder;
-        view.CancelOrderRequested += CancelLedgerOrder;
+        view.SubmitCreation = (editor, retry) => SubmitLedgerCreationAsync(view, editor, retry);
+        view.ShowFailure = message =>
+        {
+            if (!closed && authentication is null && ReferenceEquals(view, OrderChoices))
+                ShowError(message);
+        };
+        view.SaveOrder = order => SaveLedgerOrderAsync(view, order);
+        view.ReloadOrder = order => ReadLedgerChoicesAsync(view, order);
     }
 
     private async Task LoadManagementLedgerListAsync(LedgerChoiceView view)
     {
         BindLedgerChoices(view, managementList: true);
         await ReadLedgerChoicesAsync(view);
-    }
-
-    private async void ReloadLedgerOrder(object? sender, EventArgs args)
-    {
-        if (!closed && !busy && authentication is null && sender is LedgerChoiceView { Order: { IsConflicted: true } order } view &&
-            ReferenceEquals(view, OrderChoices))
-            await ReadLedgerChoicesAsync(view, order);
     }
 
     private Task ReadLedgerChoicesAsync(LedgerChoiceView view, LedgerOrderViewModel? conflict = null)
@@ -76,22 +72,12 @@ public sealed partial class MainWindow
         });
     }
 
-    private void BeginLedgerOrder(object? sender, EventArgs args)
+    private Task SaveLedgerOrderAsync(LedgerChoiceView page, LedgerOrderViewModel order)
     {
-        if (!closed && !busy && authentication is null && sender is LedgerChoiceView { Order: null } page &&
-            ReferenceEquals(page, OrderChoices) && memberships.CanStartOrder)
-            page.ShowOrder(new LedgerOrderViewModel(memberships), currentLedger is null);
-    }
-
-    private async void SaveLedgerOrder(object? sender, EventArgs args)
-    {
-        if (closed || busy || authentication is not null || sender is not LedgerChoiceView { Order: { } order } page ||
-            !ReferenceEquals(page, OrderChoices) || !order.CanSave)
-            return;
         var api = connection.Api;
         bool Current() => !closed && authentication is null && ReferenceEquals(api, connection.Api) &&
             ReferenceEquals(page, OrderChoices) && ReferenceEquals(order, page.Order);
-        await RunAsync(async () =>
+        return RunAsync(async () =>
         {
             try
             {
@@ -107,14 +93,6 @@ public sealed partial class MainWindow
                 page.Render(memberships);
             }
         });
-    }
-
-    private void CancelLedgerOrder(object? sender, EventArgs args)
-    {
-        if (closed || busy || sender is not LedgerChoiceView { Order: not null } view || !ReferenceEquals(view, OrderChoices))
-            return;
-        view.ReleaseOrder();
-        view.Render(memberships);
     }
 
     // Windowの終了だけは認証待ちを中断できる。保存・切替・復帰処理中の離脱は許可しない。

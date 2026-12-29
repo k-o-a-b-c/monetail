@@ -11,9 +11,9 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private LedgerCreateDialog? CreationScreen() => window is null ? null : TransferRuntime("creationDialog") as LedgerCreateDialog;
+    private LedgerCreateDialog? CreationScreen() => window is null ? null : LedgerDialog<LedgerCreateDialog>();
 
-    private bool CreationClosed() => CreationScreen() is null && TransferRuntime("creationClosing") is Task { IsCompleted: true };
+    private bool CreationClosed() => CreationScreen() is null && TransferRuntime("departingCreation") is Task { IsCompleted: true };
 
     private LedgerCreateDialog CreationDialog() =>
         CreationScreen() ?? throw new InvalidOperationException("作成ダイアログがありません。");
@@ -46,6 +46,8 @@ public partial class App
 
     private async Task CheckLedgerCreationDialog()
     {
+        await CheckTerminalCreationListFailureAsync();
+        await CheckLedgerLossWhileCreationClosesAsync();
         await CheckNarrowCreationAsync(fromManagement: false);
         await CheckNarrowCreationAsync(fromManagement: true);
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
@@ -459,9 +461,78 @@ public partial class App
         }
     }
 
-    private object? CreationDraft()
+    private async Task CheckLedgerLossWhileCreationClosesAsync()
     {
-        var creation = TransferRuntime("ledgerCreation");
-        return creation?.GetType().GetProperty("Draft")?.GetValue(creation);
+        using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 1, HasPreviousLedger = true };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await OpenLedgerAdditionAsync(root);
+        var old = CreationDialog();
+        Find<TextBox>(old, "NewLedgerName").Text = "追加する家計簿";
+        fixture.RemoveFirstMembership();
+        var before = fixture.Requests.Count;
+        ContentDialogClosingDeferral? closing = null;
+        void HoldClosing(ContentDialog sender, ContentDialogClosingEventArgs args) => closing ??= args.GetDeferral();
+        old.Closing += HoldClosing;
+        try
+        {
+            await InvokeAsync(CreateButton);
+            await Wait(() => closing is not null && Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+            var next = Find<Monetail.WinUI.Views.LedgerChoiceView>(root, "LedgerChoicePage");
+            Check(next.SelectedId is null && next.Ledgers.Count == 1 && next.MayStart?.Invoke() == false &&
+                fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }),
+                "作成応答で現在の家計簿の参加喪失が判明した場合も、旧ダイアログの閉鎖中は新しい一覧で再入しない");
+        }
+        finally
+        {
+            old.Closing -= HoldClosing;
+            closing?.Complete();
+        }
+        await Wait(CreationClosed);
+        await StartLedgerAdditionFromListAsync(root);
+        Check(!ReferenceEquals(old, CreationDialog()) && Find<TextBox>(CreationDialog(), "NewLedgerName").Text == "" &&
+            fixture.Creations.Count == 1, "閉鎖完了後の追加は新しい空の入力で開始し、旧POSTを送らない");
+        await InvokeAsync(CloseCreationButton);
+        await Wait(CreationClosed);
     }
+
+    private async Task CheckTerminalCreationListFailureAsync()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2, FailCreation = true };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await StartLedgerAdditionFromListAsync(root);
+        Find<TextBox>(CreationDialog(), "NewLedgerName").Text = "所属確認待ち";
+        await InvokeAsync(CreateButton);
+        await Wait(() => CreationDialog().PrimaryButtonText == "再試行" && Equals(TransferRuntime("busy"), false));
+        fixture.FailCreation = false;
+        fixture.CreationFailure = HttpStatusCode.NotFound;
+        fixture.FailLedgerRead = true;
+        await InvokeAsync(CreateButton);
+        await Wait(() => CreationDialog().Model.NeedsMembership && Equals(TransferRuntime("busy"), false));
+        await InvokeAsync(CloseCreationButton);
+        await Wait(CreationClosed);
+        var notice = Find<InfoBar>(root, "ErrorNotice");
+        var order = Find<Button>(root, "LedgerOrderButton");
+        var retry = Find<Button>(root, "RefreshLedgerListButton");
+        Check(notice.IsOpen && notice.Message.Contains("一覧を取得できませんでした") &&
+            !order.IsEnabled && Equals(retry.Content, "再試行") && fixture.Creations.Count == 2,
+            "終端の作成を閉じても一覧に取得失敗と再試行を残し、古い順序での保存を許さない");
+        var attempts = fixture.Requests.Count;
+        await StartLedgerAdditionFromListAsync(root);
+        await InvokeAsync(CreateButton);
+        await Wait(() => Find<TextBlock>(CreationDialog(), "LedgerNameError").Visibility == Visibility.Visible);
+        await InvokeAsync(CloseCreationButton);
+        await Wait(CreationClosed);
+        Check(notice.IsOpen && !order.IsEnabled && fixture.Requests.Count == attempts,
+            "新しい追加の入力不備は欄だけに表示し、背後の一覧取得失敗の通知を消さず通信しない");
+        fixture.FailLedgerRead = false;
+        var before = fixture.Requests.Count;
+        await InvokeAsync(() => retry);
+        await Wait(() => order.IsEnabled && Equals(TransferRuntime("busy"), false));
+        Check(fixture.Creations.Count == 2 && fixture.Requests.Skip(before).SequenceEqual(new[] { "/ledgers" }) &&
+            CreationScreen() is null, "回復後は一覧GETだけを実行し、旧要求と追加ダイアログを復元しない");
+    }
+
+    private object? CreationDraft() => CreationScreen()?.Model.Draft;
 }
