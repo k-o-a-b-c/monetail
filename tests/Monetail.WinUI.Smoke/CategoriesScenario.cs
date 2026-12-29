@@ -20,7 +20,7 @@ public partial class App
     private static Button CategoryFooter(FrameworkElement root, bool save) => All(CategoryDialogFor(root)).OfType<Button>()
         .OrderByDescending(b => b.IsLoaded).First(b => Equals(b.Content, save ? CategoryDialogFor(root).PrimaryButtonText : CategoryDialogFor(root).CloseButtonText));
     private static bool CategoryEditorClosed(FrameworkElement root) => ManagementDialogClosed(root, "CategoryDialog");
-    private static async Task CategoryDialogReady(FrameworkElement root) => await Wait(() => !CategoryEditorClosed(root) && CategoryDialogFor(root).IsLoaded &&
+    private static async Task CategoryDialogReady(FrameworkElement root) => await Wait(() => !CategoryEditorClosed(root) && DialogInputReady(CategoryDialogFor(root)) &&
         Find<ContentControl>(root, "Operations").IsEnabled && All(CategoryDialogFor(root)).OfType<Button>().Any(b => b.IsLoaded && b.XamlRoot is not null && Equals(b.Content, CategoryDialogFor(root).CloseButtonText)));
     private async Task<FrameworkElement> OpenCategoriesWindow(SyntheticConnection fixture, CategoryServer server)
     {
@@ -34,7 +34,10 @@ public partial class App
         await Settle(); return root;
     }
     private static async Task OpenCategoryDialog(FrameworkElement root, string action)
-    { await InvokeAsync(() => Find<Button>(CategoryListRoot(root), action)); await CategoryDialogReady(root); }
+    {
+        await InvokeAsync(() => Find<Button>(CategoryListRoot(root), action));
+        await CategoryDialogReady(root);
+    }
     private static void SelectCategoryRow(FrameworkElement root, Guid id)
     {
         var list = Find<ListView>(CategoryListRoot(root), "CategoriesList"); list.SelectedItem = list.Items.Cast<CategoryRow>().Single(r => r.Category.CategoryId == id);
@@ -214,11 +217,15 @@ public partial class App
 
             await OpenCategoryDialog(root, "AddCategoryButton");
             TextBox name() => Find<TextBox>(root, "CategoryName");
+            // Opened完了後の初期フォーカスと、保存検証による移動先は別に確認する。
+            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name()));
             name().Text = new string('あ', 101); var before = server.Writes.Count;
-            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryNameError").Visibility == Visibility.Visible);
+            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryNameError").Visibility == Visibility.Visible &&
+                ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name()));
             Check(server.Writes.Count == before && name().Text.Length == 101, "科目名100文字超は送信せず入力保持");
             name().Text = "期間逆転"; Find<DateInputBox>(root, "CategoryFrom").Text = server.Today.AddDays(1).ToString("yyyy/MM/dd"); Find<DateInputBox>(root, "CategoryTo").Text = server.Today.ToString("yyyy/MM/dd");
-            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible);
+            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible &&
+                ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Find<DateInputBox>(root, "CategoryTo")));
             Check(server.Writes.Count == before, "科目期間逆転は送信前に拒否");
             name().Text = "再試行";
             await CheckMasterPeriod(root, "Category", () => CategoryFooter(root, true), () => fixture.Requests.Count);
@@ -236,7 +243,9 @@ public partial class App
                 "科目の再送で同名が返っても結果不明はInfoBar・同名理由は名前欄に一度ずつ表示");
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
             Check(server.Writes[^1].Body == server.Writes[^2].Body && server.Rows.Count(r => r.Name == "再試行") == 1 && server.Reads == 1, "応答喪失後は同じrequestIdと本文で重複作成を防止");
-            created = server.Rows.Single(r => r.Name == "再試行"); SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
+            created = server.Rows.Single(r => r.Name == "再試行");
+            SelectCategoryRow(root, created.CategoryId);
+            await OpenCategoryDialog(root, "EditCategoryButton");
             Check(Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryIncome").SelectedItem).Tag, "Income") && Equals(((ComboBoxItem)Find<ComboBox>(root, "CategoryTax").SelectedItem).Tag, "Exempt"), "編集は追加時の初期値でなく保存済みの収支税区分を表示");
             name().Text = "未保存入力"; ChooseCategory(root, "CategoryIncome", "Expense"); ChooseCategory(root, "CategoryTax", "ReducedNewspaper");
             server.RowConflict = true;

@@ -137,16 +137,47 @@ public partial class App
             TransferEditing.Draft.To.PaymentMethodId is null && server.Writes.Count == 0,
             "補完失敗でも振替元の手動選択を保ち、旧自動値を復活させず保存しない");
         oversizedAutofill = false;
-        // 旧応答はモデルの文脈と画面世代でも拒否する。
-        server.AutofillGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await TypeTransferName(root, "New", replaceExisting: true);
-        Find<TextBox>(root, "TransferAmount").Focus(FocusState.Programmatic);
-        await Settle();
-        var manual = TransferEditing.Draft.From.PaymentMethodId;
-        Find<DateInputBox>(root, "TransferDate").Text = "未確定";
-        server.AutofillGate.SetResult(true);
-        await Settle();
-        Check(TransferEditing.Draft.From.PaymentMethodId == manual && TransferEditing.Draft.UnresolvedDateText == "未確定", "日付変更後の遅延補完は手動選択と未確定文字列を変更しない");
+        var date = Find<DateInputBox>(root, "TransferDate");
+        var activeFill = viewType.GetField("transferAutofillCancellation", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var yesterday = masters.Today.AddDays(-1);
+        await PasteSavedInput(date, yesterday.ToString("yyyy/MM/dd"), yesterday.ToString("yyyy/MM/dd"));
+        await Wait(() => TransferEditing.Draft.TransactionDate == yesterday);
+        // 同一の手動元・正常な補完応答で、適用時の日付だけを変える（開始時の日付では判定しない）。
+        await DelayedFill("New", masters.Today.ToString("yyyy/MM/dd"), validDate: true);
+        await DelayedFill("Late", "未確定", validDate: false);
+
+        async Task DelayedFill(string requestedName, string text, bool validDate)
+        {
+            var count = server.Autofills;
+            var gate = server.AutofillGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                await TypeTransferName(root, requestedName, replaceExisting: true);
+                await FocusTransferControl(Find<TextBox>(root, "TransferAmount"));
+                await WaitForNameState("名前確定の補完要求到着", () => server.Autofills == count + 1 &&
+                    server.LastAutofill == (requestedName, masters.OtherActiveId) && activeFill.GetValue(TransferView) is CancellationTokenSource);
+                Check(TransferEditing.Draft.To.PaymentMethodId is null, "新しい補完条件では前の自動値を解除する");
+                await PasteSavedInput(date, text, text);
+                await WaitForNameState("応答解放前の日付反映", () => validDate
+                    ? TransferEditing.Draft.TransactionDate == masters.Today && TransferEditing.Draft.UnresolvedDateText is null
+                    : TransferEditing.Draft.TransactionDate is null && TransferEditing.Draft.UnresolvedDateText == text);
+                gate.SetResult(true);
+                // HTTPハンドラの完了だけでは、WinUI継続での応答処理は完了していない。
+                await WaitForNameState("補完の画面処理完了", () => activeFill.GetValue(TransferView) is null);
+                var draft = TransferEditing.Draft;
+                Check(date.Text == text && draft.UnresolvedDateText == (validDate ? null : text) &&
+                    draft.From.PaymentMethodId == masters.OtherActiveId && draft.From.Source == TransferSelectionSource.Manual &&
+                    draft.To.PaymentMethodId == (validDate ? masters.ActiveId : (Guid?)null) &&
+                    draft.To.Source == (validDate ? TransferSelectionSource.Automatic : TransferSelectionSource.Unselected) &&
+                    string.IsNullOrEmpty(notice.Text) && server.Autofills == count + 1 && server.Writes.Count == 0,
+                    $"正常な遅延補完は手動元と生入力を保ち、適用時点で有効な候補だけを反映。追加の補完・保存なし（有効日={validDate}）");
+            }
+            finally
+            {
+                gate.TrySetResult(true);
+                server.AutofillGate = null;
+            }
+        }
         var keyboard = (FormKeyboard)typeof(Monetail.WinUI.Views.Transfers.TransferEditorPage).GetField("transferKeyboard", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(TransferView)!;
         var composing = (HashSet<TextBox>)typeof(FormKeyboard).GetField("composing", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(keyboard)!;
         var inner = All(name).OfType<TextBox>().First();

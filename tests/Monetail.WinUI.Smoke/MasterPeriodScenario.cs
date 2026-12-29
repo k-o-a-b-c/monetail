@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Input;
@@ -38,18 +39,50 @@ public partial class App
 
     private static async Task LeaveMasterDate(MasterPeriodBox oldField, MasterPeriodBox newField)
     {
-        // Focus()の成功より後に配送されるLostFocus（製品の確定契機）まで待つ。
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnLost(object sender, RoutedEventArgs args) => lost.TrySetResult();
-        oldField.LostFocus += OnLost;
+        static string Id(object? value) => value is FrameworkElement field
+            ? $"{field.GetType().Name}:{field.Name}/{AutomationProperties.GetAutomationId(field)}"
+            : "-";
+        var events = new List<string>();
+        var direct = false;
+        var lost = false;
+        var got = false;
+        void Leaving(UIElement sender, LosingFocusEventArgs args)
+        {
+            events.Add($"Losing:{Id(args.OldFocusedElement)}→{Id(args.NewFocusedElement)}");
+            direct |= ReferenceEquals(args.OldFocusedElement, oldField) && ReferenceEquals(args.NewFocusedElement, newField);
+        }
+        void Left(object sender, RoutedEventArgs args)
+        {
+            events.Add("Lost:" + Id(args.OriginalSource));
+            lost |= ReferenceEquals(args.OriginalSource, oldField);
+        }
+        void Arrived(object sender, RoutedEventArgs args)
+        {
+            events.Add("Got:" + Id(args.OriginalSource));
+            got |= ReferenceEquals(args.OriginalSource, newField);
+        }
+        var root = oldField.XamlRoot;
+        oldField.LosingFocus += Leaving;
+        oldField.LostFocus += Left;
+        newField.GotFocus += Arrived;
         try
         {
-            await FocusTransferControl(newField);
-            await lost.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            if (!ReferenceEquals(FocusManager.GetFocusedElement(root), oldField) || !newField.Focus(FocusState.Keyboard))
+                throw new InvalidOperationException($"日付欄移動の開始に失敗: {Id(FocusManager.GetFocusedElement(root))}");
+            // 古いLostFocusだけを今回の移動完了とみなさない。Focusは一度だけ行う。
+            await Wait(() => direct && lost && got);
+            if (!ReferenceEquals(FocusManager.GetFocusedElement(root), newField))
+                throw new InvalidOperationException("日付欄の移動後に別の欄へフォーカスが移りました。");
+        }
+        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException)
+        {
+            throw new InvalidOperationException($"日付フォーカス: {Id(oldField)}→{Id(newField)}; 現在={Id(FocusManager.GetFocusedElement(root))}; {string.Join(", ", events)}", error);
         }
         finally
         {
-            oldField.LostFocus -= OnLost;
+            oldField.LosingFocus -= Leaving;
+            oldField.LostFocus -= Left;
+            newField.GotFocus -= Arrived;
         }
     }
 }

@@ -36,7 +36,7 @@ public partial class App
             var reads = server.Reads;
             var permissionReads = fixture.Requests.Count(path => path == fixture.LedgerDetailsPath);
             await InvokeAsync(() => add);
-            await Wait(() => Find<ContentDialog>(root, "PersonDialog").IsLoaded && !EditorClosed(root));
+            await Wait(() => DialogInputReady(Find<ContentDialog>(root, "PersonDialog")) && !EditorClosed(root));
             await Wait(() => FitsHorizontally(name(), Find<ScrollViewer>(root, "PersonEditorContent")));
             Check(FitsHorizontally(to(), Find<ScrollViewer>(root, "PersonEditorContent")), "人物の入力欄がダイアログの表示領域に収まる");
             Check(name().Text == "" && from().Text == "" && to().Text == "" && server.Reads == reads,
@@ -57,7 +57,6 @@ public partial class App
 
             list.SelectedIndex = 0;
             await InvokeAsync(() => add);
-            await Settle();
             name().Text = new string('あ', 101);
             await InvokeAsync(() => Save());
             await Wait(() => Find<TextBlock>(root, "PersonNameError").Visibility == Visibility.Visible);
@@ -107,7 +106,6 @@ public partial class App
 
             list.SelectedIndex = 0;
             await InvokeAsync(() => edit);
-            await Settle();
             Check(name().Text == "父" && server.Reads == reads, "人物編集は一覧の名前・期間・版を使い追加取得しない");
             await Wait(() => ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), name()));
             await CheckMasterPeriod(root, "PersonValid", Save, () => fixture.Requests.Count);

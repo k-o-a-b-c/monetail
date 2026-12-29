@@ -20,6 +20,9 @@ internal sealed class ListViewportController
     private ScrollViewer? scroller;
     private bool viewportQueued, scrollIntent, queuedUserScroll;
     private double previousOffset;
+    private ScrollBar? dragBar;
+    private double previousDragValue;
+    private uint dragPointerId;
 
     internal ListViewportController(UserControl owner, ListView list, Func<IRecordListState?> model,
         Func<int, bool, bool, Task> observe)
@@ -32,19 +35,40 @@ internal sealed class ListViewportController
             new PointerEventHandler((_, _) => scrollIntent = scroller?.ScrollableHeight > 0), true);
         list.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
+            var thumb = false;
             for (var element = args.OriginalSource as DependencyObject; element is not null;
                 element = VisualTreeHelper.GetParent(element))
-                if (element is ScrollBar)
+            {
+                thumb |= element is Thumb;
+                if (element is not ScrollBar bar)
+                    continue;
+                if (bar.Orientation == Orientation.Vertical && thumb)
                 {
-                    scrollIntent = true;
-                    break;
+                    StopDrag();
+                    dragBar = bar;
+                    dragPointerId = args.Pointer.PointerId;
+                    scrollIntent = false;
+                    previousDragValue = bar.Value;
+                    bar.Scroll += BarScrolled;
                 }
+                else if (bar.Orientation == Orientation.Vertical)
+                    scrollIntent = true;
+                break;
+            }
         }), true);
         list.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, args) =>
         {
             if (args.Key is VirtualKey.Down or VirtualKey.PageDown or VirtualKey.End or VirtualKey.Space)
                 scrollIntent = scroller?.ScrollableHeight > 0;
         }), true);
+        PointerEventHandler endPointer = (_, args) =>
+        {
+            if (args.Pointer.PointerId == dragPointerId)
+                StopDrag();
+        };
+        list.AddHandler(UIElement.PointerCaptureLostEvent, endPointer, true);
+        list.AddHandler(UIElement.PointerCanceledEvent, endPointer, true);
+        list.Unloaded += (_, _) => IgnoreUserScroll();
         list.Loaded += (_, _) => Observe();
         list.SizeChanged += (_, _) => Observe();
     }
@@ -68,7 +92,30 @@ internal sealed class ListViewportController
         scroller?.ChangeView(null, 0, null, true);
     }
 
-    internal void IgnoreUserScroll() => scrollIntent = queuedUserScroll = false;
+    internal void IgnoreUserScroll()
+    {
+        StopDrag();
+        scrollIntent = queuedUserScroll = false;
+    }
+
+    private void BarScrolled(object sender, ScrollEventArgs args)
+    {
+        // 途中のViewChangedで一回限りの操作意図が消えても、次のThumbTrackは別の実移動。
+        if ((args.ScrollEventType is ScrollEventType.ThumbTrack or ScrollEventType.ThumbPosition) &&
+            args.NewValue > previousDragValue)
+            ScheduleViewport(true);
+        previousDragValue = args.NewValue;
+        if (args.ScrollEventType == ScrollEventType.EndScroll)
+            StopDrag();
+    }
+
+    private void StopDrag()
+    {
+        if (dragBar is null)
+            return;
+        dragBar.Scroll -= BarScrolled;
+        dragBar = null;
+    }
 
     internal void RememberPosition()
     {

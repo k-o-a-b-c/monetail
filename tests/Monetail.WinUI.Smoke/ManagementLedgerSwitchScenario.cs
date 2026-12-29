@@ -299,7 +299,8 @@ public partial class App
 
     private async Task<ContentDialog> LedgerSwitchConfirmationAsync()
     {
-        await Wait(() => TransferRuntime("orderLeaveDialog") is ContentDialog { IsLoaded: true });
+        await Wait(() => TransferRuntime("orderLeaveDialog") is ContentDialog current &&
+            DialogInputReady(current));
         var dialog = (ContentDialog)TransferRuntime("orderLeaveDialog")!;
         ObserveDialog(dialog);
         return dialog;

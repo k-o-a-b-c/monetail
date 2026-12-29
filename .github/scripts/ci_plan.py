@@ -36,7 +36,11 @@ def plan(event, event_name, records):
         required = select(paths)  # 未分類の変更は、成功記録の検索より先に拒否する。
         if event_name == "push" and not event.get("deleted"):
             required = {flag: bool(paths) for flag, paths in selected_inputs(records, strict=False).items()}
-    return {"required": required, "fingerprints": fingerprints(records)}
+    # 反復は通常の成功記録とは別の明示要求。差分の選択外でもWinUIだけを実行する。
+    repeat = event_name == "pull_request" and "[repeat-winui-inputs]" in (event.get("pull_request", {}).get("body") or "").lower()
+    if repeat:
+        required["winui"] = True
+    return {"required": required, "fingerprints": fingerprints(records), "repeat_winui_inputs": repeat}
 
 
 def resolve(current, reused):

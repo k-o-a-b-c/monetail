@@ -33,6 +33,7 @@ jobs:
       windows_client: ${{ steps.select.outputs.windows_client }}
       windows_storage: ${{ steps.select.outputs.windows_storage }}
       winui: ${{ steps.select.outputs.winui }}
+      repeat_winui_inputs: ${{ fromJSON(steps.plan.outputs.plan).repeat_winui_inputs }}
       fingerprints: ${{ steps.plan.outputs.fingerprints }}
     steps:
       - uses: actions/checkout@v7
@@ -132,7 +133,7 @@ jobs:
           check: winui
           fingerprint: ${{ fromJSON(steps.plan.outputs.fingerprints).winui }}
           needed: ${{ fromJSON(steps.plan.outputs.plan).required.winui }}
-          force: ${{ inputs.force || false }}
+          force: ${{ inputs.force || fromJSON(steps.plan.outputs.plan).repeat_winui_inputs }}
       - id: select
         env:
           CI_PLAN: ${{ steps.plan.outputs.plan }}
@@ -428,3 +429,4 @@ jobs:
     with:
       fingerprint: ${{ fromJSON(needs.changes.outputs.fingerprints).winui }}
       capture: false
+      repeat_inputs: ${{ needs.changes.outputs.repeat_winui_inputs == 'true' }}

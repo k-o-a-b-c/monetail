@@ -19,7 +19,7 @@ public partial class App
         .First(b => Equals(b.Content, save ? PaymentDialogFor(root).PrimaryButtonText : PaymentDialogFor(root).CloseButtonText));
     private static bool PaymentEditorClosed(FrameworkElement root) => ManagementDialogClosed(root, "PaymentDialog");
     private static async Task PaymentDialogReady(FrameworkElement root) => await Wait(() => !PaymentEditorClosed(root) &&
-        PaymentDialogFor(root).IsLoaded && Find<ContentControl>(root, "Operations").IsEnabled && All(PaymentDialogFor(root)).OfType<Button>().Any(b => b.IsLoaded && b.XamlRoot is not null && Equals(b.Content, PaymentDialogFor(root).CloseButtonText)));
+        DialogInputReady(PaymentDialogFor(root)) && Find<ContentControl>(root, "Operations").IsEnabled && All(PaymentDialogFor(root)).OfType<Button>().Any(b => b.IsLoaded && b.XamlRoot is not null && Equals(b.Content, PaymentDialogFor(root).CloseButtonText)));
     private async Task<FrameworkElement> OpenPaymentsWindow(SyntheticConnection fixture, PaymentServer server)
     {
         fixture.HasPreviousLedger = true;
@@ -34,7 +34,10 @@ public partial class App
         await Settle(); return root;
     }
     private static async Task OpenPaymentDialog(FrameworkElement root, string button)
-    { await InvokeAsync(() => Find<Button>(root, button)); await PaymentDialogReady(root); }
+    {
+        await InvokeAsync(() => Find<Button>(root, button));
+        await PaymentDialogReady(root);
+    }
     private static void ChoosePaymentOwner(FrameworkElement root, Guid owner)
     {
         var choice = Find<ComboBox>(root, "PaymentOwnerChoice"); choice.SelectedItem = ((IEnumerable<PersonRow>)choice.ItemsSource).Single(p => p.Person.PersonId == owner);
@@ -104,7 +107,8 @@ public partial class App
             Check(valued.HasValuation && Find<CheckBox>(root, "PaymentHasValuation").IsChecked == true && server.Reads == 2,
                 "登録した評価額属性を事前照会なしで編集欄に表示");
             await InvokeAsync(() => PaymentFooter(root, false)); await Wait(() => PaymentEditorClosed(root));
-            SelectPaymentRow(root, server.ActiveId); await OpenPaymentDialog(root, "EditPaymentButton");
+            SelectPaymentRow(root, server.ActiveId);
+            await OpenPaymentDialog(root, "EditPaymentButton");
             Check(Find<ComboBox>(root, "PaymentOwnerChoice").Visibility == Visibility.Collapsed && Find<TextBlock>(root, "PaymentOwnerName").Text == "父",
                 "編集の所有者は読み取り専用の人物名");
             Find<TextBox>(root, "PaymentName").Text = "未保存の名前"; server.RowConflict = true; await InvokeAsync(() => PaymentFooter(root, true));

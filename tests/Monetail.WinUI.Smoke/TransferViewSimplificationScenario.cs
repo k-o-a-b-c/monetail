@@ -126,27 +126,9 @@ public partial class App
         SendTransferMouse(0x0800, unchecked((uint)-120));
         await FinishPage(5);
 
-        await NearEnd();
         pageGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var bar = All(scroll).OfType<ScrollBar>().First(b => b.Orientation == Orientation.Vertical);
-        // 標準テンプレートには水平Thumbもある。ホバーで表示された垂直Thumbを操作する。
-        var thumb = All(bar).OfType<Thumb>().Single(t => t.Name == "VerticalThumb");
-        await PositionTransferPointer(root, bar, bar.ActualWidth / 2, bar.ActualHeight / 2);
-        await Wait(() => thumb.IsLoaded && thumb.ActualHeight > 0 && thumb.Opacity > 0.9);
-        await PositionTransferPointer(root, thumb, thumb.ActualWidth / 2, thumb.ActualHeight / 2);
-        SendTransferMouse(0x0002);
-        try
-        {
-            await Wait(() => (bool)ViewportValue(view, "scrollIntent")! || model.IsLoading);
-            if (!model.IsLoading)
-                SendTransferMouse(0x0001, deltaY: 20);
-            await Wait(() => model.IsLoading && reads.Count == 6);
-        }
-        catch (OperationCanceledException error)
-        {
-            throw new InvalidOperationException($"垂直Thumb操作後: offset={scroll.VerticalOffset}/{scroll.ScrollableHeight}, value={bar.Value}/{bar.Maximum}, thumb={thumb.ActualWidth}x{thumb.ActualHeight}, intent={ViewportValue(view, "scrollIntent")}, queued={ViewportValue(view, "queuedUserScroll")}, reads={string.Join(',', reads)}", error);
-        }
-        finally { SendTransferMouse(0x0004); }
+        await CheckRecordThumb(root, view, view.RestorePosition, list, scroll, model, reads, down: false);
+        await CheckRecordThumb(root, view, view.RestorePosition, list, scroll, model, reads, down: true);
         await FinishPage(6);
 
         await NearEnd();
@@ -199,15 +181,34 @@ public partial class App
     {
         await Wait(() => target.IsLoaded && target.ActualWidth > 0 && target.ActualHeight > 0);
         await ActivateReceiptInputWindowAsync();
+        var point = TransferScreenPoint(root, target, x, y);
+        if (!SetCursorPos(point.X, point.Y))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return point;
+    }
+    private ReceiptScreenPoint TransferScreenPoint(FrameworkElement root, FrameworkElement target, double x, double y)
+    {
         var logical = target.TransformToVisual(root).TransformPoint(new Point(x, y));
         var point = new ReceiptScreenPoint { X = (int)Math.Round(logical.X * root.XamlRoot.RasterizationScale), Y = (int)Math.Round(logical.Y * root.XamlRoot.RasterizationScale) };
-        if (!ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(window!), ref point) || !SetCursorPos(point.X, point.Y))
+        if (!ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(window!), ref point))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         var area = DisplayArea.GetFromWindowId(window!.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         if (logical.X < 0 || logical.Y < 0 || logical.X >= root.ActualWidth || logical.Y >= root.ActualHeight ||
             point.X < area.X || point.Y < area.Y || point.X >= area.X + area.Width || point.Y >= area.Y + area.Height)
             throw new InvalidOperationException($"実入力の対象が画面外です: {target.Name}, logical={logical.X},{logical.Y}, screen={point.X},{point.Y}");
         return point;
+    }
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+    private static void MoveTransferMouse(int screenX, int screenY)
+    {
+        // MOUSEINPUTの絶対座標（0..65535）を仮想デスクトップの物理画素から算出する。
+        var x = (int)Math.Round((screenX - GetSystemMetrics(76)) * 65535.0 / (GetSystemMetrics(78) - 1));
+        var y = (int)Math.Round((screenY - GetSystemMetrics(77)) * 65535.0 / (GetSystemMetrics(79) - 1));
+        const uint flags = 0x8000 | 0x4000 | 0x2000 | 0x0001; // ABSOLUTE | VIRTUALDESK | MOVE_NOCOALESCE | MOVE
+        ReceiptNativeInput[] input = [new() { Type = 0, Data = new() { Mouse = new() { Flags = flags, X = x, Y = y } } }];
+        if (SendInput(1, input, Marshal.SizeOf<ReceiptNativeInput>()) != 1)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
     }
     private static void SendTransferMouse(uint flags, uint data = 0, int deltaY = 0)
     {

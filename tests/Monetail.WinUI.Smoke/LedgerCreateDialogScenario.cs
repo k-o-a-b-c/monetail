@@ -18,7 +18,7 @@ public partial class App
     private LedgerCreateDialog CreationDialog() =>
         CreationScreen() ?? throw new InvalidOperationException("作成ダイアログがありません。");
 
-    private Task WaitForCreationAsync() => Wait(() => CreationScreen() is { IsLoaded: true } dialog &&
+    private Task WaitForCreationAsync() => Wait(() => CreationScreen() is { } dialog && DialogInputReady(dialog) &&
         All(dialog).OfType<Button>().Any(button => button.IsLoaded && Equals(button.Content, dialog.CloseButtonText)) &&
         Equals(TransferRuntime("busy"), false));
 

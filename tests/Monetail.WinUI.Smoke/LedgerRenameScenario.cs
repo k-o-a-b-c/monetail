@@ -24,7 +24,7 @@ public partial class App
 
     private async Task<LedgerRenameDialog> RenameReadyAsync()
     {
-        await Wait(() => LedgerDialog<LedgerRenameDialog>() is LedgerRenameDialog { IsLoaded: true } dialog &&
+        await Wait(() => LedgerDialog<LedgerRenameDialog>() is LedgerRenameDialog dialog && DialogInputReady(dialog) &&
             All(dialog).OfType<Button>().Any(button => button.IsLoaded && Equals(button.Content, dialog.CloseButtonText)) &&
             Equals(TransferRuntime("busy"), false));
         return LedgerDialog<LedgerRenameDialog>()!;

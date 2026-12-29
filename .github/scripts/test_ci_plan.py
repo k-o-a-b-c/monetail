@@ -175,6 +175,37 @@ class PlanningTests(unittest.TestCase):
                     current = plan({}, "pull_request", self.records)
                 self.assertEqual(expected, resolve(current, reused)["api"])
 
+    def test_pr_repeat_inputs_executes_only_winui_even_with_exact_success(self):
+        api = "src/Monetail.Api/Program.cs"
+        ui = "src/Monetail.WinUI/MainWindow.xaml"
+        marker = "[repeat-winui-inputs]"
+        cases = ((marker, [api, ui], True), (marker, ["tests/README.md"], True),
+                 ("通常のPR", [api, ui], False), (None, [ui], False))
+        for body, paths, repeat in cases:
+            with self.subTest(body=body, paths=paths), tempfile.TemporaryDirectory() as directory:
+                with patch("ci_plan.changed_files", return_value=paths):
+                    current = plan({"pull_request": {"body": body}}, "pull_request", self.records)
+                reused = {}
+                for flag in ("api", "docker", "winui"):
+                    options = {"directory": Path(directory)}
+                    digest = current["fingerprints"][flag]
+                    proof("save", flag, digest, **options)
+                    hit = proof("restore", flag, digest, cache_hit=True, needed=current["required"][flag],
+                                force=flag == "winui" and current["repeat_winui_inputs"], **options)
+                    reused[flag] = str(hit).lower()
+                self.assertEqual({"winui"} if repeat else set(),
+                                 {flag for flag, run in resolve(current, reused).items() if run})
+                self.assertEqual(repeat, current["repeat_winui_inputs"])
+
+    def test_ordinary_winui_pr_and_non_pr_events_still_reuse_winui_success(self):
+        for event_name in ("pull_request", "push", "workflow_dispatch"):
+            with self.subTest(event_name=event_name), patch("ci_plan.changed_files", return_value=["src/Monetail.WinUI/MainWindow.xaml"]):
+                event = {"pull_request": {"body": "" if event_name == "pull_request" else "[repeat-winui-inputs]"}}
+                current = plan(event, event_name, self.records)
+                self.assertFalse(current["repeat_winui_inputs"])
+                self.assertTrue(current["required"]["winui"])
+                self.assertFalse(resolve(current, {"winui": "true"})["winui"])
+
     def test_failed_or_canceled_checks_without_success_record_are_retried(self):
         reused = dict.fromkeys(FLAGS, "true")
         reused["api"] = "false"

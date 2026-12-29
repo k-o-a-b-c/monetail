@@ -45,7 +45,7 @@ public partial class App
         Check(editor.SelectedGroupKey == first.Key && groups.SingleSelectionFollowsFocus == false, "科目行のフォーカス移動だけでは表示中の科目を変更しない");
         Check(ReceiptView.ActivateFocusedReceiptCategory() && editor.SelectedGroupKey == second.Key, "Enterと共通の確定処理でフォーカス行の科目へ切り替える");
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryRemove"));
-        await Wait(() => EditorDialog(root, "ReceiptConfirmationDialog") is { IsLoaded: true });
+        await Wait(() => DialogInputReady(EditorDialog(root, "ReceiptConfirmationDialog")));
         var dialog = Find<ContentDialog>(root, "ReceiptConfirmationDialog");
         Check(dialog.Content.ToString()!.Contains(categories.Rows[1].Name) && dialog.Content.ToString()!.Contains("明細0件"), "科目削除確認は名前と明細件数を表示");
         await ConfirmReceipt(root, false);

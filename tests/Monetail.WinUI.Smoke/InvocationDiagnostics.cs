@@ -54,38 +54,85 @@ public partial class App
         TraceInvocation($"invoke={sequence}; phase=returned");
     }
 
-    private static Task InvokeAsync(Func<Button> resolve, [CallerFilePath] string caller = "", [CallerLineNumber] int line = 0)
+    private static async Task InvokeAsync(Func<Button> resolve, [CallerFilePath] string caller = "", [CallerLineNumber] int line = 0)
     {
         if (Environment.CurrentManagedThreadId != uiThreadId) throw new InvocationRejectedException("wrong_thread");
         // 待機の各回で現在の対象を取得し、検証とInvokeを同じUIターンで実行する。
         // 共通Waitの15秒上限は変えず、一度Invokeした操作を再送しない。
-        return Wait(() =>
+        ContentDialog? opening = null;
+        await Wait(() =>
         {
             var target = resolve();
             if (!InvokeTargetReady(target)) return false;
+            var app = (App)Current;
+            var root = target.XamlRoot;
+            var before = app.DialogForInput(root);
+            if (before is not null && !DialogInputReady(before) && All(before).Contains(target))
+                return false;
             Invoke(target, caller, line);
+            var after = app.DialogForInput(root);
+            if (after is not null && !ReferenceEquals(before, after))
+                opening = after;
             return true;
         });
+        if (opening is not null)
+            await Wait(() => DialogInputReady(opening));
     }
 
-    private static readonly ConditionalWeakTable<ContentDialog, object> observedDialogs = new();
+    // スモークの実Windowが持つ表示参照を使用する。フッター名・入力値・フォーカスから推測しない。
+    private ContentDialog? DialogForInput(XamlRoot? host)
+    {
+        if (window?.Content is not FrameworkElement root || host is null || !ReferenceEquals(root.XamlRoot, host))
+            return null;
+        if (TransferRuntime("orderLeaveDialog") is ContentDialog departure)
+            return departure;
+        if (CurrentReceiptPage is { } receipt) return EditorConfirmation(receipt);
+        if (CurrentTransferPage is { } transfer) return EditorConfirmation(transfer);
+        var feature = ManagementFeature(root);
+        if (feature?.GetType().GetField("dialog", System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance)?.GetValue(feature) is ContentDialog management)
+            return management;
+        return (ContentDialog?)LedgerDialog<Monetail.WinUI.Views.Ledgers.LedgerCreateDialog>()
+            ?? (ContentDialog?)LedgerDialog<Monetail.WinUI.Views.Ledgers.LedgerRenameDialog>()
+            ?? LedgerDialog<Monetail.WinUI.Views.Ledgers.LedgerDeleteDialog>();
+    }
+
+    private sealed class DialogDisplay
+    {
+        internal bool Open;
+    }
+
+    private static readonly ConditionalWeakTable<ContentDialog, DialogDisplay> observedDialogs = new();
     private static void ObserveDialogs(FrameworkElement root)
     {
         foreach (var name in new[] { "ReceiptConfirmationDialog", "TransferConfirmationDialog" })
             if (root.FindName(name) is ContentDialog dialog)
                 ObserveDialog(dialog);
     }
+    private static bool DialogInputReady(ContentDialog? dialog) =>
+        dialog is { IsLoaded: true } && observedDialogs.TryGetValue(dialog, out var display) && display.Open;
+
+    internal static void TrackDialog(ContentDialog dialog) => ObserveDialog(dialog);
+
     private static void ObserveDialog(ContentDialog dialog)
     {
-        if (observedDialogs.TryGetValue(dialog, out _))
-            return;
-        observedDialogs.Add(dialog, new());
+        if (observedDialogs.TryGetValue(dialog, out _)) return;
+        var display = new DialogDisplay();
+        observedDialogs.Add(dialog, display);
         var id = RuntimeHelpers.GetHashCode(dialog);
         var name = dialog.Name;
         TraceInvocation($"dialog={name}; id={id}; event=observed; loaded={dialog.IsLoaded}");
-        dialog.Opened += (_, _) => TraceInvocation($"dialog={name}; id={id}; event=opened");
+        dialog.Opened += (_, _) =>
+        {
+            display.Open = true;
+            TraceInvocation($"dialog={name}; id={id}; event=opened");
+        };
         dialog.Closing += (_, _) => TraceInvocation($"dialog={name}; id={id}; event=closing");
-        dialog.Closed += (_, _) => TraceInvocation($"dialog={name}; id={id}; event=closed");
+        dialog.Closed += (_, _) =>
+        {
+            display.Open = false;
+            TraceInvocation($"dialog={name}; id={id}; event=closed");
+        };
     }
 
     private async Task CheckInvocationGuards(FrameworkElement root)

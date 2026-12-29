@@ -25,6 +25,7 @@ public partial class App
         internal bool OversizedDetail;
         internal HttpStatusCode? WriteError;
         internal bool RejectAutofill;
+        internal (string Name, Guid? From) LastAutofill;
         internal string? WriteErrorCode;
         internal TaskCompletionSource<bool>? DetailGate, AutofillGate, SuggestionGate;
         private readonly Dictionary<Guid, Guid> created = [];
@@ -35,6 +36,8 @@ public partial class App
             { Suggestions++; if (SuggestionGate is { } gate) await gate.Task.WaitAsync(token); return RejectSuggestions ? new(HttpStatusCode.Unauthorized) : PaymentServer.Json(new TransferSuggestionsInfo(["ATM", "ＡＴＭ", "銀行振替"], false)); }
             if (path.EndsWith("/transfers/autofill"))
             {
+                var requestedFrom = query.TryGetValue("fromPaymentMethodId", out var idText) ? Guid.Parse(idText) : (Guid?)null;
+                LastAutofill = (query["name"], requestedFrom);
                 Autofills++;
                 if (AutofillGate is { } gate)
                     await gate.Task.WaitAsync(token);
@@ -43,7 +46,11 @@ public partial class App
                     Content = System.Net.Http.Json.JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#store_unavailable", title = "保存先を利用できません。", status = 503, detail = "時間をおいて再試行してください。" },
                         new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
                 }
-                    : PaymentServer.Json(new TransferAutofillInfo(masters.ActiveId, masters.OtherActiveId));
+                    : PaymentServer.Json(requestedFrom == masters.OtherActiveId
+                        ? new TransferAutofillInfo(masters.OtherActiveId, masters.ActiveId)
+                        : requestedFrom is null || requestedFrom == masters.ActiveId
+                            ? new TransferAutofillInfo(masters.ActiveId, masters.OtherActiveId)
+                            : new TransferAutofillInfo(null, null));
             }
             var detail = !path.EndsWith("/transfers");
             Guid? id = detail ? Guid.Parse(path.Split('/')[^1]) : null;

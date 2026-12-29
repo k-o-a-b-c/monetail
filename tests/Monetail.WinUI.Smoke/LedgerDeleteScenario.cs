@@ -13,7 +13,7 @@ public partial class App
 {
     private async Task<LedgerDeleteDialog> DeleteReadyAsync()
     {
-        await Wait(() => LedgerDialog<LedgerDeleteDialog>() is LedgerDeleteDialog { IsLoaded: true } dialog &&
+        await Wait(() => LedgerDialog<LedgerDeleteDialog>() is LedgerDeleteDialog dialog && DialogInputReady(dialog) &&
             All(dialog).OfType<Button>().Any(button => button.IsLoaded && Equals(button.Content, dialog.CloseButtonText)) &&
             Equals(TransferRuntime("busy"), false));
         return LedgerDialog<LedgerDeleteDialog>()!;

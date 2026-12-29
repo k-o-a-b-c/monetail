@@ -116,7 +116,7 @@ public partial class App
     }
     private async Task ConfirmTransfer(FrameworkElement root, ContentDialogResult action)
     {
-        await Wait(() => EditorDialog(root, "TransferConfirmationDialog") is { IsLoaded: true } && TransferDialogFooter(root, action).IsLoaded);
+        await Wait(() => EditorDialog(root, "TransferConfirmationDialog") is { } modal && DialogInputReady(modal) && TransferDialogFooter(root, action).IsLoaded);
         await InvokeAsync(() => TransferDialogFooter(root, action));
         await Wait(() => !(CurrentTransferPage?.HasDialog ?? false));
     }
@@ -290,7 +290,7 @@ public partial class App
         Find<TimeInputBox>(root, "TransferTime").Text = "00:00:00";
         await Wait(() => TransferEditing is { HasSavedDateChanged: true, IsMidnight: true } && Find<Button>(root, "TransferSave").IsEnabled);
         await InvokeAsync(() => Find<Button>(root, "TransferSave"));
-        await Wait(() => EditorDialog(root, "TransferConfirmationDialog") is { IsLoaded: true });
+        await Wait(() => DialogInputReady(EditorDialog(root, "TransferConfirmationDialog")));
         var confirmation = Find<ContentDialog>(root, "TransferConfirmationDialog").Content.ToString()!;
         Check(confirmation.Contains("00:00:00") && confirmation.Contains("日付"), "更新・日付変更・0時の警告は同じ確認ダイアログへ統合");
         await ConfirmTransfer(root, ContentDialogResult.None);
