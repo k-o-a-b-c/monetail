@@ -39,6 +39,7 @@ public partial class App
                 TraceInvocation($"participantRecoveryAttempt={attempt}; phase=passed");
             }
         }),
+        new("record-home-layout", "existing", CheckRecordHomeLayout),
         new("management-mvvm", "existing", CheckManagementMvvm),
         new("management-ledger-switch", "existing", CheckManagementLedgerSwitch),
         new("people-filter", "existing", CheckPeopleFilter),

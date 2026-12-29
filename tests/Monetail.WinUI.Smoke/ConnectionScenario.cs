@@ -261,7 +261,8 @@ public partial class App
             await Wait(() => current.ReceiptHomeReady);
     }
 
-    private async Task<FrameworkElement> OpenSyntheticWindow(SyntheticConnection fixture, Action<MainWindow, FrameworkElement>? beforeActivate = null)
+    private async Task<FrameworkElement> OpenSyntheticWindow(SyntheticConnection fixture, Action<MainWindow, FrameworkElement>? beforeActivate = null,
+        string? layoutDirectory = null)
     {
         var previous = window;
         window = WindowComposition.Open(fixture.CreateConnection, current =>
@@ -269,7 +270,7 @@ public partial class App
             var content = (FrameworkElement)current.Content;
             ObserveDialogs(content);
             beforeActivate?.Invoke(current, content);
-        });
+        }, layoutDirectory: layoutDirectory ?? fixture.LayoutDirectory);
         var root = (FrameworkElement)window.Content;
         await Wait(() => root.IsLoaded);
         previous?.Close();
@@ -341,6 +342,7 @@ public partial class App
         private LedgerInfo second = new(Guid.NewGuid(), "もう一つの家計簿", LedgerRole.Viewer, Guid.NewGuid(), null);
         private readonly Guid person = Guid.NewGuid();
         private readonly Guid emptyPaymentOrderRevision = Guid.NewGuid();
+        internal string LayoutDirectory => directory;
         internal readonly ClientSettingsStore Settings;
         internal readonly MemoryTokens Tokens = new();
         internal readonly List<string> Requests = [];
