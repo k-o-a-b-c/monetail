@@ -492,6 +492,36 @@ public sealed class ManagementFeatureViewModelTests
     }
 
     [Fact]
+    public async Task ConfirmedDemotionDuringReplayKeepsUnknownOutcomeAfterForbiddenHandlerReturns()
+    {
+        var writes = 0;
+        using var fixture = new ManagementTestContext(_ => ++writes == 1
+            ? throw new HttpRequestException("応答なし")
+            : ForbiddenProblem());
+        // Windowと同じく、個別GETが権限キャッシュを更新した時点で表示側へ通知する。
+        fixture.Context.Api.MastersChanged += (_, _, _) => fixture.Context.RefreshPermissions();
+        using var model = new CategoriesManagementViewModel(fixture.Context);
+        model.Apply(Categories);
+        await model.AddCommand.ExecuteAsync(null);
+        model.Name = "登録結果を断定できない科目";
+        Assert.False(await model.SaveEditorAsync(null, null));
+        fixture.ConfirmedPermissions = new(LedgerRole.Viewer, null);
+        Assert.False(await model.SaveEditorAsync(null, null));
+
+        Assert.Equal(1, fixture.PermissionReads);
+        Assert.Equal(2, writes);
+        Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
+        Assert.Null(model.Creation);
+        Assert.True(model.RecoveryReadOnly);
+        Assert.Equal("閉じる", model.CloseText);
+        Assert.Contains("保存結果を確認できませんでした", model.SaveError);
+        Assert.DoesNotContain("保存されていません", model.SaveError);
+        fixture.SetPermissions("Admin", null);
+        Assert.False(await model.SaveEditorAsync(null, null));
+        Assert.Equal(2, writes);
+    }
+
+    [Fact]
     public async Task PermissionCheckFailureDoesNotDiscardUnknownCreationRequest()
     {
         var loseResponse = true;
