@@ -98,7 +98,7 @@ public partial class App
             await PressReceiptKey(0x0D, 0x11);
             await Wait(() => error.Visibility == Visibility.Visible && error.ActualHeight > 0);
             var scroll = Find<ScrollViewer>(dialog, "EditorScroll");
-            await CheckCreationMessageFits(error, scroll);
+            var layout = new List<(bool Fits, string Details)> { await MeasureCreationMessage(error, scroll) };
             Check(fixture.Creations.Count == 0, "狭幅・拡大表示でも入力エラーでは送信しない");
 
             await PasteSavedInput(name, "表示確認", "表示確認");
@@ -108,19 +108,27 @@ public partial class App
                 close.Content is "結果未確認のまま閉じる" && dialog.IsEnabled);
             var message = All(notice).OfType<TextBlock>().First(t => t.Text == notice.Message);
             message.FontSize *= 2;
-            await CheckCreationMessageFits(message, scroll);
+            layout.Add(await MeasureCreationMessage(message, scroll));
             foreach (var button in new[] { create, close })
             {
-                var label = All(button).OfType<TextBlock>().First(t => t.Text == (string)button.Content);
+                var label = All(button).OfType<TextBlock>().FirstOrDefault(t => t.Text == (string)button.Content);
+                if (label is null)
+                {
+                    layout.Add((false, $"{button.Name}: 表示中のラベルが見つからない"));
+                    continue;
+                }
                 var top = button.TransformToVisual(null).TransformPoint(new Point());
                 var innerWidth = button.ActualWidth - button.Padding.Left - button.Padding.Right;
                 var innerHeight = button.ActualHeight - button.Padding.Top - button.Padding.Bottom;
-                Check(button.IsEnabled && top.X >= -1 && top.Y >= -1 &&
-                    top.X + button.ActualWidth <= root.XamlRoot.Size.Width + 1 &&
-                    top.Y + button.ActualHeight <= root.XamlRoot.Size.Height + 1 &&
-                    CreationTextFits(label, innerWidth, innerHeight),
-                    $"狭幅・2倍文字でフッター［{button.Content}］の全文とボタンが画面内に収まる");
+                var fit = MeasureCreationText(label, Math.Min(label.ActualWidth, innerWidth), Math.Min(label.ActualHeight, innerHeight));
+                var window = root.XamlRoot.Size;
+                layout.Add((fit.Fits && button.IsEnabled && label.FontSize == button.FontSize &&
+                    top.X >= -1 && top.Y >= -1 && top.X + button.ActualWidth <= window.Width + 1 &&
+                    top.Y + button.ActualHeight <= window.Height + 1,
+                    $"{button.Name}: {fit.Details}, button={button.ActualWidth}x{button.ActualHeight}@{top.X},{top.Y}, window={window}"));
             }
+            Check(layout.All(item => item.Fits), "狭幅・2倍文字でエラー、結果不明通知、再試行・閉じるの両ボタンを全文読める: " +
+                string.Join("; ", layout.Select(item => $"{(item.Fits ? "OK" : "NG")} {item.Details}")));
 
             if (fromManagement)
             {
@@ -145,30 +153,49 @@ public partial class App
         }
     }
 
-    private async Task CheckCreationMessageFits(TextBlock text, ScrollViewer scroll)
+    private static async Task<(bool Fits, string Details)> MeasureCreationMessage(TextBlock text, ScrollViewer scroll)
     {
-        text.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
-        await Settle();
-        var position = text.TransformToVisual(scroll).TransformPoint(new Point());
-        Check(position.X >= -1 && position.X + text.ActualWidth <= scroll.ViewportWidth + 1 &&
-            position.Y >= -1 && position.Y + text.ActualHeight <= scroll.ViewportHeight + 1 &&
-            CreationTextFits(text, text.ActualWidth, text.ActualHeight),
-            "狭幅・2倍文字でも欄下エラーまたは結果不明の通知全文をスクロールして読める");
+        // 1画面に収まらない通知も、先頭から末尾まで縦スクロールで読めればよい。
+        text.UpdateLayout();
+        var height = text.ActualHeight;
+        var width = text.ActualWidth;
+        var fit = MeasureCreationText(text, width, height);
+        async Task<(bool Visible, string Bounds)> Edge(double y)
+        {
+            text.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, TargetRect = new Rect(0, y, width, 1) });
+            await Settle();
+            var p = text.TransformToVisual(scroll).TransformPoint(new Point(0, y));
+            var visible = p.X >= -1 && p.X + width <= scroll.ViewportWidth + 1 &&
+                p.Y >= -1 && p.Y + 1 <= scroll.ViewportHeight + 1;
+            return (visible, $"({p.X},{p.Y}),offset={scroll.VerticalOffset}");
+        }
+        var start = await Edge(0);
+        var end = await Edge(Math.Max(0, height - 1));
+        return (fit.Fits && start.Visible && end.Visible,
+            $"{text.Name}: {fit.Details}, viewport={scroll.ViewportWidth}x{scroll.ViewportHeight}, " +
+            $"extent={scroll.ExtentWidth}x{scroll.ExtentHeight}, first={start.Bounds}, last={end.Bounds}");
     }
 
-    private static bool CreationTextFits(TextBlock text, double width, double height)
+    private static (bool Fits, string Details) MeasureCreationText(TextBlock text, double width, double height)
     {
         var sample = new TextBlock
         {
             Text = text.Text,
+            Language = text.Language,
             FontFamily = text.FontFamily,
             FontSize = text.FontSize,
             FontWeight = text.FontWeight,
+            FontStyle = text.FontStyle,
+            FontStretch = text.FontStretch,
+            CharacterSpacing = text.CharacterSpacing,
+            LineHeight = text.LineHeight,
             TextWrapping = text.TextWrapping
         };
-        sample.Measure(new Size(text.TextWrapping == TextWrapping.NoWrap ? double.PositiveInfinity : width,
+        sample.Measure(new Size(text.TextWrapping == TextWrapping.NoWrap ? double.PositiveInfinity : Math.Max(0, width),
             double.PositiveInfinity));
-        return width > 0 && height > 0 && !text.IsTextTrimmed &&
-            sample.DesiredSize.Width <= width + 1 && sample.DesiredSize.Height <= height + 1;
+        return (width > 0 && height > 0 && !text.IsTextTrimmed &&
+            sample.DesiredSize.Width <= width + 1 && sample.DesiredSize.Height <= height + 1,
+            $"font={text.FontSize}, wrap={text.TextWrapping}, trimmed={text.IsTextTrimmed}, text={text.ActualWidth}x{text.ActualHeight}, " +
+            $"available={width}x{height}, measured={sample.DesiredSize.Width}x{sample.DesiredSize.Height}");
     }
 }

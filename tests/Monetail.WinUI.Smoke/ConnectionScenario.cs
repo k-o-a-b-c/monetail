@@ -20,6 +20,7 @@ public partial class App
         await CheckWorkspacePageLifetime();
         await CheckAuthenticationFlowLifetime();
         await CheckAuthenticationFailureRetries();
+        await CheckAccountLedgerOrder();
         await CheckLedgerCreationDialog();
         await CheckLedgerChoiceControl();
         await CheckConnectionSettingsLifecycle();
@@ -27,7 +28,6 @@ public partial class App
         await CheckStartupSelection();
         await CheckFailurePageLifecycle();
         await CheckStartupBoundaries();
-        await CheckAccountLedgerOrder();
         await CheckLedgerRenameAsync();
         await CheckLedgerDeleteAsync();
         await CheckMembershipListReconcilesActiveLedgerAsync();
