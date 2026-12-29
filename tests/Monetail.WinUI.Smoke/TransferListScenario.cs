@@ -55,7 +55,8 @@ public partial class App
         Check(transfers.Count == 1 && Find<TextBlock>(root, "TransferEmpty").Visibility == Visibility.Visible, "振替0件は中央表示し追加要求しない");
         Check(((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)owner.SelectedItem).Id is null && ((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)payment.SelectedItem).Id is null, "共通の支払者は全員・支払方法は全件で初期化");
         Check(Find<Button>(root, "TransferRegisterPlaceholder").IsEnabled && !All(root).OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "BalanceRegisterPlaceholder").IsEnabled, "振替の登録入口は有効・残高の未実装入口は無効");
-        root.UpdateLayout();
+        // ホストの作業領域によっては初期サイズから最低1行の制限が働く。両比率を適用できる寸法で測る。
+        await ResizeLayoutHost(root, 1024, 720);
         var content = Find<Grid>(root, "RecordContent"); var cards = content.Children.OfType<Border>().ToArray();
         var receiptCard = cards.Single(b => Grid.GetRow(b) == 0); var transferCard = cards.Single(b => Grid.GetRow(b) == 2 && Grid.GetColumn(b) == 0);
         var balanceCard = cards.Single(b => Grid.GetRow(b) == 2 && Grid.GetColumn(b) == 2);
