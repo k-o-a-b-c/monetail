@@ -190,6 +190,60 @@ public partial class App
         foreach (var returnToList in new[] { false, true })
             await CheckMissingPaymentOrderOwner(returnToList);
         await CheckPaymentRecovery();
+        await CheckUnselectedPaymentOwnerOnDemotion();
+    }
+
+    private async Task CheckUnselectedPaymentOwnerOnDemotion()
+    {
+        using var fixture = new SyntheticConnection(saved: true);
+        var server = new PaymentServer();
+        var root = await OpenPaymentsWindow(fixture, server);
+        await OpenPaymentDialog(root, "AddPaymentButton");
+        var dialog = PaymentDialogFor(root);
+        var name = Find<TextBox>(root, "PaymentName");
+        name.Text = "所有者を選ぶ前の入力";
+        var valuation = Find<CheckBox>(root, "PaymentHasValuation");
+        valuation.IsChecked = true;
+        var notice = Find<InfoBar>(root, "PaymentSaveError");
+        var context = ((Monetail.WinUI.Views.Management.PaymentMethodsPage)ManagementFeature(root)!).ViewModel.Context;
+        var requests = fixture.Requests.Count;
+
+        // 他の管理者による変更を、通常の家計簿GETから実際の画面へ反映する。
+        server.Role = "Viewer";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        await Wait(() => dialog.CloseButtonText == "閉じる" && notice.IsOpen);
+        Check(name.IsReadOnly && name.Text == "所有者を選ぶ前の入力" && !valuation.IsEnabled &&
+            valuation.IsChecked == true && notice.Message.Contains("権限") && !dialog.IsPrimaryButtonEnabled,
+            "所有者未選択の追加も、失権確認後は入力と理由を残して変更・登録を止める");
+
+        server.Role = "Admin";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        Check(name.IsReadOnly && !dialog.IsPrimaryButtonEnabled && string.IsNullOrEmpty(dialog.PrimaryButtonText) &&
+            fixture.Requests.Skip(requests).SequenceEqual(new[] { fixture.LedgerDetailsPath, fixture.LedgerDetailsPath }) &&
+            server.Writes.Count == 0, "権限が戻っても追加を復活させず、権限確認以外の要求を送らない");
+        await InvokeAsync(() => PaymentFooter(root, false));
+        await Wait(() => PaymentEditorClosed(root));
+        await OpenPaymentDialog(root, "AddPaymentButton");
+        var fresh = Find<TextBox>(root, "PaymentName");
+        Check(!fresh.IsReadOnly && fresh.Text == "" && Find<ComboBox>(root, "PaymentOwnerChoice").SelectedIndex == -1,
+            "閉じて新しく追加したときだけ未選択・空欄から開始できる");
+        fresh.Text = "新しく追加";
+        var freshValuation = Find<CheckBox>(root, "PaymentHasValuation");
+        freshValuation.IsChecked = true;
+        requests = fixture.Requests.Count;
+        server.Role = "Editor";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        await Wait(() => Find<ComboBox>(root, "PaymentOwnerChoice").Visibility == Visibility.Collapsed);
+        Check(Find<TextBlock>(root, "PaymentOwnerName").Text == "父" && !fresh.IsReadOnly && fresh.Text == "新しく追加" &&
+            freshValuation.IsEnabled && freshValuation.IsChecked == true && PaymentDialogFor(root).IsPrimaryButtonEnabled &&
+            fixture.Requests.Skip(requests).SequenceEqual(new[] { fixture.LedgerDetailsPath }) && server.Writes.Count == 0,
+            "未選択のまま本人対応Editorになると、本人に固定し、入力と登録を維持して追加通信しない");
+        await InvokeAsync(() => PaymentFooter(root, true));
+        await Wait(() => PaymentEditorClosed(root));
+        Check(server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Post &&
+            server.Rows.Any(row => row.OwnerPersonId == server.Mine && row.Name == "新しく追加" && row.HasValuation) &&
+            fixture.Requests.Skip(requests).SequenceEqual(new[] { fixture.LedgerDetailsPath, fixture.LedgerDetailsPath + "/payment-methods" }),
+            "新規に開始した追加だけが、本人所有の入力内容で1回保存される");
     }
     private async Task CheckPaymentNameMultilinePaste(FrameworkElement root)
     {

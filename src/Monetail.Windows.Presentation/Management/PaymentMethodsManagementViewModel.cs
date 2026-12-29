@@ -104,6 +104,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     [ObservableProperty]
     public partial PersonRow? SelectedOwner { get; set; }
     public Guid? ChosenOwner => Editing?.OwnerPersonId ?? (creationUncertain ? Creation?.OwnerPersonId : SelectedOwner?.Person.PersonId);
+    private PersonRow? InitialCreationOwner => Context.Permissions is { CurrentRole: LedgerRole.Editor, MyPersonId: { } id }
+        ? Owners.FirstOrDefault(row => row.Person.PersonId == id) : null;
     public bool ChooseOwner => Editing is null && IsAdmin && !RecoveryReadOnly;
     public string OwnerName => OwnerLabel(ChosenOwner ?? Guid.Empty);
     public string OrderOwnerName { get; private set; } = "";
@@ -175,14 +177,17 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     private void ReevaluatePermissions()
     {
-        if (Context.Permissions is not { CurrentRole: not null })
+        if (Context.Permissions is not { CurrentRole: not null } permissions)
             return;
         orderDenied |= IsOrdering && (!CanManageOwner(OrderOwner) || CheckingOrder && !IsAdmin);
         if (!HasEditor)
             return;
         if (!creationUncertain)
         {
-            if (!editorDenied && (Editing is not null || ChosenOwner is not null) && !CanWriteEditor)
+            var canContinue = ChosenOwner is null
+                ? LedgerWriteRules.CanStartPaymentRecord(permissions.CurrentRole, permissions.MyPersonId)
+                : CanWriteEditor;
+            if (!editorDenied && !canContinue)
             {
                 editorDenied = true;
                 ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
@@ -284,7 +289,9 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Owners = (People?.People ?? []).Where(p => !recovery.CheckingOrder(p.PersonId) && Info?.OwnerOrderRevisions.Any(o => o.OwnerPersonId == p.PersonId) == true)
             .Select(p => new PersonRow(p, p.PersonId == Context.Permissions?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
-        SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
+        SelectedOwner = previousOwner is null && Operation == ManagementEditorOperation.Create && !editorDenied && !creationUncertain
+            ? InitialCreationOwner
+            : Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
         NotifyState();
     }
 
@@ -332,8 +339,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         creationUncertain = false;
         editorDenied = false;
         capacity.Reset();
-        SelectedOwner = person is null && Context.Permissions?.CurrentRole == LedgerRole.Editor
-            ? Owners.FirstOrDefault(row => row.Person.PersonId == Context.Permissions?.MyPersonId) : null;
+        SelectedOwner = person is null ? InitialCreationOwner : null;
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
         Name = person?.Name ?? "";
         HasValuation = person?.HasValuation ?? false;

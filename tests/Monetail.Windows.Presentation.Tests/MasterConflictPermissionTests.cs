@@ -113,6 +113,92 @@ public sealed class MasterConflictPermissionTests
         Assert.True(vm.CanSave);
     }
 
+    [Theory]
+    [InlineData("Viewer", true, true)]
+    [InlineData("Editor", false, true)]
+    [InlineData("Editor", true, false)]
+    [InlineData("Admin", false, false)]
+    public async Task PaymentCreateWithoutAnOwnerEndsOnlyOnConfirmedLoss(string role, bool mapped, bool denied)
+    {
+        var owner = new PersonInfo(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
+        var people = new PeopleInfo([owner], Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(owner.PersonId, Guid.NewGuid())]);
+        using var fixture = new ManagementTestContext(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments));
+        using var vm = new PaymentMethodsManagementViewModel(fixture.Context);
+        await vm.LoadAsync(default);
+        Assert.Equal(2, fixture.Requests.Count);
+        await vm.AddCommand.ExecuteAsync(null);
+        vm.Name = "入力中";
+        Assert.Null(vm.ChosenOwner);
+
+        var cache = fixture.Context.Api.Masters;
+        cache.InvalidatePermissions(cache.Capture(), fixture.Context.LedgerId, default);
+        fixture.Context.RefreshPermissions();
+        Assert.True(vm.RecoveryReadOnly);
+        Assert.True(fixture.Context.CanRetryPermissionCheck);
+
+        fixture.SetPermissions(role, mapped ? owner.PersonId : null);
+        Assert.Equal(denied, vm.RecoveryReadOnly);
+        Assert.Equal(denied, vm.SaveError is not null);
+        var fixedToSelf = role == "Editor" && mapped;
+        Assert.Equal(fixedToSelf ? owner.PersonId : (Guid?)null, vm.ChosenOwner);
+        Assert.Equal(fixedToSelf, vm.CanSave);
+        if (denied)
+        {
+            fixture.SetPermissions("Editor", owner.PersonId);
+            Assert.True(vm.RecoveryReadOnly);
+            Assert.Null(vm.ChosenOwner);
+            Assert.False(vm.CanSave);
+        }
+        fixture.SetPermissions("Admin", null);
+        Assert.Equal(denied, vm.RecoveryReadOnly);
+        Assert.Equal("入力中", vm.Name);
+
+        // 画面の所有者選択を経由しない場合でも、終了済みの操作は保存できない。
+        vm.SelectedOwner = new PersonRow(owner, false);
+        Assert.Equal(!denied, vm.CanSave);
+        if (denied)
+            Assert.False(await vm.SaveEditorAsync(null, null));
+        Assert.Equal(2, fixture.Requests.Count); // 初期一覧以外の通信はない。
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
+    [Fact]
+    public async Task MappedEditorWaitsForTheActualOwnerAndNeverRetargetsAChosenOwner()
+    {
+        var other = new PersonInfo(Guid.NewGuid(), "別の人物", null, null, Guid.NewGuid());
+        var mine = new PersonInfo(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
+        var people = new PeopleInfo([other], Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(other.PersonId, Guid.NewGuid())]);
+        using var fixture = new ManagementTestContext(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments));
+        using var vm = new PaymentMethodsManagementViewModel(fixture.Context);
+        await vm.LoadAsync(default);
+        await vm.AddCommand.ExecuteAsync(null);
+        vm.Name = "入力を維持";
+        fixture.SetPermissions("Editor", mine.PersonId);
+        Assert.Null(vm.ChosenOwner);
+        Assert.False(vm.CanSave);
+        Assert.False(vm.RecoveryReadOnly);
+        Assert.Equal(2, fixture.Requests.Count);
+
+        people = people with { People = [other, mine] };
+        payments = payments with { OwnerOrderRevisions = [.. payments.OwnerOrderRevisions, new(mine.PersonId, Guid.NewGuid())] };
+        await vm.LoadAsync(default);
+        Assert.Equal(mine.PersonId, vm.ChosenOwner);
+        Assert.True(vm.CanSave);
+        Assert.Equal("入力を維持", vm.Name);
+
+        fixture.SetPermissions("Editor", other.PersonId);
+        fixture.SetPermissions("Editor", mine.PersonId);
+        Assert.Equal(mine.PersonId, vm.ChosenOwner);
+        Assert.True(vm.RecoveryReadOnly);
+        Assert.False(vm.CanSave);
+        Assert.Equal(4, fixture.Requests.Count);
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
     [Fact]
     public async Task RegainingPaymentOwnerMappingDoesNotReopenTheLostOrder()
     {
