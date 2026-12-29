@@ -225,9 +225,26 @@ public partial class App
                 if (managed)
                     fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Admin };
                 var beforeRecovery = fixture.Requests.Count;
+                if (!managed)
+                    fixture.ConnectionGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                ContentDialog? oldConfirmation = null;
+                if (fixture.ConnectionGate is { } verifying)
+                {
+                    await Wait(() => fixture.Requests.Skip(beforeRecovery).Contains("/auth/me"));
+                    RequestEditorWindowClose();
+                    oldConfirmation = await LedgerSwitchConfirmationAsync();
+                    verifying.SetResult(true);
+                }
                 await Wait(() => Visible(root, managed ? "ManagementPage" : "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                 await fixture.CallbackTask!;
+                if (oldConfirmation is not null)
+                {
+                    await InvokeAsync(() => LedgerSwitchFooter(oldConfirmation, true));
+                    await Wait(() => TransferRuntime("orderLeaveDialog") is null);
+                    Check(Equals(TransferRuntime("closed"), false) && Visible(root, "LedgerChoicePage"),
+                        "終了確認中に本人確認が完了した場合、旧確認の破棄承認で復帰先のWindowを閉じない");
+                }
                 Check(ReferenceEquals(choices.Order, order.Model) && order.Model.IsResultUnknown && rows.SelectedIndex == 1 &&
                     fixture.Requests.Skip(beforeRecovery).Where(path => path.StartsWith("/ledgers", StringComparison.Ordinal))
                         .SequenceEqual(new[] { "/ledgers" }),
