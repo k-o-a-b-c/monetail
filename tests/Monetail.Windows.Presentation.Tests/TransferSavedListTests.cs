@@ -161,6 +161,83 @@ public sealed class TransferSavedListTests
     }
 
     [Theory]
+    [InlineData("none")]
+    [InlineData("owner")]
+    [InlineData("payment")]
+    public async Task TransferDeletionRestartsOrResumesOnlyTheCorrectReceiptPage(string cleared)
+    {
+        var owner = Guid.NewGuid();
+        var payment = Guid.NewGuid();
+        var search = new RecordSearchState(new(2026, 11, 10));
+        search.Receipts.AllPeriods = true;
+        search.Receipts.OwnerPersonId = owner;
+        search.Receipts.PaymentMethodId = payment;
+        var requests = new List<ReceiptListQuery>();
+        var transferReads = new List<TransferListQuery>();
+        var late = new TaskCompletionSource<ReceiptListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var home = new RecordHomeViewModel(search, new((q, _) =>
+        {
+            requests.Add(q);
+            return requests.Count == 2 ? late.Task : Task.FromResult(q.Cursor is not null
+                ? new ReceiptListInfo(ReceiptListViewModelTests.Rows(100, 1), null)
+                : new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 100), "次"));
+        }, search, _ => "現金"), new((q, _) =>
+        {
+            transferReads.Add(q);
+            return Task.FromResult(new TransferListInfo([], null));
+        }, search, _ => "現金"));
+        await home.StartAsync();
+        var selected = home.Receipts.SelectedItem = home.Receipts.Rows[0];
+        var continuation = home.Receipts.ObserveViewportAsync(99, true, true);
+        Assert.Equal("次", requests[1].Cursor);
+        home.Suspend();
+        // 非表示中、取得済みマスタから対象外が確定した状態。
+        if (cleared == "owner")
+            search.Receipts.OwnerPersonId = null;
+        if (cleared == "payment")
+            search.Receipts.PaymentMethodId = null;
+        await home.ShowDeletedTransferAsync();
+        late.SetResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(150, 1), null));
+        await continuation;
+        await home.ResumeAsync();
+
+        Assert.Equal(3, requests.Count);
+        Assert.Equal(cleared == "owner" ? (Guid?)null : owner, requests[2].OwnerPersonId);
+        Assert.Equal(cleared == "payment" ? (Guid?)null : payment, requests[2].PaymentMethodId);
+        Assert.Equal(cleared == "none" ? "次" : null, requests[2].Cursor);
+        Assert.Equal(cleared == "none" ? 101 : 100, home.Receipts.Rows.Count);
+        Assert.Same(cleared == "none" ? selected : null, home.Receipts.SelectedItem);
+        Assert.Equal(2, transferReads.Count);
+        Assert.Equal(search.TransferQuery(), transferReads[1]);
+        Assert.Null(home.Transfers.SelectedItem);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransferDeletionDoesNotRefetchACompletedOrFailedUnchangedReceiptList(bool failed)
+    {
+        var search = new RecordSearchState(new(2026, 11, 10));
+        var receiptReads = 0;
+        using var home = new RecordHomeViewModel(search, new((_, _) =>
+        {
+            receiptReads++;
+            if (failed) throw new IOException();
+            return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));
+        }, search, _ => "現金"), new((_, _) => Task.FromResult(new TransferListInfo([], null)), search, _ => "現金"));
+        await home.StartAsync();
+        var row = home.Receipts.SelectedItem = home.Receipts.Rows.FirstOrDefault();
+        var error = home.Receipts.Failure;
+        home.Suspend();
+        await home.ShowDeletedTransferAsync();
+        await home.ResumeAsync();
+        Assert.Equal(1, receiptReads);
+        Assert.Equal(failed, home.Receipts.IsInitialFailure);
+        Assert.Same(error, home.Receipts.Failure);
+        Assert.Same(row, home.Receipts.SelectedItem);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task HomeOnlyReplacesTheReceiptListIfTheConfirmedConditionsChange(bool change)

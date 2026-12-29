@@ -153,7 +153,8 @@ public sealed partial class RecordHomePage : Page
             ReceiptMonth.Focus(FocusState.Programmatic);
     }
 
-    private async void ApplyRecordMonth(object sender, RoutedEventArgs args) => await Act(m => m.ApplyMonthCommand.ExecuteAsync(null));
+    public Task RefreshMasterFiltersAsync() => Act(model => model.ApplyChangedFiltersAsync());
+
     private async void ApplyRecordKeyword(object sender, RoutedEventArgs args) => await Act(m => m.ApplyKeywordCommand.ExecuteAsync(null));
     private async void MoveReceiptMonth(object sender, RoutedEventArgs args) => await Act(m => m.MoveMonthCommand.ExecuteAsync(ReferenceEquals(sender, ReceiptPrevious) ? -1 : 1));
     private async void ReceiptPeriodChanged(object sender, RoutedEventArgs args)

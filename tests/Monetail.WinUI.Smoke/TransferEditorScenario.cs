@@ -12,6 +12,8 @@ using Monetail.WinUI.Views.Transfers;
 using Monetail.Windows.Presentation.Transfers;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transfers;
+using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Workspace;
 using Windows.Graphics;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -307,8 +309,33 @@ public partial class App
         await Wait(() => TransferEditing is null && server.Rows.Count == 2);
         Check(server.Rows[saved.TransferId].Amount == 2000 && server.Writes[^1].Method == HttpMethod.Post, "無変更の流用登録も現在値で別POSTを送り元振替は変更しない");
         await Wait(() => editorWindow.ReceiptHomeReady);
+        var home = Find<Monetail.WinUI.Views.Workspace.RecordHomePage>(root, "HomePage").ViewModel!;
+        var receiptReads = new List<Dictionary<string, string>>();
+        fixture.ReceiptsHandler = async (request, token) =>
+        {
+            receiptReads.Add(TransferQueryValues(request.RequestUri!));
+            if (receiptReads.Count == 1)
+                await Task.Delay(Timeout.Infinite, token);
+            return PaymentServer.Json(new ReceiptListInfo([], null));
+        };
+        var owner = Find<ComboBox>(root, "ReceiptOwner");
+        owner.SelectedItem = owner.Items.Cast<RecordFilterChoice>().Single(choice => choice.Id == masters.Mine);
+        await Wait(() => receiptReads.Count == 1 && home.Receipts.IsLoading);
+        // 認証通信は直列。実GETの到達後にVM境界で離脱時と同じ中断を作り、振替詳細GETの枠を空ける。
+        home.Receipts.Suspend();
+        await Wait(() => home.Transfers.HasLoaded && !home.Receipts.IsLoading);
         await editorWindow.OpenTransferEditorAsync(saved.TransferId);
         await Wait(() => TransferEditing is not null);
+        var context = TransferView.ViewModel!.Context!;
+        var people = masters.People();
+        fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(people with
+        {
+            People = people.People.Select(person => person.PersonId == masters.Mine
+                ? person with { ValidTo = home.Search.Receipts.Month.AddDays(-1) } : person).ToArray()
+        }));
+        await context.Api.ListPeopleAsync(context.LedgerId);
+        await Wait(() => home.Search.Receipts.OwnerPersonId is null);
+        Check(receiptReads.Count == 1 && !home.Receipts.IsLoading, "振替編集中のマスタ更新は対象外の支払者だけ解除し、非表示のレシートを再取得しない");
         await InvokeAsync(() => Find<Button>(root, "TransferDelete"));
         await ConfirmTransfer(root, ContentDialogResult.None);
         Check(server.Rows.Count == 2, "振替削除の取消はAPIを呼ばない");
@@ -317,5 +344,8 @@ public partial class App
         await Wait(() => TransferEditing is null && !server.Rows.ContainsKey(saved.TransferId));
         await Wait(() => editorWindow.ReceiptHomeReady);
         Check(Find<ListView>(root, "TransferList").SelectedItem is null && server.Writes[^1].Method == HttpMethod.Delete, "削除成功後は一覧から除外して選択を解除する");
+        Check(receiptReads.Count == 2 && receiptReads[0]["ownerPersonId"] == masters.Mine.ToString("D") &&
+            !receiptReads[1].ContainsKey("ownerPersonId") && !receiptReads[1].ContainsKey("cursor"),
+            "振替削除後のレシートGETは新条件の先頭1回だけで、中断した旧条件を送らない");
     }
 }

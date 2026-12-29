@@ -66,6 +66,55 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal("不正年月", model.MonthText);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExplicitSearchRestoresOnlyIdsInTheNewResultIncludingAfterFailure(bool all)
+    {
+        var search = new RecordSearchState(new(2026, 11, 1));
+        search.Receipts.AllPeriods = all;
+        var receipts = new List<ReceiptListQuery>();
+        var transfers = new List<TransferListQuery>();
+        var includeFirst = true;
+        var fail = false;
+        using var model = new RecordHomeViewModel(search, new((q, _) =>
+        {
+            receipts.Add(q);
+            if (fail) throw new IOException();
+            return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 2), all ? "次" : null));
+        }, search, _ => "現金"), new((q, _) =>
+        {
+            transfers.Add(q);
+            return Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(includeFirst ? 0 : 2, 2), all ? "次" : null));
+        }, search, _ => "現金"));
+        await model.StartAsync();
+        model.Receipts.SelectedItem = model.Receipts.Rows[0];
+        model.Transfers.SelectedItem = model.Transfers.Rows[0];
+        var id = model.Receipts.SelectedReceiptId;
+        includeFirst = false;
+        fail = true;
+        await model.ApplyKeywordCommand.ExecuteAsync(null);
+        Assert.True(model.Receipts.IsInitialFailure);
+        Assert.Null(model.Transfers.SelectedItem);
+        Assert.False(model.Receipts.IsFindingSaved);
+        fail = false;
+        await model.ApplyKeywordCommand.ExecuteAsync(null);
+        Assert.Equal(id, model.Receipts.SelectedReceiptId);
+        Assert.Null(model.Transfers.SelectedItem);
+        Assert.Equal(3, receipts.Count);
+        Assert.Equal(3, transfers.Count);
+        Assert.All(receipts, q => Assert.Null(q.Cursor));
+        Assert.All(transfers, q => Assert.Null(q.Cursor));
+
+        var row = model.Receipts.SelectedItem;
+        model.Receipts.ViewPosition = new(1, 28);
+        await model.ApplyMonthCommand.ExecuteAsync(null);
+        Assert.Same(row, model.Receipts.SelectedItem);
+        Assert.Equal(new ListViewportPosition(1, 28), model.Receipts.ViewPosition);
+        Assert.Equal(3, receipts.Count);
+        Assert.Equal(3, transfers.Count);
+    }
+
     [Fact]
     public async Task DisposalStopsOldRequestsAndCannotRestartThem()
     {

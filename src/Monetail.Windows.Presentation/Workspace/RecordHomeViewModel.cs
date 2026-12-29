@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Monetail.Windows.Client.Transport;
@@ -72,20 +73,28 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     private async Task<MonetailApiClient> GetMastersAsync(CancellationToken token)
     {
         var current = client ?? throw new InvalidOperationException();
-        await current.LoadTransferMastersAsync(ledgerId, token);
+        var (people, methods) = await current.LoadTransferMastersAsync(ledgerId, token);
         token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(current, client))
             throw new OperationCanceledException(token);
+        // キャッシュ通知がUIキューに残っていても、無効な条件の業務GETを先に送らない。
+        if (ClearMissingChoices(people, methods))
+        {
+            RefreshCachedChoices();
+            await ApplyChangedFiltersAsync();
+            token.ThrowIfCancellationRequested();
+        }
         return current;
     }
 
-    public void MastersChanged(Guid ledger)
+    public bool MastersChanged(Guid ledger)
     {
-        if (disposed || client is not { } api || ledger != ledgerId)
-            return;
-        RefreshChoices(api.CachedPeople(ledgerId), api.CachedPayments(ledgerId), api.LedgerPermissions(ledgerId)?.MyPersonId);
+        if (disposed || client is null || ledger != ledgerId)
+            return false;
+        var changed = RefreshCachedChoices();
         Receipts.RefreshNames();
         Transfers.RefreshNames();
+        return changed;
     }
 
     private bool disposed;
@@ -143,20 +152,35 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     private Task RetryReceiptAsync() => RetryReceiptRequested?.Invoke() ?? Task.CompletedTask;
     [RelayCommand]
     private Task RetryTransferAsync() => RetryTransferRequested?.Invoke() ?? Task.CompletedTask;
-    public Task StartAsync(CancellationToken token = default)
+    public Task StartAsync(CancellationToken token = default) => ReadFiltersAsync(search: true, token: token);
+
+    public Task ApplyChangedFiltersAsync() => ReadFiltersAsync();
+
+    private Task ReadFiltersAsync(bool search = false, bool resume = false, CancellationToken token = default)
     {
-        if (disposed)
+        if (disposed || token.IsCancellationRequested)
             return Task.CompletedTask;
-        var first = Receipts.StartAsync(Search.Receipts.Query(), token);
-        return Task.WhenAll(first, disposed ? Task.CompletedTask : Transfers.StartAsync(Search.TransferQuery(), token));
+        var receiptQuery = Search.Receipts.Query();
+        // 同じ条件での明示検索だけは、両一覧を先頭から読み、結果内にある選択IDを維持する。
+        var repeat = search && receiptQuery == Receipts.Conditions && Search.TransferQuery() == Transfers.Conditions;
+        var receipt = repeat || receiptQuery != Receipts.Conditions
+            ? Receipts.StartAsync(receiptQuery, token, repeat)
+            : resume ? Receipts.ResumeAsync(token) : Task.CompletedTask;
+        if (disposed || token.IsCancellationRequested)
+            return receipt;
+        var transferQuery = Search.TransferQuery();
+        var transfer = repeat || transferQuery != Transfers.Conditions
+            ? Transfers.StartAsync(transferQuery, token, repeat)
+            : resume ? Transfers.ResumeAsync(token) : Task.CompletedTask;
+        return Task.WhenAll(receipt, transfer);
     }
 
     public Task ShowSavedReceiptAsync(Guid savedId, ReceiptSnapshot saved, PaymentMethodsInfo methods, CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
-        var previousTransfer = Search.TransferQuery();
+        var previousTransfer = Transfers.Conditions;
         Search.ApplySavedReceipt(saved, methods);
-        RefreshSearch();
+        RefreshCachedChoices();
         var nextTransfer = Search.TransferQuery();
         var receipt = Receipts.ShowSavedAsync(savedId, token);
         return !disposed && nextTransfer != previousTransfer
@@ -167,45 +191,77 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     public Task ShowSavedTransferAsync(Guid savedId, TransferSnapshot saved, PaymentMethodsInfo methods, CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
-        var previousReceipt = Search.Receipts.Query();
         Search.ApplySavedTransfer(saved, methods);
-        RefreshSearch();
-        var nextReceipt = Search.Receipts.Query();
+        RefreshCachedChoices();
         var transfer = Transfers.ShowSavedAsync(savedId, token);
-        if (disposed) return transfer;
-        var receipt = previousReceipt != nextReceipt ? Receipts.StartAsync(nextReceipt, token) : Receipts.ResumeAsync(token);
-        return Task.WhenAll(transfer, receipt);
+        return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
     }
 
     public Task ShowDeletedTransferAsync(CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
+        RefreshCachedChoices();
         var transfer = Transfers.ShowDeletedAsync(token);
-        return disposed ? transfer : Task.WhenAll(transfer, Receipts.ResumeAsync(token));
+        return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
     }
 
-    public Task ResumeAsync(CancellationToken token = default) => disposed ? Task.CompletedTask : !Receipts.HasStarted ? StartAsync(token) : Task.WhenAll(Receipts.ResumeAsync(token), Transfers.ResumeAsync(token));
+    private Task ResumeReceiptsAfterTransferAsync(CancellationToken token)
+    {
+        var query = Search.Receipts.Query();
+        return query == Receipts.Conditions ? Receipts.ResumeAsync(token) : Receipts.StartAsync(query, token);
+    }
+
+    public Task ResumeAsync(CancellationToken token = default) => ReadFiltersAsync(resume: true, token: token);
     public void Suspend()
     {
         Receipts.Suspend();
         Transfers.Suspend();
     }
 
-    private void RefreshChoices(PeopleInfo? people, PaymentMethodsInfo? methods, Guid? mine)
+    private bool InAppliedPeriod(DateOnly? from, DateOnly? to)
     {
-        var persons = (people?.People ?? []).OrderByDescending(p => p.PersonId == mine).ToArray();
-        owners = new[]
+        var month = Search.Receipts.Month;
+        return AllPeriods || new ValidityPeriod(from, to).Overlaps(new(month,
+            new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month))));
+    }
+
+    private bool ClearMissingChoices(PeopleInfo people, PaymentMethodsInfo methods)
+    {
+        var filter = Search.Receipts;
+        var changed = false;
+        if (filter.OwnerPersonId is { } owner && !people.People.Any(p => p.PersonId == owner && InAppliedPeriod(p.ValidFrom, p.ValidTo)))
         {
-            new RecordFilterChoice(null, "全員")
-        }.Concat(persons.Select(p => new RecordFilterChoice(p.PersonId, p.Name))).ToArray();
+            filter.OwnerPersonId = null;
+            changed = true;
+        }
+        if (filter.PaymentMethodId is { } id && !methods.PaymentMethods.Any(p => p.PaymentMethodId == id && InAppliedPeriod(p.ValidFrom, p.ValidTo)))
+        {
+            filter.PaymentMethodId = null;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private bool RefreshCachedChoices()
+    {
+        var people = client?.CachedPeople(ledgerId);
+        var methods = client?.CachedPayments(ledgerId);
+        var permissions = client?.LedgerPermissions(ledgerId);
+        // 未取得・認証中のキャッシュ消去は削除ではない。旧条件のIDを勝手に解除しない。
+        var changed = permissions?.CurrentRole is not null && people is not null && methods is not null &&
+            ClearMissingChoices(people, methods);
+        var persons = (people?.People ?? []).OrderByDescending(p => p.PersonId == permissions?.MyPersonId).ToArray();
         var order = persons.Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
-        payments = new[]
-        {
-            new RecordFilterChoice(null, "全件")
-        }.Concat((methods?.PaymentMethods ?? []).OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).Select(p => new RecordFilterChoice(p.PaymentMethodId, Receipts.PaymentDisplayName(p.PaymentMethodId)))).ToArray();
+        owners = [new(null, "全員"), .. persons.Where(p => InAppliedPeriod(p.ValidFrom, p.ValidTo))
+            .Select(p => new RecordFilterChoice(p.PersonId, p.Name))];
+        // 支払方法は所有人物の期間や支払者の選択では絞らず、人物順・所有者内保存順を保つ。
+        payments = [new(null, "全件"), .. (methods?.PaymentMethods ?? []).Where(p => InAppliedPeriod(p.ValidFrom, p.ValidTo))
+            .OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue))
+            .Select(p => new RecordFilterChoice(p.PaymentMethodId, Receipts.PaymentDisplayName(p.PaymentMethodId)))];
         OnPropertyChanged(nameof(Owners));
         OnPropertyChanged(nameof(Payments));
         RefreshSearch();
+        return changed;
     }
 
     public void RefreshSearch()
@@ -229,24 +285,26 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public Task ReloadAsync(CancellationToken token = default)
     {
-        RefreshSearch();
+        RefreshCachedChoices();
         return StartAsync(token);
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ApplyMonthAsync()
     {
-        var valid = Search.Receipts.ApplyMonthText();
+        if (Search.Receipts.ApplyMonthText())
+            return ApplyPeriodChangeAsync();
         RefreshSearch();
-        return valid ? StartAsync() : Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ApplyKeywordAsync()
     {
-        var valid = Search.ApplySharedText(Keyword);
+        if (Search.ApplySharedText(Keyword))
+            return ReloadAsync();
         RefreshSearch();
-        return valid ? StartAsync() : Task.CompletedTask;
+        return Task.CompletedTask;
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -254,28 +312,36 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         if (!Search.Receipts.MoveMonth(delta))
             return Task.CompletedTask;
-        return ReloadAsync();
+        return ApplyPeriodChangeAsync();
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SetPeriodAsync(bool all)
     {
         Search.Receipts.AllPeriods = all;
-        return ReloadAsync();
+        return ApplyPeriodChangeAsync();
+    }
+
+    private Task ApplyPeriodChangeAsync()
+    {
+        RefreshCachedChoices();
+        return ApplyChangedFiltersAsync();
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SetOwnerAsync(RecordFilterChoice choice)
     {
         Search.Receipts.OwnerPersonId = choice.Id;
-        return ReloadAsync();
+        RefreshSearch();
+        return ApplyChangedFiltersAsync();
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SetPaymentAsync(RecordFilterChoice choice)
     {
         Search.Receipts.PaymentMethodId = choice.Id;
-        return ReloadAsync();
+        RefreshSearch();
+        return ApplyChangedFiltersAsync();
     }
 
     public void Dispose()

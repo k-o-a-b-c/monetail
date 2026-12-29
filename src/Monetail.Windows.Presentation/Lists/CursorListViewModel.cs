@@ -30,9 +30,10 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
         get;
     }
     protected abstract TItem? FindSavedItem(Guid id);
-    private Guid? savedTarget;
-    protected Guid? FailedSavedTarget => Failure is null ? null : savedTarget;
-    public bool IsFindingSaved => savedTarget is not null && IsLoading;
+    protected Guid? SelectionAfterLoad { get; private set; }
+    private bool showSavedSelection;
+    protected Guid? FailedSavedTarget => showSavedSelection && Failure is not null ? SelectionAfterLoad : null;
+    public bool IsFindingSaved => showSavedSelection && SelectionAfterLoad is not null && IsLoading;
     protected abstract Task<CursorPage<TItem>> LoadPageAsync(string? cursor, CancellationToken token);
     protected abstract ReadFailure ClassifyFailure(Exception error);
     public abstract string ErrorText
@@ -76,7 +77,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     private sealed record PendingRead(bool Append, bool AutomaticFill);
     private PendingRead? activeRead, interruptedRead;
 
-    protected void ResetPages(Guid? selectAfterLoad = null)
+    protected void ResetPages(Guid? selectAfterLoad = null, bool showSaved = false)
     {
         Stop(false, false);
         suspended = false;
@@ -88,7 +89,8 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
         AutomaticFillCount = 0;
         ViewportFilled = false;
         recoveredCursor = false;
-        savedTarget = selectAfterLoad;
+        SelectionAfterLoad = selectAfterLoad;
+        showSavedSelection = showSaved;
     }
     protected void ClearRows()
     {
@@ -181,10 +183,10 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
                         rows.Add(row);
                     NextCursor = page.NextCursor;
                     HasLoaded = true;
-                    if (savedTarget is Guid id)
+                    if (SelectionAfterLoad is Guid id)
                     {
                         SelectedItem = FindSavedItem(id);
-                        savedTarget = null;
+                        SelectionAfterLoad = null;
                     }
                     return;
                 }
