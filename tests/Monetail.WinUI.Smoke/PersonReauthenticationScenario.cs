@@ -132,6 +132,7 @@ public partial class App
             var root = await OpenPersonWindow(fixture, server);
             await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
             await WaitPersonEditorReady(root);
+            await Wait(() => ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), Find<TextBox>(root, "PersonName")));
             var date = Find<MasterPeriodBox>(root, "PersonValidTo");
             await ActivateReceiptInputWindowAsync();
             await FocusTransferControl(date);

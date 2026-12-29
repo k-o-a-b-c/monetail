@@ -102,6 +102,7 @@ public partial class App
             await InvokeAsync(() => edit);
             await Settle();
             Check(name().Text == "父" && server.Reads == reads, "人物編集は一覧の名前・期間・版を使い追加取得しない");
+            await Wait(() => ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), name()));
             await CheckMasterPeriod(root, "PersonValid", Save, () => fixture.Requests.Count);
             name().Text = "父・編集中";
             server.ConflictNextSave = true;

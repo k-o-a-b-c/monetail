@@ -94,7 +94,6 @@ public partial class App
                 "作成の通信再試行は同じrequestIdと本文を維持し、成功応答だけで一覧を更新");
             var valued = server.Rows.Single(r => r.Name == "登録");
             SelectPaymentRow(root, valued.PaymentMethodId); await OpenPaymentDialog(root, "EditPaymentButton");
-            await CheckMasterPeriod(root, "Payment", () => PaymentFooter(root, true), () => fixture.Requests.Count);
             Check(valued.HasValuation && Find<CheckBox>(root, "PaymentHasValuation").IsChecked == true && server.Reads == 2,
                 "登録した評価額属性を事前照会なしで編集欄に表示");
             await InvokeAsync(() => PaymentFooter(root, false)); await Wait(() => PaymentEditorClosed(root));
@@ -108,6 +107,8 @@ public partial class App
             await InvokeAsync(() => (Button)Find<InfoBar>(root, "PaymentConflict").ActionButton);
             await Wait(() => Find<TextBox>(root, "PaymentName").Text == "最新名" && PaymentDialogFor(root).IsPrimaryButtonEnabled);
             Check(server.Reads == 3, "通常の対象GETから編集を開き直す");
+            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Find<TextBox>(root, "PaymentName")));
+            await CheckMasterPeriod(root, "Payment", () => PaymentFooter(root, true), () => fixture.Requests.Count);
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));
             SelectPaymentRow(root, server.ActiveId); await OpenPaymentDialog(root, "DeletePaymentButton");
             Check(PaymentDialogFor(root).DefaultButton == ContentDialogButton.Close && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("父") && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("最新名"),
