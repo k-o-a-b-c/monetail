@@ -196,6 +196,7 @@ public partial class App
         await CheckRenamePermissionAfterAdditionCancelAsync();
         await CheckRenameIdentityChangeAsync();
         await CheckEndedRenameDuringMembershipLoginAsync();
+        await CheckEndedRenameMembershipStorageFailureAsync();
     }
 
     private async Task CheckRenamePermissionAfterAdditionCancelAsync()
@@ -288,6 +289,52 @@ public partial class App
             !restored.HasRowDialog && fixture.RenameBodies.Count == 1 &&
             fixture.Requests.Skip(before).Where(p => p.StartsWith("/ledgers")).SequenceEqual(new[] { "/ledgers/open-last", "/ledgers" }),
             "一覧401の後で同じ本人が再参加しても、終了した改名の旧版・旧入力・個別GET・PATCHを復元しない");
+    }
+
+    private async Task CheckEndedRenameMembershipStorageFailureAsync()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
+        fixture.AllowOtherRename();
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        var page = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+        var list = Find<ListView>(page, "LedgerChoices");
+        list.SelectedIndex = 1;
+        await InvokeAsync(() => Find<Button>(page, "EditLedgerButton"));
+        var dialog = await RenameReadyAsync();
+        var path = $"/ledgers/{dialog.Model.Target.LedgerId:D}";
+        Find<TextBox>(dialog, "RenameText").Text = "終了する改名";
+        fixture.RemoveSecondMembership();
+        // 個別GETの404照合が終わり、一覧からBを除いた瞬間に保存先を読めなくする。
+        // HTTPハンドラーの障害ではなく、次の所属一覧GETを準備するClientSessionのLoadで失敗する。
+        var callback = list.RegisterPropertyChangedCallback(ItemsControl.ItemsSourceProperty, (_, _) =>
+        {
+            if (page.Ledgers.Count == 1)
+                fixture.Tokens.LoadFailure = new IOException("合成の認証保存先障害");
+        });
+        var before = fixture.Requests.Count;
+        try
+        {
+            await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+            await Wait(() => !page.HasRowDialog && Equals(TransferRuntime("busy"), false));
+            var notice = Find<InfoBar>(root, "ErrorNotice");
+            Check(fixture.Tokens.LoadFailure is not null && page.Ledgers.Count == 1 && page.SelectedId is null &&
+                notice.IsOpen && notice.Message.Contains("保存先へのアクセスを確認") &&
+                !Find<Button>(page, "LedgerOrderButton").IsEnabled &&
+                Equals(Find<Button>(page, "RefreshLedgerListButton").Content, "再試行") &&
+                fixture.Requests.Skip(before).SequenceEqual(new[] { path, path }),
+                "終了後の一覧GETに入る保存先障害は元の編集でなく一覧に通知し、対象を戻さず再試行を待つ");
+        }
+        finally
+        {
+            list.UnregisterPropertyChangedCallback(ItemsControl.ItemsSourceProperty, callback);
+            fixture.Tokens.LoadFailure = null;
+        }
+        await InvokeAsync(() => Find<Button>(page, "RefreshLedgerListButton"));
+        await Wait(() => Equals(TransferRuntime("busy"), false) && Find<Button>(page, "LedgerOrderButton").IsEnabled);
+        Check(!page.HasRowDialog && fixture.RenameBodies.Count == 1 &&
+            fixture.Requests.Skip(before).SequenceEqual(new[] { path, path, "/ledgers" }),
+            "保存先の復旧後は明示した一覧GETだけを行い、改名や個別確認を再実行しない");
     }
 
     private async Task CheckRenameIdentityChangeAsync()
