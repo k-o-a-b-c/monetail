@@ -175,14 +175,17 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
 
     private void ReevaluatePermissions()
     {
-        if (Context.Permissions is not { CurrentRole: not null })
+        if (Context.Permissions is not { CurrentRole: not null } permissions)
             return;
         orderDenied |= IsOrdering && (!CanManageOwner(OrderOwner) || CheckingOrder && !IsAdmin);
         if (!HasEditor)
             return;
         if (!creationUncertain)
         {
-            if (!editorDenied && (Editing is not null || ChosenOwner is not null) && !CanWriteEditor)
+            var canContinue = ChosenOwner is null
+                ? LedgerWriteRules.CanStartPaymentRecord(permissions.CurrentRole, permissions.MyPersonId)
+                : CanWriteEditor;
+            if (!editorDenied && !canContinue)
             {
                 editorDenied = true;
                 ShowError(null, "現在の権限ではこの編集を保存できません。未保存の入力は残しています。");
