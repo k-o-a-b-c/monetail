@@ -74,13 +74,12 @@
                 </StackPanel>
                 <StackPanel Grid.Row="2" Spacing="8">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="IssueInvitationButton" Content="{x:Bind ViewModel.IssueText, Mode=OneWay}" AutomationProperties.AutomationId="IssueInvitationButton" Command="{x:Bind ViewModel.IssueCommand, Mode=OneTime}" Visibility="{x:Bind Hide(ViewModel.InvitationReplayNotFound), Mode=OneWay}"/>
+                        <Button x:Name="IssueInvitationButton" Content="{x:Bind ViewModel.IssueText, Mode=OneWay}" AutomationProperties.AutomationId="IssueInvitationButton" Command="{x:Bind ViewModel.IssueCommand, Mode=OneTime}" Visibility="{x:Bind Hide(ViewModel.ShowInvitationsRetry), Mode=OneWay}"/>
                         <Button x:Name="ReissueInvitationButton" Content="再発行" AutomationProperties.AutomationId="ReissueInvitationButton" IsEnabled="{x:Bind ViewModel.CanReissueSelected, Mode=OneWay}" Click="ConfirmReissue"/>
                         <Button x:Name="CancelInvitationButton" Content="取消" AutomationProperties.AutomationId="CancelInvitationButton" Command="{x:Bind ViewModel.CancelCommand, Mode=OneTime}" CommandParameter="{x:Bind ViewModel.SelectedInvitationInfo, Mode=OneWay}"/>
                     </StackPanel>
-                    <TextBlock x:Name="InvitationRetryNotice" Visibility="{x:Bind Show(ViewModel.ShowInvitationDraftNotice), Mode=OneWay}" Text="同じ要求IDで招待の発行を再試行できます。" TextWrapping="Wrap" Style="{StaticResource Description}"/>
                     <Button x:Name="RetryInvitationsButton" Content="再試行" AutomationProperties.AutomationId="RetryInvitationsButton" Command="{x:Bind ViewModel.RetryInvitationsCommand, Mode=OneTime}" Visibility="{x:Bind Show(ViewModel.ShowInvitationsRetry), Mode=OneWay}"/>
-                    <TextBlock x:Name="InvitationNotice" Visibility="{x:Bind Error(ViewModel.InvitationNotice), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.InvitationNotice, Mode=OneWay}"/>
+                    <InfoBar x:Name="InvitationNotice" IsOpen="{x:Bind HasError(ViewModel.InvitationNotice), Mode=OneWay}" IsClosable="False" Severity="{x:Bind Severity(ViewModel.InvitationNoticeIsInformation), Mode=OneWay}" AutomationProperties.LiveSetting="Polite" Message="{x:Bind ViewModel.InvitationNotice, Mode=OneWay}"/>
                 </StackPanel>
                 <Grid Grid.Row="3">
                     <ListView x:Name="InvitationsList" SelectionMode="Single" SelectedItem="{x:Bind ViewModel.SelectedInvitation, Mode=TwoWay}" HorizontalContentAlignment="Stretch" AutomationProperties.Name="有効な招待リンク一覧" AutomationProperties.AutomationId="InvitationsList" ItemsSource="{x:Bind ViewModel.InvitationRows, Mode=OneWay}">

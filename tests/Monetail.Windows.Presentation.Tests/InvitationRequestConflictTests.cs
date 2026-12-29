@@ -56,7 +56,7 @@ public sealed class InvitationRequestConflictTests
         {
             var draft = model.InvitationDraft;
             Assert.NotNull(draft);
-            Assert.True(model.ShowInvitationDraftNotice);
+            Assert.True(model.HasInvitationDraft);
             await model.IssueCommand.ExecuteAsync(null);
             Assert.Same(draft, model.InvitationDraft);
             Assert.Equal(fixture.Requests[0], fixture.Requests[1]);
@@ -68,7 +68,7 @@ public sealed class InvitationRequestConflictTests
         }
         Assert.Contains(status == 413 ? "上限" : "形式", model.InvitationNotice);
         Assert.Equal(status != 413, model.IssueCommand.CanExecute(null));
-        Assert.Equal(unknown && status != 413, model.ShowInvitationDraftNotice);
+        Assert.Equal(unknown, model.HasInvitationDraft);
         if (status == 413)
             await model.IssueCommand.ExecuteAsync(null);
         Assert.Equal(unknown ? 2 : 1, fixture.Requests.Count);
@@ -102,6 +102,7 @@ public sealed class InvitationRequestConflictTests
             Assert.True(model.IssueCommand.CanExecute(null));
         }
         Assert.Equal(wasUnknown ? 2 : 1, fixture.Requests.Count);
+        Assert.Equal(wasUnknown, model.InvitationNotice!.StartsWith("招待の発行結果を確認できませんでした。", StringComparison.Ordinal));
         Assert.Contains("一時的に利用できません", model.InvitationNotice);
         Assert.DoesNotContain("非公開", model.InvitationNotice);
         Assert.Equal(0, fixture.PermissionReads);

@@ -18,9 +18,15 @@ public sealed partial class MainWindow
     private (Guid LedgerId, string Name)? currentLedger;
     private readonly LedgerChoiceState memberships = new();
     private const string MembershipLost = "この家計簿には参加していないか、家計簿が存在しません。";
-    private string? UnknownMasterRemovalNotice => management?.HasUnconfirmedMasterCreation == true
-        ? ManagementContext.LostCreationReplayPermission + "。" + MembershipLost
-        : null;
+    private string? UnknownCreationRemovalNotice
+    {
+        get
+        {
+            var notice = management?.InvitationNoticeOnAccessLoss ??
+                (management?.HasUnconfirmedMasterCreation == true ? ManagementContext.LostCreationReplayPermission : null);
+            return notice is null ? null : notice.TrimEnd('。') + "。" + MembershipLost;
+        }
+    }
     private MenuFlyout? ledgerMenu;
 
     // Clientが応答全体と世代を検証してから渡す一覧だけを採用する。追加の所属確認GETは送らない。
@@ -34,7 +40,7 @@ public sealed partial class MainWindow
             if (opened is null)
             {
                 // 管理側の一覧を解放する前に、旧ダイアログの閉鎖待ちだけを遷移先へ引き継ぐ。
-                var notice = UnknownMasterRemovalNotice ?? MembershipLost;
+                var notice = UnknownCreationRemovalNotice ?? MembershipLost;
                 EndLedgerCreation();
                 DiscardLedgerContents();
                 ClearLedger(clearMemberships: false);
@@ -58,15 +64,8 @@ public sealed partial class MainWindow
             settings.Context.Rebind(api);
             if (account is not null)
                 settings.AccountName = account.DisplayName;
-            if (opened is { Role: not Monetail.Domain.Ledgers.LedgerRole.Admin } &&
-                ManagementPage?.ViewModel.SelectedSection == Monetail.Windows.Presentation.Workspace.ManagementSection.Participants)
-            {
-                settings.Participants.DropAdminData();
-                NavigateWorkspace(WorkspaceScreen.HomePage);
-                ShowError("この家計簿の参加者・招待を管理する権限がなくなりました。");
-            }
-            else
-                settings.DropInaccessibleParticipants();
+            // 選択中の参加者機能はRebindで失権を反映し、共通の操作完了時に既定の行き先へ戻る。
+            settings.DropInaccessibleParticipants();
         }
         recordHome?.Rebind(api, lifetime.Token);
     }
@@ -103,7 +102,7 @@ public sealed partial class MainWindow
 
     private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
     {
-        var unknown = UnknownMasterRemovalNotice;
+        var unknown = UnknownCreationRemovalNotice;
         var notice = unknown ?? MembershipLost;
         // 入力・要求はここで破棄する。続く所属GETの401で復帰させるのは本人別の一覧と終了理由だけ。
         (Guid AccountId, string Origin, string? Notice)? recovery =

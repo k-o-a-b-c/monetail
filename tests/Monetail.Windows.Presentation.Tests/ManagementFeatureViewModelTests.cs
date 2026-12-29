@@ -1974,7 +1974,8 @@ public sealed class ManagementFeatureViewModelTests
 
         Assert.Same(draft, model.InvitationDraft);
         Assert.False(model.IssueCommand.CanExecute(null));
-        Assert.Equal(ManagementContext.PermissionCheckFailure, model.InvitationNotice);
+        Assert.StartsWith("招待の発行結果を確認できませんでした。", model.InvitationNotice);
+        Assert.Contains(ManagementContext.PermissionCheckFailure, model.InvitationNotice);
         Assert.Equal(1, reads);
         Assert.Equal(2, writes);
         Assert.Equal("{}", fixture.Requests[1].Body);

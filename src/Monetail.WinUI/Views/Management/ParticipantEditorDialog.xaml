@@ -20,7 +20,7 @@
                             IsEnabled="{x:Bind ViewModel.CanReloadConflict, Mode=OneWay}" AutomationProperties.AutomationId="ReloadParticipant"/>
                 </InfoBar.ActionButton>
             </InfoBar>
-            <TextBlock x:Name="ParticipantError" Visibility="{x:Bind Error(ViewModel.EditorError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.EditorError, Mode=OneWay}"/>
+            <InfoBar x:Name="ParticipantError" IsOpen="{x:Bind HasError(ViewModel.EditorError), Mode=OneWay}" IsClosable="False" Severity="Error" AutomationProperties.LiveSetting="Polite" Message="{x:Bind ViewModel.EditorError, Mode=OneWay}"/>
         </StackPanel>
     </ScrollViewer>
 </ContentDialog>

@@ -40,5 +40,5 @@ public sealed partial class InvitationCancellationDialog : ContentDialog
     }
 
     private bool Not(bool value) => !value;
-    private Visibility Error(string? value) => string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
+    private bool HasError(string? value) => !string.IsNullOrEmpty(value);
 }

@@ -46,6 +46,8 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     public bool HasUnconfirmedMasterCreation =>
         people?.HasUnconfirmedCreation == true || categories?.HasUnconfirmedCreation == true || payments?.HasUnconfirmedCreation == true;
 
+    public string? InvitationNoticeOnAccessLoss => participants?.InvitationNoticeOnAccessLoss;
+
     public bool HasOrderChanges => SelectedSection switch
     {
         ManagementSection.People => people?.HasOrderChanges == true,
