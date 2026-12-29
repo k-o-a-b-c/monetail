@@ -24,8 +24,10 @@ public sealed partial class MainWindow
     private AuthenticationFlow? authentication;
 
     private AuthenticationFlow GetAuthentication() => authentication ??= new AuthenticationFlow(
-        connection, lifetime.Token, RunAuthenticationAsync, () => !busy && !closed,
-        AuthenticatedAsync, DiscardAfterEndpointChange, NavigateToLogin, ShowConnectionAsync, AuthenticationNotice, Close);
+        connection, lifetime.Token, RunAuthenticationAsync, () => !busy && !closed && orderLeaveDialog is null,
+        AuthenticatedAsync, DiscardAfterEndpointChange, NavigateToLogin, ShowConnectionAsync,
+        candidate => Equals(candidate, connection.Endpoint) ? Task.FromResult(true) : ConfirmOrderLeaveAsync(),
+        AuthenticationNotice, RequestWindowCloseAsync);
 
     private AuthenticationFlow? ShowAuthentication()
     {
@@ -128,7 +130,8 @@ public sealed partial class MainWindow
         if (!EditorAwaitingLogin && !await LeaveRecordEditorAsync()) return;
         if (account is not null && currentLedger is not null)
         {
-            NavigateWorkspace(WorkspaceScreen.ManagementPage);
+            if (ManagementPage is null)
+                NavigateWorkspace(WorkspaceScreen.ManagementPage);
             if (ManagementPage is { } page)
                 await page.OpenSectionAsync(Monetail.Windows.Presentation.Workspace.ManagementSection.Connection);
             return;
@@ -190,17 +193,19 @@ public sealed partial class MainWindow
 
     private async Task LogoutAsync()
     {
-        if (!await LeaveRecordEditorAsync() || !await ConfirmOrderLeaveAsync())
+        if (account is null || authentication is not null || selectingLedger || !await ConfirmOrderLeaveAsync() ||
+            ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync() ||
+            !await LeaveRecordEditorAsync())
             return;
         ReturnFromReleasedEditor();
         await RunAsync(async () =>
-    {
-        await connection.Session.LogoutAsync(lifetime.Token);
-        account = null;
-        DiscardLedgerContents();
-        ClearLedger();
-        ShowLogin();
-    });
+        {
+            await connection.Session.LogoutAsync(lifetime.Token);
+            account = null;
+            DiscardLedgerContents();
+            ClearLedger();
+            ShowLogin();
+        });
     }
 
     // 例外分類・busy・認証退避は共通。認証側だけが失敗の表示先を渡す。

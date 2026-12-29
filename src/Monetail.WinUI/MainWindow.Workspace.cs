@@ -78,7 +78,7 @@ public sealed partial class MainWindow
                 var settings = (ManagementPage)WorkspaceHost.Content;
                 settings.ReturnRequested += ReturnFromManagement;
                 settings.LoadLedgerChoices = LoadManagementLedgerListAsync;
-                settings.ConfirmLedgerOrderLeave = () => ConfirmOrderLeaveAsync();
+                settings.ConfirmOrderLeave = () => ConfirmOrderLeaveAsync();
                 break;
             case WorkspaceScreen.LedgerChoicePage:
                 WorkspaceHost.Navigate(typeof(LedgerChoiceView));

@@ -61,16 +61,17 @@ public sealed partial class MainWindow : Window
 
     private async void ShowRecord(object sender, RoutedEventArgs e)
     {
-        if (busy || ManagementDialogOpen || !await LeaveRecordEditorAsync()) return;
-        if (ManagementPage is { } page && !await page.ConfirmLeaveAsync())
+        if (busy || selectingLedger || ManagementDialogOpen || !await LeaveRecordEditorAsync()) return;
+        if (!await ConfirmOrderLeaveAsync() || ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync())
             return;
         NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 
     private async void ShowManagement(object sender, RoutedEventArgs e)
     {
-        if (busy || ManagementDialogOpen || !await LeaveRecordEditorAsync()) return;
-        NavigateWorkspace(WorkspaceScreen.ManagementPage);
+        if (busy || selectingLedger || ManagementDialogOpen || !await LeaveRecordEditorAsync()) return;
+        if (ManagementPage is null)
+            NavigateWorkspace(WorkspaceScreen.ManagementPage);
         if (ManagementPage is { } page)
             await page.OpenSectionAsync(management!.PeopleEnabled ? Monetail.Windows.Presentation.Workspace.ManagementSection.People
                 : Monetail.Windows.Presentation.Workspace.ManagementSection.Account);

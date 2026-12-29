@@ -19,7 +19,6 @@ public sealed partial class MainWindow
     private readonly LedgerChoiceState memberships = new();
     private const string MembershipLost = "この家計簿には参加していないか、家計簿が存在しません。";
     private MenuFlyout? ledgerMenu;
-    private ContentDialog? ledgerSwitchDialog;
 
     // Clientが応答全体と世代を検証してから渡す一覧だけを採用する。追加の所属確認GETは送らない。
     // trueは開いていた家計簿の参加喪失で起動一覧へ遷移したことを示す。
@@ -167,9 +166,9 @@ public sealed partial class MainWindow
             await LogoutAsync();
     }
 
-    private void ReturnFromLedgerList(object? sender, EventArgs args)
+    private async void ReturnFromLedgerList(object? sender, EventArgs args)
     {
-        if (!closed && !busy && currentLedger is not null && ReferenceEquals(sender, CurrentPage))
+        if (!selectingLedger && currentLedger is not null && ReferenceEquals(sender, CurrentPage) && await ConfirmOrderLeaveAsync())
             NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 
@@ -198,7 +197,8 @@ public sealed partial class MainWindow
             // 破棄の承認ではまだ編集を解放しない。保存して移動の場合だけ通常の保存後一覧へ戻る。
             if (transfer is not null && !await transfer.TryLeaveAsync() ||
                 ReceiptPage is { } receipt && !await receipt.TryLeaveAsync() ||
-                !await ConfirmManagementLedgerLeaveAsync())
+                !await ConfirmOrderLeaveAsync(switchLedger: true) ||
+                ManagementPage is { } managementPage && !await managementPage.ConfirmInvitationLeaveAsync())
                 return;
             if (closed || authentication is not null || account?.AuthUserId != owner ||
                 currentLedger?.LedgerId != source || !ReferenceEquals(api, connection.Api) ||
@@ -285,43 +285,6 @@ public sealed partial class MainWindow
         finally
         {
             page.Unloaded -= leave;
-        }
-    }
-
-    private async Task<bool> ConfirmManagementLedgerLeaveAsync()
-    {
-        if (closed || busy || ManagementDialogOpen)
-            return false;
-        if (ManagementPage is not { } page)
-            return true;
-        if (page.LedgerChoices?.Order is not null)
-            return await ConfirmOrderLeaveAsync(switchLedger: true);
-        if (!await page.ConfirmLeaveAsync() || closed || !ReferenceEquals(page, CurrentPage))
-            return false;
-        if (!page.ViewModel.HasOrderChanges)
-            return true;
-        var ledgerId = currentLedger?.LedgerId;
-        var accountId = account?.AuthUserId;
-        var dialog = new ContentDialog
-        {
-            XamlRoot = WorkspaceRoot.XamlRoot,
-            Title = "未保存の並び順があります",
-            Content = "現在の管理画面を離れると、未保存の並び順は破棄されます。",
-            PrimaryButtonText = "破棄して切替",
-            CloseButtonText = "キャンセル",
-            DefaultButton = ContentDialogButton.Close
-        };
-        ledgerSwitchDialog = dialog;
-        try
-        {
-            using var cancellation = lifetime.Token.Register(dialog.Hide);
-            return await dialog.ShowAsync() == ContentDialogResult.Primary && !closed &&
-                ReferenceEquals(page, CurrentPage) && currentLedger?.LedgerId == ledgerId &&
-                account?.AuthUserId == accountId;
-        }
-        finally
-        {
-            ledgerSwitchDialog = null;
         }
     }
 
