@@ -37,22 +37,7 @@ public partial class App
     {
         await InvokeAsync(() => Find<Button>(CategoryListRoot(root), action));
         if (waitForOpened)
-        {
-            // 最新一覧から直接開く日付検証。Invoke直後の同じUIターンで今回のダイアログを購読する。
-            // 名前欄にはOpened前にも標準フォーカスが入るため、欄の一致を完了条件にしない。
-            var dialog = CategoryDialogFor(root);
-            var opened = false;
-            void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) => opened = true;
-            dialog.Opened += OnOpened;
-            try
-            {
-                await Wait(() => opened);
-            }
-            finally
-            {
-                dialog.Opened -= OnOpened;
-            }
-        }
+            await WaitMasterInputDialogOpened(CategoryDialogFor(root));
         await CategoryDialogReady(root);
     }
     private static void SelectCategoryRow(FrameworkElement root, Guid id)
