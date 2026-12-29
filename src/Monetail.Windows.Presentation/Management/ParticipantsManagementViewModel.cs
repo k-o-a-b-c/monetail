@@ -42,10 +42,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private bool? rejectedInvitationWithTarget;
     private enum EditorRefresh { None, Assignment, MissingPerson, MissingParticipant }
     private EditorRefresh editorRefresh;
-    private enum InvitationReplay { None, Unknown, NotFound, ReplacementNotFound, EndedUnknown }
+    private enum InvitationReplay { None, Unknown, NotFound, ReplacementNotFound }
     private InvitationReplay invitationReplay;
     private long invitationVisit;
     private string? invitationRefreshNotice;
+    private string? endedUnknownNotice;
     private const string MissingInvitation = "発行した招待を確認できませんでした。";
     private CancellationToken readToken;
     [ObservableProperty]
@@ -92,9 +93,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         OnPropertyChanged(nameof(InvitationNotice));
         OnPropertyChanged(nameof(InvitationNoticeIsInformation));
     }
-    // 要求が終了していても、終了を伝える一覧取得中・画面遷移中はその理由だけを渡す。
-    internal string? InvitationNoticeOnAccessLoss => InvitationResultUnknown ? ManagementContext.LostCreationReplayPermission :
-        invitationReplay == InvitationReplay.EndedUnknown ? invitationRefreshNotice ?? invitationReason : null;
+    // 失効した通信のエラー表示とは分け、遷移先には終了済みの要求ではなく確定した理由だけを渡す。
+    internal string? InvitationNoticeOnAccessLoss => InvitationResultUnknown ? ManagementContext.LostCreationReplayPermission : endedUnknownNotice;
 
     [ObservableProperty]
     public partial string? CancelError { get; private set; }
@@ -646,6 +646,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     {
         InvitationDraft = null;
         invitationReplay = InvitationReplay.None;
+        endedUnknownNotice = null;
     }
 
     [RelayCommand(CanExecute = nameof(CanRetryInvitations))]
@@ -701,9 +702,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             reason + " 元の発行結果は未確認です。再試行を終了しました。";
         if (refresh)
         {
-            if (!knownRejection)
-                invitationReplay = InvitationReplay.EndedUnknown;
             invitationRefreshNotice = InvitationNotice;
+            if (!knownRejection)
+                endedUnknownNotice = invitationRefreshNotice;
             InvitationsRefreshFailed = true;
             NotifyState();
             await RefreshInvitationsAsync(token);
@@ -721,8 +722,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 InvitationNotice = notice;
                 invitationRefreshNotice = null;
-                if (invitationReplay == InvitationReplay.EndedUnknown)
-                    invitationReplay = InvitationReplay.None;
+                endedUnknownNotice = null;
             }
         }
         catch (Exception error) when (error is ApiConnectionException or ParticipantRequestException)
@@ -1048,7 +1048,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         if (notice is not null)
         {
             ClearInvitationDraft();
-            invitationReplay = InvitationReplay.EndedUnknown;
+            endedUnknownNotice = notice;
             InvitationNotice = notice;
         }
         else if (InvitationDraft is not null)

@@ -165,7 +165,7 @@ public partial class App
             ? destination.Message.Contains("取消済み") && destination.Message.Contains("元の発行結果は未確認") && destination.Message.Contains("再試行を終了")
             : destination.Message.Contains("結果を確認できませんでした") && destination.Message.Contains("再試行できません"));
         Check(endedNotice == (route != "removed-401-other") && model.Rows.Count == 0 && model.InvitationRows.Count == 0 && model.InvitationDraft is null,
-            "降格時は記録ホーム、参加解除時は所属一覧へ終了理由だけを戻し、別本人へ通知や非公開一覧を持ち越さない");
+            $"降格時は記録ホーム、参加解除時は所属一覧へ終了理由だけを戻し、別本人へ通知や非公開一覧を持ち越さない（経路={route}、通知={endedNotice}、参加者={model.Rows.Count}、招待={model.InvitationRows.Count}、要求保持={model.InvitationDraft is not null}）");
         Check(server.CreateRequests.Count == 2 && server.IssuanceBodies.Distinct().Count() == 1 && server.InvitationReads == reads + (endedByConflict ? 1 : 0) &&
             fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissions + 1 && !ManagementDialogVisible(root, "InvitationUrlDialog"),
             "権限喪失後は旧発行を再送せず、追加の招待取得・URL再表示なし");
