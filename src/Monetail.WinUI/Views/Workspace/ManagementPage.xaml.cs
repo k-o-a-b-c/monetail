@@ -14,12 +14,12 @@ public sealed partial class ManagementPage : Page
     public LedgerChoiceView? LedgerChoices => DetailsHost.Content as LedgerChoiceView;
     public Func<LedgerChoiceView, Task>? LoadLedgerChoices { get; set; }
     public Func<Task<bool>>? ConfirmOrderLeave { get; set; }
-    public bool IsEditingMasterOrder => Feature switch
+    internal Page? MasterOrderPage => Feature switch
     {
-        PeoplePage people => people.ViewModel.IsOrdering,
-        CategoriesPage categories => categories.ViewModel.IsOrdering,
-        PaymentMethodsPage payments => payments.ViewModel.IsOrdering,
-        _ => false
+        PeoplePage { ViewModel.IsOrdering: true } people => people,
+        CategoriesPage { ViewModel.IsOrdering: true } categories => categories,
+        PaymentMethodsPage { ViewModel.IsOrdering: true } payments => payments,
+        _ => null
     };
     public bool RequiresInvitationLeaveConfirmation => Feature is ParticipantsPage { RequiresLeaveConfirmation: true };
 
@@ -43,7 +43,7 @@ public sealed partial class ManagementPage : Page
 
     public async Task OpenSectionAsync(ManagementSection section)
     {
-        if (HasDialog || ViewModel.Context.IsBusy)
+        if (HasDialog || ConfirmOrderLeave is not { } confirm || ViewModel.Context.IsBusy || ViewModel.Context.IsSuspended)
             return;
         if (section == ManagementSection.Logout)
         {
@@ -54,7 +54,7 @@ public sealed partial class ManagementPage : Page
         var details = DetailsHost.Content;
         if (details is not null && section == ViewModel.SelectedSection)
             return;
-        if (ConfirmOrderLeave is not { } confirm || !await confirm() || !await ConfirmInvitationLeaveAsync() ||
+        if (!await confirm() || !await ConfirmInvitationLeaveAsync() ||
             ConfirmOrderLeave is null || !ReferenceEquals(details, DetailsHost.Content) || ViewModel.Context.IsSuspended)
         {
             if (ConfirmOrderLeave is not null)

@@ -11,7 +11,7 @@ public sealed partial class MainWindow
 {
     private LedgerChoiceView? OrderChoices => WorkspaceHost.Content as LedgerChoiceView ?? ManagementPage?.LedgerChoices;
     private (Guid AccountId, string Origin, string? Notice)? listRecoveryOwner;
-    private bool OrderEditing => OrderChoices?.Order is not null || ManagementPage?.IsEditingMasterOrder == true;
+    private bool OrderEditing => OrderChoices?.Order is not null || ManagementPage?.MasterOrderPage is not null;
     private bool NeedsOrderLeaveConfirmation => OrderChoices?.Order is { HasOrderChanges: true } or { IsResultUnknown: true } ||
         ManagementPage?.ViewModel.HasOrderChanges == true;
     private ContentDialog? orderLeaveDialog;
@@ -127,7 +127,7 @@ public sealed partial class MainWindow
 
         var page = CurrentPage;
         var workspace = WorkspaceHost.Content;
-        var section = ManagementPage?.ViewModel.SelectedSection;
+        var masterOrderPage = ManagementPage?.MasterOrderPage;
         var order = OrderChoices?.Order;
         var api = connection.Api;
         var endpoint = connection.Endpoint;
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
             using var cancellation = lifetime.Token.Register(dialog.Hide);
             return await dialog.ShowAsync() == ContentDialogResult.Primary &&
                 !closed && !busy && ReferenceEquals(page, CurrentPage) && ReferenceEquals(workspace, WorkspaceHost.Content) &&
-                section == ManagementPage?.ViewModel.SelectedSection && ReferenceEquals(order, OrderChoices?.Order) &&
+                ReferenceEquals(masterOrderPage, ManagementPage?.MasterOrderPage) && ReferenceEquals(order, OrderChoices?.Order) &&
                 ReferenceEquals(api, connection.Api) && Equals(endpoint, connection.Endpoint) &&
                 accountId == account?.AuthUserId && ledgerId == currentLedger?.LedgerId && ReferenceEquals(flow, authentication);
         }

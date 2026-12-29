@@ -193,7 +193,7 @@ public sealed partial class MainWindow
 
     private async Task LogoutAsync()
     {
-        if (selectingLedger || !await ConfirmOrderLeaveAsync() ||
+        if (account is null || authentication is not null || selectingLedger || !await ConfirmOrderLeaveAsync() ||
             ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync() ||
             !await LeaveRecordEditorAsync())
             return;
