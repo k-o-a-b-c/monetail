@@ -191,21 +191,24 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     public Task ShowSavedTransferAsync(Guid savedId, TransferSnapshot saved, PaymentMethodsInfo methods, CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
-        var previousReceipt = Receipts.Conditions;
         Search.ApplySavedTransfer(saved, methods);
         RefreshCachedChoices();
-        var nextReceipt = Search.Receipts.Query();
         var transfer = Transfers.ShowSavedAsync(savedId, token);
-        if (disposed) return transfer;
-        var receipt = previousReceipt != nextReceipt ? Receipts.StartAsync(nextReceipt, token) : Receipts.ResumeAsync(token);
-        return Task.WhenAll(transfer, receipt);
+        return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
     }
 
     public Task ShowDeletedTransferAsync(CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
+        RefreshCachedChoices();
         var transfer = Transfers.ShowDeletedAsync(token);
-        return disposed ? transfer : Task.WhenAll(transfer, Receipts.ResumeAsync(token));
+        return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
+    }
+
+    private Task ResumeReceiptsAfterTransferAsync(CancellationToken token)
+    {
+        var query = Search.Receipts.Query();
+        return query == Receipts.Conditions ? Receipts.ResumeAsync(token) : Receipts.StartAsync(query, token);
     }
 
     public Task ResumeAsync(CancellationToken token = default) => ReadFiltersAsync(resume: true, token: token);
