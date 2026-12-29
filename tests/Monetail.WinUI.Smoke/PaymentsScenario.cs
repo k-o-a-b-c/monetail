@@ -87,10 +87,17 @@ public partial class App
             Find<TextBox>(root, "PaymentName").Text = "  登録  ";
             await CheckMasterPeriod(root, "Payment", () => PaymentFooter(root, true), () => fixture.Requests.Count);
             server.FailSave = true; await InvokeAsync(() => PaymentFooter(root, true));
-            await Wait(() => Find<TextBlock>(root, "PaymentSaveError").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "PaymentSaveError").IsOpen);
             Check(Find<TextBox>(root, "PaymentName").Text == "  登録  " && Find<DateInputBox>(root, "PaymentFrom").Text == "", "通信失敗は入力と意図的な空欄を保持");
+            server.RejectFormat = true;
+            await InvokeAsync(() => PaymentFooter(root, true));
+            var unknown = Find<InfoBar>(root, "PaymentSaveError");
+            await Wait(() => unknown.IsOpen && unknown.Message.Contains("形式") && PaymentDialogFor(root).IsPrimaryButtonEnabled);
+            Check(unknown.Message.Contains("保存結果を確認できませんでした") && Find<TextBox>(root, "PaymentName").IsReadOnly &&
+                !Find<ComboBox>(root, "PaymentOwnerChoice").IsEnabled && unknown.ActionButton is null,
+                "支払方法の再送415は結果不明と拒否理由を示し、元の所有者と入力を固定");
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));
-            Check(server.Writes.Count == 2 && server.Writes[0].Body == server.Writes[1].Body && server.Reads == 2,
+            Check(server.Writes.Count == 3 && server.Writes.All(w => w.Body == server.Writes[0].Body) && server.Reads == 2,
                 "作成の通信再試行は同じrequestIdと本文を維持し、成功応答だけで一覧を更新");
             var valued = server.Rows.Single(r => r.Name == "登録");
             SelectPaymentRow(root, valued.PaymentMethodId); await OpenPaymentDialog(root, "EditPaymentButton");
@@ -113,8 +120,8 @@ public partial class App
             SelectPaymentRow(root, server.ActiveId); await OpenPaymentDialog(root, "DeletePaymentButton");
             Check(PaymentDialogFor(root).DefaultButton == ContentDialogButton.Close && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("父") && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("最新名"),
                 "削除はキャンセル既定の確認で所有者と支払方法名を表示");
-            server.ReferenceDelete = true; await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => Find<TextBlock>(root, "PaymentSaveError").Visibility == Visibility.Visible);
-            Check(Find<TextBlock>(root, "PaymentSaveError").Text.Contains("有効終了日") && list.Items.Count > 0, "参照拒否で一覧を維持し終了日による管理を案内");
+            server.ReferenceDelete = true; await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => Find<InfoBar>(root, "PaymentSaveError").IsOpen);
+            Check(Find<InfoBar>(root, "PaymentSaveError").Message.Contains("有効終了日") && list.Items.Count > 0, "参照拒否で一覧を維持し終了日による管理を案内");
             await InvokeAsync(() => PaymentFooter(root, false)); await Wait(() => PaymentEditorClosed(root));
             server.ReferenceDelete = false;
             var createdId = server.Rows.Single(r => r.Name == "登録").PaymentMethodId;
@@ -164,7 +171,7 @@ public partial class App
                 await InvokeAsync(() => PaymentFooter(root, false)); await Wait(() => PaymentEditorClosed(root));
                 SelectPaymentRow(root, server.ActiveId); await OpenPaymentDialog(root, "EditPaymentButton");
                 Find<TextBox>(root, "PaymentName").Text = "拒否後も残す"; server.Deny = true; await InvokeAsync(() => PaymentFooter(root, true));
-                await Wait(() => Find<TextBlock>(root, "PaymentSaveError").Visibility == Visibility.Visible);
+                await Wait(() => Find<InfoBar>(root, "PaymentSaveError").IsOpen);
                 Check(!PaymentDialogFor(root).IsPrimaryButtonEnabled && Find<TextBox>(root, "PaymentName").Text == "拒否後も残す", "権限喪失は最新権限で保存不可とし入力維持");
                 await InvokeAsync(() => PaymentFooter(root, false)); await Wait(() => PaymentEditorClosed(root));
                 Check(!Find<Button>(root, "AddPaymentButton").IsEnabled && !Find<Button>(root, "EditPaymentButton").IsEnabled, "権限喪失後はダイアログを閉じても変更操作不可");
@@ -278,7 +285,7 @@ public partial class App
         internal readonly List<(HttpMethod Method, string Body)> Writes = [];
         internal int Reads;
         internal string Role = "Admin";
-        internal bool FailSave, RowConflict, ReferenceDelete, OrderConflict, Deny;
+        internal bool FailSave, RejectFormat, RowConflict, ReferenceDelete, OrderConflict, Deny;
         internal bool Mapped = true;
         internal Guid ActiveId => Rows.Single(r => r.Name is "本日有効" or "最新名").PaymentMethodId;
         internal Guid OtherActiveId => Rows.Single(r => r.Name == "母の現金").PaymentMethodId;
@@ -312,6 +319,7 @@ public partial class App
             Writes.Add((request.Method, text));
             using var json = JsonDocument.Parse(text); var body = json.RootElement;
             if (Deny) { Deny = false; Role = "Viewer"; return ForbiddenProblem(); }
+            if (RejectFormat) { RejectFormat = false; return new(HttpStatusCode.UnsupportedMediaType); }
             if (FailSave) { FailSave = false; return new(HttpStatusCode.ServiceUnavailable); }
             if (request.Method == HttpMethod.Post)
             {

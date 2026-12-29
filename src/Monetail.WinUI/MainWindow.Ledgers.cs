@@ -18,6 +18,9 @@ public sealed partial class MainWindow
     private (Guid LedgerId, string Name)? currentLedger;
     private readonly LedgerChoiceState memberships = new();
     private const string MembershipLost = "この家計簿には参加していないか、家計簿が存在しません。";
+    private string? UnknownMasterRemovalNotice => management?.HasUnconfirmedMasterCreation == true
+        ? ManagementContext.LostCreationReplayPermission + "。" + MembershipLost
+        : null;
     private MenuFlyout? ledgerMenu;
 
     // Clientが応答全体と世代を検証してから渡す一覧だけを採用する。追加の所属確認GETは送らない。
@@ -31,12 +34,13 @@ public sealed partial class MainWindow
             if (opened is null)
             {
                 // 管理側の一覧を解放する前に、旧ダイアログの閉鎖待ちだけを遷移先へ引き継ぐ。
+                var notice = UnknownMasterRemovalNotice ?? MembershipLost;
                 EndLedgerCreation();
                 DiscardLedgerContents();
                 ClearLedger(clearMemberships: false);
                 NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
                 if (deletedLedger != current.LedgerId)
-                    ShowError(MembershipLost);
+                    ShowError(notice);
                 return true;
             }
             SynchronizeOpenedLedger(api, opened);
@@ -99,13 +103,19 @@ public sealed partial class MainWindow
 
     private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
     {
+        var unknown = UnknownMasterRemovalNotice;
+        var notice = unknown ?? MembershipLost;
+        // 入力・要求はここで破棄する。続く所属GETの401で復帰させるのは本人別の一覧と終了理由だけ。
+        (Guid AccountId, string Origin, string? Notice)? recovery =
+            unknown is not null && account is { } owner && connection.Endpoint is { } origin
+                ? (owner.AuthUserId, origin.Value, unknown) : null;
         DiscardLedgerContents();
         ClearLedger();
         NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
         var page = CurrentPage;
         bool Current() => !closed && !token.IsCancellationRequested && ReferenceEquals(api, connection.Api) &&
             ReferenceEquals(page, CurrentPage);
-        ShowError(MembershipLost);
+        ShowError(notice);
         try
         {
             var choices = await api.ListLedgersAsync(token);
@@ -118,14 +128,17 @@ public sealed partial class MainWindow
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)
         {
             if (Current())
+            {
+                listRecoveryOwner ??= recovery;
                 NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
+            }
         }
         catch (Exception error) when (MembershipReadFailure(error, "参加中の家計簿一覧を取得できませんでした。") is { } message)
         {
             if (Current())
             {
                 FailMembershipRead();
-                ShowError(MembershipLost + " " + message);
+                ShowError(notice + " " + message);
             }
         }
     }

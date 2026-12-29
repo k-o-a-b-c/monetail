@@ -30,7 +30,12 @@ public sealed partial class MainWindow
     private void ReturnFromManagement(object? sender, EventArgs args)
     {
         if (!closed && !busy && ReferenceEquals(sender, ManagementPage) && !ManagementDialogOpen)
+        {
             NavigateWorkspace(WorkspaceScreen.HomePage);
+            // 確認未了のまま閉じた場合は、ダイアログに代わり遷移先で既存の確認操作を示す。
+            if (currentLedger is { } ledger && connection.Api.LedgerPermissions(ledger.LedgerId) is null)
+                ShowPermissionCheckError(ledger.LedgerId, connection.Api);
+        }
     }
 
 }

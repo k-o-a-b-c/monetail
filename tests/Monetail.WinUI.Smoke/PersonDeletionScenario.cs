@@ -33,8 +33,8 @@ public partial class App
             await InvokeAsync(() => delete);
             await WaitPersonEditorReady(root);
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
-            Check(Find<TextBlock>(root, "PersonSaveError").Text.Contains("参照") && list.Items.Count == 2,
+            await Wait(() => Find<InfoBar>(root, "PersonSaveError").IsOpen);
+            Check(Find<InfoBar>(root, "PersonSaveError").Message.Contains("参照") && list.Items.Count == 2,
                 "参加者と対応する本人も参照が残っていれば削除せず理由を表示");
             await InvokeAsync(() => Find<Button>(root, "CancelPersonButton"));
             await Wait(() => EditorClosed(root));
@@ -77,7 +77,7 @@ public partial class App
             var root = await OpenDeletionConfirmation(fixture, server);
             server.FailNextSave = true;
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "PersonSaveError").IsOpen);
             var failedBody = server.Writes.Single().Body;
             Check(!EditorClosed(root) && server.Reads == 2, "削除の通信失敗は確認対象を残し再取得しない");
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
@@ -92,13 +92,13 @@ public partial class App
             var root = await OpenDeletionConfirmation(fixture, server);
             server.LoseDeleteResponse = true;
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "PersonSaveError").IsOpen);
             Check(Find<ListView>(root, "PeopleList").Items.Count == 2 && server.Reads == 2,
                 "削除の応答喪失では一覧から勝手に消さず確認対象を保持");
             await InvokeAsync(() => Find<Button>(root, "SavePersonButton"));
             await Wait(() => !Find<Button>(root, "SavePersonButton").IsEnabled);
             var list = Find<ListView>(root, "PeopleList");
-            await Wait(() => list.Items.Count == 1 && Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
+            await Wait(() => list.Items.Count == 1 && Find<InfoBar>(root, "PersonSaveError").IsOpen);
             Check(list.SelectedItem is null && Find<TextBlock>(root, "PersonDeleteNotice").Text.Contains("母") &&
                 fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1 && server.Reads == 3 && server.Writes.Count == 2,
                 "再送の404では家計簿権限と一覧を確認し、消えた人物の選択を解除。削除確認対象は保持し自動DELETEなし");
@@ -156,7 +156,7 @@ public partial class App
                     "個別GETで参加解除を確認したら削除確認を破棄し、人物を再取得せず所属一覧へ戻る");
                 continue;
             }
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "PersonSaveError").IsOpen);
             Check(!Find<Button>(root, "SavePersonButton").IsEnabled && server.Reads == 2 && !EditorClosed(root) &&
                 fixture.Requests.Count(path => path == fixture.LedgerDetailsPath) == 1,
                 "降格は個別GETで確認し、人物を再取得せず削除を拒否する");

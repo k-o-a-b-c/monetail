@@ -91,12 +91,96 @@ public partial class App
         await Wait(() => CategoryEditorClosed(root));
     }
 
+    private async Task CheckCategoryCreateReplayDenied(string mode)
+    {
+        using var fixture = new SyntheticConnection(saved: true);
+        var server = new CategoryServer();
+        var root = await OpenCategoriesWindow(fixture, server);
+        await OpenCategoryDialog(root, "AddCategoryButton");
+        var name = Find<TextBox>(root, "CategoryName");
+        name.Text = "結果不明の科目";
+        server.LoseCreateResponse = true;
+        await InvokeAsync(() => CategoryFooter(root, true));
+        var unknown = Find<InfoBar>(root, "CategorySaveError");
+        await Wait(() => unknown.IsOpen && CategoryDialogFor(root).IsPrimaryButtonEnabled && name.IsReadOnly);
+        var permissions = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
+        var lists = fixture.Requests.Count(p => p == "/ledgers");
+        server.Deny = true;
+        var removed = mode.StartsWith("removed");
+        if (removed)
+        {
+            fixture.RemoveFirstMembership();
+            fixture.HasPreviousLedger = false;
+        }
+        fixture.RejectMembershipAfterRemoval = mode.StartsWith("removed-401");
+        if (mode == "unconfirmed") fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+        await InvokeAsync(() => CategoryFooter(root, true));
+        if (mode == "unconfirmed")
+        {
+            await Wait(() => unknown.IsOpen && unknown.Message.Contains("権限を確認できませんでした") && CategoryDialogFor(root).IsPrimaryButtonEnabled);
+            Check(unknown.Message.StartsWith("保存結果を確認できませんでした") && !Find<InfoBar>(root, "ErrorNotice").IsOpen &&
+                name.IsReadOnly && server.Writes.Count == 2,
+                "権限確認失敗は結果不明を優先し、ダイアログだけに理由を表示");
+            fixture.LedgerPermissionFailure = null;
+            server.Role = "Admin";
+            server.Deny = false;
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => unknown.Message == "保存結果を確認できませんでした。" && CategoryDialogFor(root).IsPrimaryButtonEnabled);
+            Check(server.Writes.Count == 2 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissions + 2,
+                "権限確認の再試行では個別GETだけで確認失敗の理由を解消し、旧要求は自動再送しない");
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => CategoryEditorClosed(root));
+            Check(server.Writes.Count == 3 && server.Writes.All(w => w.Body == server.Writes[0].Body) && server.Reads == 1,
+                "権限回復後の明示再送だけが元のID・本文で成功");
+            return;
+        }
+        if (removed)
+        {
+            var same = mode != "removed-401-account";
+            if (fixture.RejectMembershipAfterRemoval)
+            {
+                await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+                var beforeLogin = fixture.Requests.Count;
+                fixture.RejectMembershipAfterRemoval = fixture.RejectAuthentication = false;
+                if (!same) fixture.AccountId = Guid.NewGuid();
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                var afterLogin = fixture.Requests.Skip(beforeLogin).Where(p => p.StartsWith("/ledgers"));
+                Check(afterLogin.SequenceEqual(same ? new[] { "/ledgers" } : new[] { "/ledgers/open-last", "/ledgers" }) &&
+                    CategoryEditorClosed(root) && server.Writes.Count == 2 && server.Reads == 1,
+                    "マスタ参加解除後の一覧401は同一本人だけを所属一覧へ復帰し旧編集・POSTを復元しない");
+            }
+            var destination = Find<InfoBar>(root, "ErrorNotice");
+            await Wait(() => CategoryEditorClosed(root) && (!same || destination.IsOpen && destination.Message.Contains("参加していない")) &&
+                fixture.Requests.Count(p => p == "/ledgers") == lists + (mode == "removed" ? 1 : 2));
+            Check((destination.IsOpen && destination.Message.Contains("保存結果を確認できませんでした") && destination.Message.Contains("再試行できません")) == same,
+                "科目の参加解除は入力を破棄し結果不明を家計簿一覧で通知");
+        }
+        else
+        {
+            await Wait(() => unknown.Message.Contains("現在の権限では再試行できません") && CategoryDialogFor(root).PrimaryButtonText == "");
+            Check(unknown.IsOpen && !unknown.Message.Contains("保存されていません") && name.IsReadOnly && name.Text == "結果不明の科目" &&
+                CategoryDialogFor(root).CloseButtonText == "閉じる" && fixture.Requests.Count(p => p == "/ledgers") == lists,
+                "科目の再送403後の降格は未保存と断定せず、元入力を読み取り専用にして閉じるだけ");
+            await InvokeAsync(() => CategoryFooter(root, false));
+            await Wait(() => CategoryEditorClosed(root));
+        }
+        Check(server.Rows.Count(r => r.Name == "結果不明の科目") == 1 && server.Writes.Count == 2 &&
+            server.Writes[0].Body == server.Writes[1].Body && server.Reads == 1 &&
+            fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissions + 1,
+            "科目の実登録後の応答喪失→明示再送→403は同一本文・ID、必要な個別GET1回だけ");
+    }
+
     private async Task CheckCategories()
     {
         await CheckCategoryListBoundary();
         await CheckCategoryNotFoundDuringAuthentication();
         await CheckCategoryListRetryAfterDismissal();
         await CheckCategoryConflictPermissionLifetime();
+        foreach (var result in new[] { "demoted", "unconfirmed", "removed", "removed-401", "removed-401-account" })
+            await CheckCategoryCreateReplayDenied(result);
         // 最小成立ケースを先に確認し、その後に制約・競合・認証復帰へ広げる。
         using (var fixture = new SyntheticConnection(saved: true))
         {
@@ -140,8 +224,16 @@ public partial class App
             await CheckMasterPeriod(root, "Category", () => CategoryFooter(root, true), () => fixture.Requests.Count);
             Check(Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible, "科目：形式修正は既存の期間前後エラーを消さない");
             ChooseCategory(root, "CategoryIncome", "Income"); ChooseCategory(root, "CategoryTax", "Exempt");
-            server.LoseCreateResponse = true; await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
+            server.LoseCreateResponse = true; await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<InfoBar>(root, "CategorySaveError").IsOpen);
             Check(name().Text == "再試行" && Find<DateInputBox>(root, "CategoryFrom").Text == "", "応答喪失は入力と意図的な空欄を保持");
+            var original = server.Writes[^1].Body;
+            server.DuplicateName = true;
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => Find<TextBlock>(root, "CategoryNameError").Visibility == Visibility.Visible && CategoryDialogFor(root).IsPrimaryButtonEnabled);
+            var unknown = Find<InfoBar>(root, "CategorySaveError");
+            Check(unknown.IsOpen && unknown.Message == "保存結果を確認できませんでした。" && unknown.ActionButton is null &&
+                Find<TextBlock>(root, "CategoryNameError").Text.Contains("同じ名前") && name().IsReadOnly && server.Writes[^1].Body == original,
+                "科目の再送で同名が返っても結果不明はInfoBar・同名理由は名前欄に一度ずつ表示");
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
             Check(server.Writes[^1].Body == server.Writes[^2].Body && server.Rows.Count(r => r.Name == "再試行") == 1 && server.Reads == 1, "応答喪失後は同じrequestIdと本文で重複作成を防止");
             created = server.Rows.Single(r => r.Name == "再試行"); SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
@@ -188,8 +280,8 @@ public partial class App
                 "期間競合は入力欄の通知、元データと入力保持、追加GETや自動保存なし");
             await InvokeAsync(() => CategoryFooter(root, false)); await Wait(() => CategoryEditorClosed(root));
             SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "DeleteCategoryButton"); server.ReferenceDelete = true;
-            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
-            Check(Find<TextBlock>(root, "CategorySaveError").Text.Contains("参照") && list.Items.Cast<CategoryRow>().Any(r => r.Category.CategoryId == created.CategoryId), "参照中科目は削除拒否し一覧保持");
+            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<InfoBar>(root, "CategorySaveError").IsOpen);
+            Check(Find<InfoBar>(root, "CategorySaveError").Message.Contains("参照") && list.Items.Cast<CategoryRow>().Any(r => r.Category.CategoryId == created.CategoryId), "参照中科目は削除拒否し一覧保持");
             await InvokeAsync(() => CategoryFooter(root, false)); await Wait(() => CategoryEditorClosed(root));
             await OpenCategoryDialog(root, "AddCategoryButton"); name().Text = "重複"; server.DuplicateName = true;
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryNameError").Visibility == Visibility.Visible);
@@ -240,7 +332,7 @@ public partial class App
             var server = new CategoryServer(); var root = await OpenCategoriesWindow(fixture, server);
             SelectCategoryRow(root, server.Rows[0].CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
             Find<TextBox>(root, "CategoryName").Text = "保存不可でも残す"; server.Deny = true; await InvokeAsync(() => CategoryFooter(root, true));
-            await Wait(() => Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "CategorySaveError").IsOpen);
             Check(!CategoryDialogFor(root).IsPrimaryButtonEnabled && Find<TextBox>(root, "CategoryName").Text == "保存不可でも残す" && server.Reads == 1, "科目権限喪失は入力保持・保存不可・再取得なし");
             await InvokeAsync(() => CategoryFooter(root, false)); await Wait(() => CategoryEditorClosed(root));
             Check(!Find<Button>(CategoryListRoot(root), "AddCategoryButton").IsEnabled, "権限喪失後も変更不可");
@@ -272,7 +364,7 @@ public partial class App
         server.RemoveInOtherSession(target);
         server.FailNextRead = true;
         await InvokeAsync(() => CategoryFooter(root, true));
-        await Wait(() => server.Reads == 2 && Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
+        await Wait(() => server.Reads == 2 && Find<InfoBar>(root, "CategorySaveError").IsOpen);
         await InvokeAsync(() => CategoryFooter(root, false));
         await Wait(() => CategoryEditorClosed(root));
         var notice = Find<InfoBar>(page, "ErrorNotice");
@@ -330,7 +422,7 @@ public partial class App
                 await fixture.CallbackTask!;
                 Check(Find<TextBox>(root, "CategoryName").Text == "消えた科目の未保存入力" &&
                     !CategoryDialogFor(root).IsPrimaryButtonEnabled && CategoryListRoot(root).ViewModel.Selected is null &&
-                    Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible && server.Reads == 2 && server.Writes.Count == 1,
+                    Find<InfoBar>(root, "CategorySaveError").IsOpen && server.Reads == 2 && server.Writes.Count == 1,
                     "同じ本人なら科目一覧だけを取り直して元入力を保持し、不在対象へ再送しない");
             }
             else

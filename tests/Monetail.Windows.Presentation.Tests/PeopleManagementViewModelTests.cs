@@ -141,7 +141,7 @@ public sealed class PeopleManagementViewModelTests
         Assert.False(await model.SaveEditorAsync(null, null));
         Assert.Same(original, model.Creation);
         Assert.True(model.RecoveryReadOnly);
-        Assert.Contains("未確認", model.SaveError);
+        Assert.Contains("保存結果を確認できませんでした", model.SaveError);
         Assert.Equal(status != 413, model.CanSubmit);
         if (status == 413)
             Assert.False(await model.SaveEditorAsync(null, null));

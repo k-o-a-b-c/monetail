@@ -23,7 +23,7 @@
                     <Button x:Name="UseLatestPaymentButton" Content="入力を破棄して再読込" IsEnabled="{x:Bind ViewModel.CanReloadConflict, Mode=OneWay}" Click="UseLatestPayment" AutomationProperties.AutomationId="UseLatestPaymentButton"/>
                 </InfoBar.ActionButton>
             </InfoBar>
-            <TextBlock x:Name="PaymentSaveError" Visibility="{x:Bind Error(ViewModel.SaveError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.SaveError, Mode=OneWay}"/>
+            <InfoBar x:Name="PaymentSaveError" IsOpen="{x:Bind HasError(ViewModel.SaveError), Mode=OneWay}" IsClosable="False" Severity="Error" AutomationProperties.LiveSetting="Polite" Message="{x:Bind ViewModel.SaveError, Mode=OneWay}"/>
         </StackPanel>
     </ScrollViewer>
 </ContentDialog>

@@ -67,6 +67,8 @@ public sealed partial class PersonEditorDialog : ContentDialog
         }
         if (ViewModel.Context.CanRetryPermissionCheck)
         {
+            if (ViewModel.InputError is { Field: null, Message: ManagementContext.PermissionCheckFailure })
+                ViewModel.ClearErrors(); // 操作の理由だけを次の確認結果で置き換える。元の要求は変更しない。
             await ViewModel.Context.RetryPermissionCheckAsync(message => ViewModel.ShowError(null, message));
             return false;
         }
@@ -116,6 +118,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
     private bool Not(bool value) => !value;
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private Visibility Hide(bool value) => Show(!value);
-    private Visibility Error(string? value) => Show(!string.IsNullOrEmpty(value));
+    private bool HasError(string? value) => !string.IsNullOrEmpty(value);
+    private Visibility Error(string? value) => Show(HasError(value));
     private ContentDialogButton Default(bool deletion) => deletion ? ContentDialogButton.Close : ContentDialogButton.None;
 }

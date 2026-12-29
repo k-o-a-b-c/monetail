@@ -62,7 +62,11 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
     }
 
     internal const string StoreUnavailable = "サーバーが一時的に利用できません。";
-    internal const string LostCreationReplayPermission = "保存結果を確認できませんでした。現在の権限では再試行できません";
+    private const string UnknownCreation = "保存結果を確認できませんでした。";
+    public const string LostCreationReplayPermission = UnknownCreation + "現在の権限では再試行できません";
+
+    internal static string? MasterOperationNotice(bool uncertain, string? reason) =>
+        !uncertain ? reason : reason is null ? UnknownCreation : UnknownCreation + " " + reason;
 
     internal static bool CanReplayCreation(PeoplePermissions? permission, Guid? owner = null) =>
         owner is Guid id
@@ -84,7 +88,7 @@ public sealed partial class ManagementContext : ObservableObject, IDisposable
             catch (ApiConnectionException) when (markCreationUncertain is not null)
             {
                 markCreationUncertain();
-                failed("保存結果を確認できませんでした。同じ要求で再試行してください。");
+                failed("元の要求を保持しています。");
             }
         }, failed);
 

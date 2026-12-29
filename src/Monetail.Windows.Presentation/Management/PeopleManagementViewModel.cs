@@ -81,7 +81,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public partial ManagementInputError? InputError { get; private set; }
     public string? NameError => InputError?.Field == "name" ? InputError.Message : null;
     public string? PeriodError => InputError?.Field is "validFrom" or "validTo" ? InputError.Message : null;
-    public string? SaveError => InputError is not null && NameError is null && PeriodError is null ? InputError.Message : null;
+    public string? SaveError => ManagementContext.MasterOperationNotice(creationUncertain,
+        InputError is not null && NameError is null && PeriodError is null ? InputError.Message : null);
 
     [ObservableProperty]
     public partial string? ListError { get; private set; }
@@ -121,6 +122,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
     public string PrimaryText => editorDenied ? "" : Context.Permissions is null || creationUncertain || recovery.CheckingTarget ? "再試行" : IsDeleting ? "削除" : Editing is null ? "登録" : "保存";
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照が残っている人物は削除できません。";
     private bool creationUncertain;
+    internal bool HasUnconfirmedCreation => creationUncertain;
     private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions);
     public bool PeriodReadOnly => !IncludesPeriod || RecoveryReadOnly;
     public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied || HasRowConflict || recovery.CheckingTarget;
@@ -337,6 +339,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 Creation = new(input);
         }
 
+        var replaying = creationUncertain;
         var saved = false;
         var current = recovery.CaptureTarget(Context);
         await Context.RunEditorSaveAsync(async () =>
@@ -356,6 +359,13 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             catch (PeopleRequestException error)
             {
                 if (!current()) return;
+                // 個別GETの権限通知が元の403/404より先に再送を終了している場合もある。
+                if (replaying && error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                {
+                    ReevaluatePermissions();
+                    if (!creationUncertain) return;
+                    if (Context.Permissions is { CurrentRole: null }) return; // 参加解除の遷移先で通知する。
+                }
                 if (error.StatusCode == HttpStatusCode.RequestEntityTooLarge && !IsDeleting)
                     capacity.Reject(Measure(input ?? Creation!.Input));
                 if (!creationUncertain)
@@ -471,13 +481,11 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
                 editorDenied = true;
             ShowError(error.Field, error.StatusCode switch
             {
-                HttpStatusCode.RequestEntityTooLarge => creationUncertain ? WriteCapacity.Unknown + " 送信データ量が上限を超えているため再試行できません。" : WriteCapacity.Reduce,
-                HttpStatusCode.UnsupportedMediaType => creationUncertain ? WriteCapacity.Unknown + " " + WriteCapacity.Format : WriteCapacity.Format,
+                HttpStatusCode.RequestEntityTooLarge => creationUncertain ? "送信データ量が上限を超えているため再試行できません。" : WriteCapacity.Reduce,
+                HttpStatusCode.UnsupportedMediaType => WriteCapacity.Format,
                 HttpStatusCode.Forbidden => IsDeleting ? "この人物を削除する権限がありません。" : "この操作を行う権限がありません。入力内容は保存されていません。",
-                HttpStatusCode.NotFound => IsDeleting ? "この人物は削除されているか、この家計簿に参加していません。" : "この人物を編集できないか、この家計簿に参加していません。入力内容は保存されていません。",
-                HttpStatusCode.ServiceUnavailable => creationUncertain
-                    ? ManagementContext.StoreUnavailable + " 保存結果は未確認です。元の要求を保持しています。"
-                    : ManagementContext.StoreUnavailable,
+                HttpStatusCode.NotFound => IsDeleting || creationUncertain ? "対象が存在しないか、この家計簿に参加していません。" : "この人物を編集できないか、この家計簿に参加していません。入力内容は保存されていません。",
+                HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
                 HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                 _ => error.Code switch
                 {
@@ -737,7 +745,7 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
             nameof(IsDeleting),
             nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice), nameof(CanReloadConflict),
             nameof(CanSave),
-            nameof(CanSubmit), nameof(CanRetryEditorRead),
+            nameof(CanSubmit), nameof(CanRetryEditorRead), nameof(SaveError),
             nameof(RecoveryReadOnly),
             nameof(PeriodReadOnly),
             nameof(IncludesPeriod),
