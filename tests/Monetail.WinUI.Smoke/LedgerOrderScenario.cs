@@ -32,8 +32,10 @@ public partial class App
 
         SendEditorWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(window!), 0x0010, IntPtr.Zero, IntPtr.Zero);
         var dialog = await LedgerSwitchConfirmationAsync();
-        Check(Equals(dialog.Title, "並び順の保存結果を確認できていません") && dialog.DefaultButton == ContentDialogButton.Close,
-            "認証退避中のWindow終了も結果未確認の順序を確認する");
+        Check(Equals(dialog.Title, "並び順の保存結果を確認できていません") &&
+            dialog.PrimaryButtonText == "結果未確認のまま離れる" && dialog.CloseButtonText == "結果の確認に戻る" &&
+            dialog.DefaultButton == ContentDialogButton.Close,
+            "認証退避中のWindow終了も結果未確認専用の確認を使い、結果の確認に戻る操作を既定にする");
         await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
         await Wait(() => TransferRuntime("orderLeaveDialog") is null);
         Check(Visible(root, "LoginPage") && ReferenceEquals(choices.Order, order.Model) &&

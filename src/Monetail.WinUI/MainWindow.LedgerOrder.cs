@@ -141,8 +141,8 @@ public sealed partial class MainWindow
             Content = order?.IsResultUnknown == true
                 ? "離れると編集中の並び順は破棄されます。サーバーで確定した変更は取り消されません。"
                 : "現在の画面を離れると、未保存の並び順は破棄されます。",
-            PrimaryButtonText = switchLedger ? "破棄して切替" : "破棄して移動",
-            CloseButtonText = "キャンセル",
+            PrimaryButtonText = order?.IsResultUnknown == true ? "結果未確認のまま離れる" : switchLedger ? "破棄して切替" : "破棄して移動",
+            CloseButtonText = order?.IsResultUnknown == true ? "結果の確認に戻る" : "キャンセル",
             DefaultButton = ContentDialogButton.Close
         };
         orderLeaveDialog = dialog;
