@@ -46,6 +46,8 @@ public partial class App
 
     private async Task CheckLedgerCreationDialog()
     {
+        await CheckNarrowCreationAsync(fromManagement: false);
+        await CheckNarrowCreationAsync(fromManagement: true);
         using (var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true })
         {
             var root = await OpenSyntheticWindow(fixture, (_, initial) =>
