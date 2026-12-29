@@ -133,15 +133,31 @@ public partial class App
         // 30 DIP手前では長い一覧のThumb移動量が1物理画素未満になり得る。
         // 末尾を許さず、復元先とスクロールバーの実位置が一致してからドラッグする。
         var targetOffset = Math.Floor(scroll.ScrollableHeight * 0.85);
-        double startOffset = -1, dragDelta = 0;
+        double startOffset = -1, dragDelta = 0, pressY = 0, heldDelta = 0;
+        uint pointerId = 0;
+        var heldMoves = 0;
         ReceiptScreenPoint start = default, end = default;
         var pressed = false;
         var released = false;
-        PointerEventHandler press = (_, _) => pressed = true;
-        PointerEventHandler release = (_, _) => released = true;
+        PointerEventHandler press = (_, args) =>
+        {
+            pointerId = args.Pointer.PointerId;
+            pressY = args.GetCurrentPoint(root).Position.Y;
+            pressed = true;
+        };
+        PointerEventHandler move = (_, args) =>
+        {
+            var point = args.GetCurrentPoint(root);
+            if (!pressed || args.Pointer.PointerId != pointerId || !point.Properties.IsLeftButtonPressed)
+                return;
+            heldMoves++;
+            heldDelta = point.Position.Y - pressY;
+        };
+        PointerEventHandler release = (_, args) => released |= args.Pointer.PointerId == pointerId;
         void Drag(object sender, DragDeltaEventArgs args) => dragDelta += args.VerticalChange;
         thumb.AddHandler(UIElement.PointerPressedEvent, press, true);
-        thumb.AddHandler(UIElement.PointerReleasedEvent, release, true);
+        list.AddHandler(UIElement.PointerMovedEvent, move, true);
+        list.AddHandler(UIElement.PointerReleasedEvent, release, true);
         thumb.DragDelta += Drag;
         try
         {
@@ -163,10 +179,13 @@ public partial class App
                 await Wait(() => pressed);
                 if (reads.Count != 5 || model.IsLoading)
                     throw new InvalidOperationException("ドラッグ移動前に次ページが要求されました。");
-                // 速度やマウス加速に依存せず、実カーソルを下端へ一度だけ移す。
-                if (!SetCursorPos(start.X, end.Y))
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
-                await Wait(() => dragDelta > 0 && scroll.VerticalOffset > startOffset + 1);
+                // カーソル位置の書き換えではなく、ボタンを保持したまま一筆で実入力を送る。
+                // 中間点のPointerMovedが実際に届いてから終点へ進み、移動開始と追従を区別する。
+                MoveTransferMouse(start.X, start.Y + (end.Y - start.Y) / 2);
+                await Wait(() => heldDelta > 1);
+                var halfway = heldDelta;
+                MoveTransferMouse(start.X, end.Y);
+                await Wait(() => heldDelta > halfway && dragDelta > 0 && scroll.VerticalOffset > startOffset + 1);
             }
             finally
             {
@@ -176,12 +195,13 @@ public partial class App
         }
         catch (Exception error) when (error is OperationCanceledException or InvalidOperationException or Win32Exception)
         {
-            throw new InvalidOperationException($"垂直Thumb: target={targetOffset}; start={startOffset}; offset={scroll.VerticalOffset}/{scroll.ScrollableHeight}; value={bar.Value}/{bar.Maximum}; point=({start.X},{start.Y})→({start.X},{end.Y}); thumb={thumb.ActualWidth}x{thumb.ActualHeight}; pressed={pressed}; delta={dragDelta}; released={released}; cursor={model.NextCursor}; reads={string.Join(',', reads)}", error);
+            throw new InvalidOperationException($"垂直Thumb: target={targetOffset}; start={startOffset}; offset={scroll.VerticalOffset}/{scroll.ScrollableHeight}; value={bar.Value}/{bar.Maximum}; point=({start.X},{start.Y})→({start.X},{end.Y}); thumb={thumb.ActualWidth}x{thumb.ActualHeight}; pressed={pressed}; heldMoves={heldMoves}; heldDelta={heldDelta}; dragDelta={dragDelta}; released={released}; cursor={model.NextCursor}; reads={string.Join(',', reads)}", error);
         }
         finally
         {
             thumb.RemoveHandler(UIElement.PointerPressedEvent, press);
-            thumb.RemoveHandler(UIElement.PointerReleasedEvent, release);
+            list.RemoveHandler(UIElement.PointerMovedEvent, move);
+            list.RemoveHandler(UIElement.PointerReleasedEvent, release);
             thumb.DragDelta -= Drag;
         }
         await FinishPage(6);
@@ -252,6 +272,18 @@ public partial class App
             point.X < area.X || point.Y < area.Y || point.X >= area.X + area.Width || point.Y >= area.Y + area.Height)
             throw new InvalidOperationException($"実入力の対象が画面外です: {target.Name}, logical={logical.X},{logical.Y}, screen={point.X},{point.Y}");
         return point;
+    }
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+    private static void MoveTransferMouse(int screenX, int screenY)
+    {
+        // MOUSEINPUTの絶対座標（0..65535）を仮想デスクトップの物理画素から算出する。
+        var x = (int)Math.Round((screenX - GetSystemMetrics(76)) * 65535.0 / (GetSystemMetrics(78) - 1));
+        var y = (int)Math.Round((screenY - GetSystemMetrics(77)) * 65535.0 / (GetSystemMetrics(79) - 1));
+        const uint flags = 0x8000 | 0x4000 | 0x2000 | 0x0001; // ABSOLUTE | VIRTUALDESK | MOVE_NOCOALESCE | MOVE
+        ReceiptNativeInput[] input = [new() { Type = 0, Data = new() { Mouse = new() { Flags = flags, X = x, Y = y } } }];
+        if (SendInput(1, input, Marshal.SizeOf<ReceiptNativeInput>()) != 1)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
     }
     private static void SendTransferMouse(uint flags, uint data = 0, int deltaY = 0)
     {
