@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Input;
 using Monetail.WinUI.Views.Ledgers;
@@ -120,7 +121,8 @@ public partial class App
                 var top = button.TransformToVisual(null).TransformPoint(new Point());
                 var innerWidth = button.ActualWidth - button.Padding.Left - button.Padding.Right;
                 var innerHeight = button.ActualHeight - button.Padding.Top - button.Padding.Bottom;
-                var fit = MeasureCreationText(label, Math.Min(label.ActualWidth, innerWidth), Math.Min(label.ActualHeight, innerHeight));
+                var fit = MeasureCreationText(label, button,
+                    new Rect(button.Padding.Left, button.Padding.Top, innerWidth, innerHeight));
                 var window = root.XamlRoot.Size;
                 layout.Add((fit.Fits && button.IsEnabled && label.FontSize == button.FontSize &&
                     top.X >= -1 && top.Y >= -1 && top.X + button.ActualWidth <= window.Width + 1 &&
@@ -159,7 +161,7 @@ public partial class App
         text.UpdateLayout();
         var height = text.ActualHeight;
         var width = text.ActualWidth;
-        var fit = MeasureCreationText(text, width, height);
+        var fit = MeasureCreationText(text, text, new Rect(0, 0, width, height));
         async Task<(bool Visible, string Bounds)> Edge(double y)
         {
             text.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, TargetRect = new Rect(0, y, width, 1) });
@@ -176,26 +178,39 @@ public partial class App
             $"extent={scroll.ExtentWidth}x{scroll.ExtentHeight}, first={start.Bounds}, last={end.Bounds}");
     }
 
-    private static (bool Fits, string Details) MeasureCreationText(TextBlock text, double width, double height)
+    private static (bool Fits, string Details) MeasureCreationText(TextBlock text, FrameworkElement host, Rect available)
     {
-        var sample = new TextBlock
+        // 別のTextBlockへ実幅を渡すと、折返し境界の丸めや継承設定で行数が変わる。
+        // 製品上の実際の文字配置を取得し、省略だけでなく親によるクリップも検出する。
+        var run = text.Inlines.OfType<Run>().SingleOrDefault();
+        if (run is null || run.Text != text.Text || run.Text.Length == 0)
+            return (false, "表示中のラベル全文の位置を取得できない");
+        var start = run.ContentStart;
+        text.UpdateLayout();
+        var transform = text.TransformToVisual(host);
+        var fits = !text.IsTextTrimmed;
+        var left = double.PositiveInfinity;
+        var right = double.NegativeInfinity;
+        var top = double.PositiveInfinity;
+        var bottom = double.NegativeInfinity;
+        for (var i = 0; i < run.Text.Length; i++)
         {
-            Text = text.Text,
-            Language = text.Language,
-            FontFamily = text.FontFamily,
-            FontSize = text.FontSize,
-            FontWeight = text.FontWeight,
-            FontStyle = text.FontStyle,
-            FontStretch = text.FontStretch,
-            CharacterSpacing = text.CharacterSpacing,
-            LineHeight = text.LineHeight,
-            TextWrapping = text.TextWrapping
-        };
-        sample.Measure(new Size(text.TextWrapping == TextWrapping.NoWrap ? double.PositiveInfinity : Math.Max(0, width),
-            double.PositiveInfinity));
-        return (width > 0 && height > 0 && !text.IsTextTrimmed &&
-            sample.DesiredSize.Width <= width + 1 && sample.DesiredSize.Height <= height + 1,
-            $"font={text.FontSize}, wrap={text.TextWrapping}, trimmed={text.IsTextTrimmed}, text={text.ActualWidth}x{text.ActualHeight}, " +
-            $"available={width}x{height}, measured={sample.DesiredSize.Width}x{sample.DesiredSize.Height}");
+            var leading = start.GetPositionAtOffset(i, LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Forward);
+            var trailing = start.GetPositionAtOffset(i + 1, LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Backward);
+            fits &= leading.Height > 0 && trailing.Height > 0;
+            foreach (var edge in new[] { leading, trailing })
+            {
+                var a = transform.TransformPoint(new Point(edge.X, edge.Y));
+                var b = transform.TransformPoint(new Point(edge.X, edge.Y + edge.Height));
+                left = Math.Min(left, a.X);
+                right = Math.Max(right, a.X);
+                top = Math.Min(top, a.Y);
+                bottom = Math.Max(bottom, b.Y);
+            }
+        }
+        return (fits && left >= available.X - 1 && right <= available.X + available.Width + 1 &&
+            top >= available.Y - 1 && bottom <= available.Y + available.Height + 1,
+            $"font={text.FontSize}, wrap={text.TextWrapping}, maxLines={text.MaxLines}, trimmed={text.IsTextTrimmed}, " +
+            $"available={available}, glyphEdges=({left},{top})–({right},{bottom})");
     }
 }
