@@ -126,7 +126,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool RecoveryReadOnly => Context.Permissions is null || editorDenied || IsConflicted || editorRefresh == EditorRefresh.MissingParticipant;
     public bool CanSubmit => CanSave || Context.CanRetryPermissionCheck || CanRetryEditorRead;
     public bool CanRetryEditorRead => editorRefresh != EditorRefresh.None && HasEditor && !editorDenied && CanManage && Context.CanOperate;
-    public bool CanSubmitCancellation => CanCancelInvitation || Context.CanRetryPermissionCheck;
+    public bool CanSubmitCancellation => CanCancelInvitation || Cancelling is not null && Context.CanRetryPermissionCheck;
     public bool CanSave => Context.CanOperate && CanManage && !editorDenied && !IsConflicted && editorRefresh == EditorRefresh.None && HasEditor &&
         (IsExcluding || SelectedPerson is { IsSelectable: true } && (!memberCapacity.HasRejection ||
             Editing is { } edit && Enum.TryParse<LedgerRole>(Role, out var role) &&
@@ -149,7 +149,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public string OwnRole => $"家計簿内の役割：{ParticipantRow.RoleName(Editing?.Role ?? LedgerRole.Viewer)}（本人の役割は変更できません）";
     public string ExcludeNotice => $"「{Name}」をこの家計簿から除外しますか。アカウント・人物・過去の記録は削除しません。";
     public string CancelPrimaryText => Context.Permissions is null ? "再試行" : "取消する";
-    public string CancelTarget => $"有効期限が{Cancelling?.ExpiresAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}の招待リンクを取り消しますか。既に参加した人は除外されません。";
+    public string CancelTarget => Cancelling is { } invitation ? $"有効期限が{invitation.ExpiresAtUtc.ToLocalTime():yyyy/MM/dd HH:mm}の招待リンクを取り消しますか。既に参加した人は除外されません。" : "";
 
     private bool CanOperate() => Context.CanOperate && CanManage && !HasEditor && Cancelling is null;
     private bool CanEdit(MemberInfo? row) => row is not null && CanUseMembers && Info?.Members.Contains(row) == true && CanOperate();
@@ -1040,6 +1040,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         invitations = null;
         InvitationsRefreshFailed = false;
         invitationRefreshNotice = null;
+        if (Cancelling is not null)
+            CancelError = "現在の権限では招待を取り消せません。";
         Cancelling = null;
         SelectedInvitation = null;
         InvitationRows.Clear();

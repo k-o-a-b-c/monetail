@@ -749,6 +749,7 @@ public partial class App
             }
             var inviteId = Guid.Parse(path.Split('/').Last());
             CancelCount++;
+            if (Deny) return ForbiddenProblem();
             if (RejectCancel) return new(HttpStatusCode.TooManyRequests);
             return RemoveInvitation(inviteId) ? Json(new LedgerInvitationsInfo(invitations.ToArray())) : NotFoundProblem();
         }

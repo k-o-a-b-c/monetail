@@ -131,8 +131,17 @@ public partial class App
             await Wait(() => Find<InfoBar>(root, "InvitationCancelError").IsOpen);
             Check(Find<InfoBar>(root, "InvitationCancelError").Message.Contains("回数") && !model.HasInvitationDraft &&
                 server.CancelCount == 1 && server.InvitationReads == reads, "取消429は取消確認のInfoBarにだけ示し、発行を再開しない");
+            server.Deny = true;
+            await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
+            await Wait(() => !model.CanSubmitCancellation && Find<InfoBar>(root, "InvitationCancelError").Message.Contains("現在の権限"));
+            Check(ManagementDialogVisible(root, "InvitationCancelDialog") && model.InvitationRows.Count == 0 && model.Cancelling is null &&
+                !Find<ContentDialog>(root, "InvitationCancelDialog").IsPrimaryButtonEnabled && server.CancelCount == 2 &&
+                fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissions + 3,
+                "取消403から降格を確認したら、前の429を失権理由に替え、閉じるまでは確認に留まる");
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", false));
-            await Wait(() => ManagementDialogClosed(root, "InvitationCancelDialog"));
+            await Wait(() => ManagementDialogClosed(root, "InvitationCancelDialog") && Visible(root, "HomePage"));
+            Check(server.CancelCount == 2 && server.InvitationReads == reads && Find<InfoBar>(root, "ErrorNotice").Message.Contains("権限がなくなりました"),
+                "失権した取消確認を閉じて記録ホームに戻り、招待の読取・書込を追加しない");
             return;
         }
         if (route.Contains("removed-401"))
