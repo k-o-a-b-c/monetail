@@ -108,6 +108,11 @@ public sealed class PeopleManagementViewModelTests
             Assert.False(await model.SaveEditorAsync(null, null));
             Assert.Single(ids);
             model.Name = "aa";
+            model.FromText = "  存在しない日  ";
+            Assert.False(model.CanSubmit);
+            Assert.False(await model.SaveEditorAsync(null, null));
+            Assert.Single(ids);
+            model.FromText = "";
         }
         Assert.True(model.CanSubmit);
         Assert.True(await model.SaveEditorAsync(null, null));

@@ -138,8 +138,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
     public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
     public bool CanSave => Context.CanOperate && HasEditor &&
-        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(() =>
-            Measure(EditorInput(WriteCapacity.Date(FromText), WriteCapacity.Date(ToText))))) &&
+        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(FromText, ToText,
+            (from, to) => Measure(EditorInput(from, to)))) &&
         !editorDenied && !HasRowConflict && !recovery.CheckingTarget &&
         (creationUncertain ? CanReplayCreation : ChosenOwner is { } owner && !recovery.CheckingOrder(owner) && CanWriteEditor);
 

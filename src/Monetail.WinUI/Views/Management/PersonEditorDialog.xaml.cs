@@ -10,6 +10,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
 
     private readonly FormKeyboard keyboard;
     private bool suspended;
+    private Action? restorePeriod;
     public PersonEditorDialog(PeopleManagementViewModel model)
     {
         ViewModel = model;
@@ -23,7 +24,12 @@ public sealed partial class PersonEditorDialog : ContentDialog
     {
         suspended = false;
         PersonValidFrom.SuppressCompletion = PersonValidTo.SuppressCompletion = false;
-        if (!ViewModel.IsDeleting)
+        if (restorePeriod is { } restore)
+        {
+            restorePeriod = null;
+            restore();
+        }
+        else if (!ViewModel.IsDeleting)
             PersonName.Focus(FocusState.Programmatic);
     }
 
@@ -70,7 +76,11 @@ public sealed partial class PersonEditorDialog : ContentDialog
         }
         if (!ViewModel.CanSave)
             return false;
-        var saved = await ViewModel.SaveEditorAsync(ViewModel.IncludesPeriod ? PersonValidFrom.Complete() : ViewModel.Editing?.ValidFrom, ViewModel.IncludesPeriod ? PersonValidTo.Complete() : ViewModel.Editing?.ValidTo);
+        DateOnly? from = null, to = null;
+        if (!ViewModel.IsDeleting && !ViewModel.PeriodReadOnly &&
+            !MasterPeriodBox.TryCompletePeriod(PersonValidFrom, PersonValidTo, out from, out to))
+            return false;
+        var saved = await ViewModel.SaveEditorAsync(from, to);
         if (!saved && !suspended && ViewModel.InputError?.Field is { } field)
         {
             Control target = field switch
@@ -95,6 +105,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
+        if (!suspended) restorePeriod = MasterPeriodBox.RememberPosition(PersonValidFrom, PersonValidTo, PersonEditorContent);
         suspended = true;
         PersonValidFrom.SuppressCompletion = PersonValidTo.SuppressCompletion = true;
         Hide();

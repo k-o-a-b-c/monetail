@@ -126,6 +126,36 @@ public partial class App
                 "認証コンテキスト変更でも管理入力を非表示で退避し、同じ本人・接続先の確認後に復元する");
         }
 
+        using (var fixture = new SyntheticConnection(saved: true))
+        {
+            var server = new PeopleServer();
+            var root = await OpenPersonWindow(fixture, server);
+            await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
+            await WaitPersonEditorReady(root);
+            var date = Find<MasterPeriodBox>(root, "PersonValidTo");
+            await ActivateReceiptInputWindowAsync();
+            await FocusTransferControl(date);
+            date.Text = "  未確定の日付  ";
+            date.Select(2, 3);
+            var scroll = Find<ScrollViewer>(root, "PersonEditorContent");
+            var offset = scroll.VerticalOffset;
+            // 入力が不正なら保存自体は送れない。別の読取で401となる共通の認証退避入口を通す。
+            await ExpireReceiptLogin(fixture);
+            await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));
+            fixture.RejectAuthentication = false;
+            await LoginAgain(fixture, root);
+            await Settle();
+            Check(ReferenceEquals(date, Find<MasterPeriodBox>(root, "PersonValidTo")) &&
+                date.Text == "  未確定の日付  " && date.Description is null &&
+                ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), date) &&
+                date.SelectionStart == 2 && date.SelectionLength == 3 && Math.Abs(scroll.VerticalOffset - offset) < 1 &&
+                server.Writes.Count == 0, "同じ本人の401復帰は未確定日付・フォーカス・文字選択・表示位置を補完／自動保存せず復元");
+            await PressReceiptKey(0x1B);
+            await Wait(() => EditorClosed(root));
+            Check(date.Text == "  未確定の日付  " && date.Description is null && server.Writes.Count == 0,
+                "Escは不正な日付を検証／補完／送信せず破棄する");
+        }
+
         foreach (var removed in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true);

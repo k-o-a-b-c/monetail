@@ -69,8 +69,9 @@ public partial class App
             await Wait(() => Find<TextBlock>(root, "PersonPeriodError").Visibility == Visibility.Visible);
             Check(from().Text == "2026/10/01" && to().Text == "2026/09/30" && server.Writes.Count == 0,
                 "期間の前後関係は保存前に確認し入力保持");
+            await CheckMasterPeriod(root, "PersonValid", Save, () => fixture.Requests.Count);
+            Check(Find<TextBlock>(root, "PersonPeriodError").Visibility == Visibility.Visible, "人物：形式修正は既存の期間前後エラーを消さない");
             from().Text = "２０２６０４０１";
-            to().Text = "不正";
             await InvokeAsync(() => Save());
             await Wait(() => list.Items.Count == 3 && EditorClosed(root));
             using (var body = JsonDocument.Parse(server.Writes[^1].Body))
@@ -101,6 +102,7 @@ public partial class App
             await InvokeAsync(() => edit);
             await Settle();
             Check(name().Text == "父" && server.Reads == reads, "人物編集は一覧の名前・期間・版を使い追加取得しない");
+            await CheckMasterPeriod(root, "PersonValid", Save, () => fixture.Requests.Count);
             name().Text = "父・編集中";
             server.ConflictNextSave = true;
             await InvokeAsync(() => Save());

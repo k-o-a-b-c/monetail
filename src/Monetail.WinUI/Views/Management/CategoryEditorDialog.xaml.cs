@@ -10,6 +10,7 @@ public sealed partial class CategoryEditorDialog : ContentDialog
 
     private readonly FormKeyboard keyboard;
     private bool suspended;
+    private Action? restorePeriod;
     public CategoryEditorDialog(CategoriesManagementViewModel model)
     {
         ViewModel = model;
@@ -23,7 +24,12 @@ public sealed partial class CategoryEditorDialog : ContentDialog
     {
         suspended = false;
         CategoryFrom.SuppressCompletion = CategoryTo.SuppressCompletion = false;
-        if (!ViewModel.IsDeleting)
+        if (restorePeriod is { } restore)
+        {
+            restorePeriod = null;
+            restore();
+        }
+        else if (!ViewModel.IsDeleting)
             CategoryName.Focus(FocusState.Programmatic);
     }
 
@@ -70,7 +76,11 @@ public sealed partial class CategoryEditorDialog : ContentDialog
         }
         if (!ViewModel.CanSave)
             return false;
-        var saved = await ViewModel.SaveEditorAsync(CategoryFrom.Complete(), CategoryTo.Complete());
+        DateOnly? from = null, to = null;
+        if (!ViewModel.IsDeleting && !ViewModel.RecoveryReadOnly &&
+            !MasterPeriodBox.TryCompletePeriod(CategoryFrom, CategoryTo, out from, out to))
+            return false;
+        var saved = await ViewModel.SaveEditorAsync(from, to);
         if (!saved && !suspended && ViewModel.InputError?.Field is { } field)
         {
             Control target = field switch
@@ -97,6 +107,7 @@ public sealed partial class CategoryEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
+        if (!suspended) restorePeriod = MasterPeriodBox.RememberPosition(CategoryFrom, CategoryTo, CategoryEditorContent);
         suspended = true;
         CategoryFrom.SuppressCompletion = CategoryTo.SuppressCompletion = true;
         Hide();

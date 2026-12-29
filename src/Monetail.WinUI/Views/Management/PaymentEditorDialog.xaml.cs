@@ -10,6 +10,7 @@ public sealed partial class PaymentEditorDialog : ContentDialog
 
     private readonly FormKeyboard keyboard;
     private bool suspended;
+    private Action? restorePeriod;
     public PaymentEditorDialog(PaymentMethodsManagementViewModel model)
     {
         ViewModel = model;
@@ -23,7 +24,12 @@ public sealed partial class PaymentEditorDialog : ContentDialog
     {
         suspended = false;
         PaymentFrom.SuppressCompletion = PaymentTo.SuppressCompletion = false;
-        if (!ViewModel.IsDeleting)
+        if (restorePeriod is { } restore)
+        {
+            restorePeriod = null;
+            restore();
+        }
+        else if (!ViewModel.IsDeleting)
             (ViewModel.ChooseOwner ? (Control)PaymentOwnerChoice : PaymentName).Focus(FocusState.Programmatic);
     }
 
@@ -70,7 +76,11 @@ public sealed partial class PaymentEditorDialog : ContentDialog
         }
         if (!ViewModel.CanSave)
             return false;
-        var saved = await ViewModel.SaveEditorAsync(PaymentFrom.Complete(), PaymentTo.Complete());
+        DateOnly? from = null, to = null;
+        if (!ViewModel.IsDeleting && !ViewModel.RecoveryReadOnly &&
+            !MasterPeriodBox.TryCompletePeriod(PaymentFrom, PaymentTo, out from, out to))
+            return false;
+        var saved = await ViewModel.SaveEditorAsync(from, to);
         if (!saved && !suspended && ViewModel.InputError?.Field is { } field)
         {
             Control target = field switch
@@ -96,6 +106,7 @@ public sealed partial class PaymentEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
+        if (!suspended) restorePeriod = MasterPeriodBox.RememberPosition(PaymentFrom, PaymentTo, PaymentEditorContent);
         suspended = true;
         PaymentFrom.SuppressCompletion = PaymentTo.SuppressCompletion = true;
         Hide();
