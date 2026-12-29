@@ -18,6 +18,14 @@ public sealed partial class PaymentEditorDialog : ContentDialog
         SingleLineTextPaste.Attach(PaymentName);
         PaymentFrom.IsCancellationTarget = PaymentTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, PaymentName, PaymentFrom, PaymentTo);
+        ViewModel.Context.PropertyChanging += BeforeBusyChanges;
+    }
+
+    private void BeforeBusyChanges(object? sender, System.ComponentModel.PropertyChangingEventArgs args)
+    {
+        // ダイアログが無効化されるとフォーカスが移る。401が判明する前の位置を一時保持する。
+        if (!suspended && args.PropertyName == nameof(ViewModel.Context.IsBusy))
+            restorePeriod = ViewModel.Context.IsBusy ? null : MasterPeriodBox.RememberPosition(PaymentFrom, PaymentTo, PaymentEditorContent);
     }
 
     private void PaymentDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
@@ -106,7 +114,7 @@ public sealed partial class PaymentEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
-        if (!suspended) restorePeriod = MasterPeriodBox.RememberPosition(PaymentFrom, PaymentTo, PaymentEditorContent);
+        if (!suspended) restorePeriod ??= MasterPeriodBox.RememberPosition(PaymentFrom, PaymentTo, PaymentEditorContent);
         suspended = true;
         PaymentFrom.SuppressCompletion = PaymentTo.SuppressCompletion = true;
         Hide();
@@ -114,6 +122,7 @@ public sealed partial class PaymentEditorDialog : ContentDialog
 
     public void Release()
     {
+        ViewModel.Context.PropertyChanging -= BeforeBusyChanges;
         Suspend();
         Bindings.StopTracking();
     }

@@ -15,9 +15,9 @@ public partial class App
         await ActivateReceiptInputWindowAsync();
         await FocusTransferControl(from);
         from.Text = "  ２月３０日  ";
-        await FocusTransferControl(to);
+        await LeaveMasterDate(from, to);
         Check(from.Text == "  ２月３０日  " && from.Description is string && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), to),
-            prefix + "：欄を離れても生入力が残り、欄の近くに理由を表示して移動を妨げない");
+            $"{prefix}：欄移動後は生入力と理由を表示（入力={from.Text}・エラー={from.Description}・移動先={FocusManager.GetFocusedElement(root.XamlRoot)}）");
         to.Text = "2025/02/29";
         await PressReceiptKey(0x0D, 0x11);
         await Wait(() => to.Description is string);
@@ -31,8 +31,25 @@ public partial class App
         from.Text = "";
         to.Text = "";
         await FocusTransferControl(to);
-        await FocusTransferControl(from);
+        await LeaveMasterDate(to, from);
         Check(to.Description is null && to.Text == "" && requests() == before,
             prefix + "：意図した空欄の確定は形式エラーのみ解除し、再送しない");
+    }
+
+    private static async Task LeaveMasterDate(MasterPeriodBox oldField, MasterPeriodBox newField)
+    {
+        // Focus()の成功より後に配送されるLostFocus（製品の確定契機）まで待つ。
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnLost(object sender, RoutedEventArgs args) => lost.TrySetResult();
+        oldField.LostFocus += OnLost;
+        try
+        {
+            await FocusTransferControl(newField);
+            await lost.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        finally
+        {
+            oldField.LostFocus -= OnLost;
+        }
     }
 }

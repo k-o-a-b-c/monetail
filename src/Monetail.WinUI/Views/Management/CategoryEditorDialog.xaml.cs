@@ -18,6 +18,14 @@ public sealed partial class CategoryEditorDialog : ContentDialog
         SingleLineTextPaste.Attach(CategoryName);
         CategoryFrom.IsCancellationTarget = CategoryTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, CategoryName, CategoryFrom, CategoryTo);
+        ViewModel.Context.PropertyChanging += BeforeBusyChanges;
+    }
+
+    private void BeforeBusyChanges(object? sender, System.ComponentModel.PropertyChangingEventArgs args)
+    {
+        // ダイアログが無効化されるとフォーカスが移る。401が判明する前の位置を一時保持する。
+        if (!suspended && args.PropertyName == nameof(ViewModel.Context.IsBusy))
+            restorePeriod = ViewModel.Context.IsBusy ? null : MasterPeriodBox.RememberPosition(CategoryFrom, CategoryTo, CategoryEditorContent);
     }
 
     private void CategoryDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
@@ -107,7 +115,7 @@ public sealed partial class CategoryEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
-        if (!suspended) restorePeriod = MasterPeriodBox.RememberPosition(CategoryFrom, CategoryTo, CategoryEditorContent);
+        if (!suspended) restorePeriod ??= MasterPeriodBox.RememberPosition(CategoryFrom, CategoryTo, CategoryEditorContent);
         suspended = true;
         CategoryFrom.SuppressCompletion = CategoryTo.SuppressCompletion = true;
         Hide();
@@ -115,6 +123,7 @@ public sealed partial class CategoryEditorDialog : ContentDialog
 
     public void Release()
     {
+        ViewModel.Context.PropertyChanging -= BeforeBusyChanges;
         Suspend();
         Bindings.StopTracking();
     }

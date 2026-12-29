@@ -149,7 +149,7 @@ public partial class App
                 date.Text == "  未確定の日付  " && date.Description is null &&
                 ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), date) &&
                 date.SelectionStart == 2 && date.SelectionLength == 3 && Math.Abs(scroll.VerticalOffset - offset) < 1 &&
-                server.Writes.Count == 0, "同じ本人の401復帰は未確定日付・フォーカス・文字選択・表示位置を補完／自動保存せず復元");
+                server.Writes.Count == 0, $"同じ本人の401復帰：生入力={date.Text}・エラー={date.Description}・フォーカス={date.FocusState}・選択={date.SelectionStart},{date.SelectionLength}・表示位置={offset}->{scroll.VerticalOffset}・送信={server.Writes.Count}");
             await PressReceiptKey(0x1B);
             await Wait(() => EditorClosed(root));
             Check(date.Text == "  未確定の日付  " && date.Description is null && server.Writes.Count == 0,
