@@ -283,6 +283,7 @@ public sealed partial class MainWindow
                     if (permissions is { CurrentRole: null })
                         await ShowMembershipAfterRemovalAsync(api, lifetime.Token);
                     else if (permissions is null && !EditorAwaitingLogin &&
+                        !(ManagementPage?.HasDialog == true && management?.HasUnconfirmedMasterCreation == true) &&
                         ManagementPage?.ViewModel.Participants.InvitationReplayNotFound != true)
                         ShowPermissionCheckError(ledger.LedgerId, api);
                 }

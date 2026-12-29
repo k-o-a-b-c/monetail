@@ -67,6 +67,8 @@ public sealed partial class CategoryEditorDialog : ContentDialog
         }
         if (ViewModel.Context.CanRetryPermissionCheck)
         {
+            if (ViewModel.InputError is { Field: null, Message: ManagementContext.PermissionCheckFailure })
+                ViewModel.ClearErrors(); // 操作の理由だけを次の確認結果で置き換える。元の要求は変更しない。
             await ViewModel.Context.RetryPermissionCheckAsync(message => ViewModel.ShowError(null, message));
             return false;
         }

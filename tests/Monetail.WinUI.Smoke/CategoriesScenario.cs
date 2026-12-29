@@ -91,7 +91,7 @@ public partial class App
         await Wait(() => CategoryEditorClosed(root));
     }
 
-    private async Task CheckCategoryCreateReplayDenied(bool removed)
+    private async Task CheckCategoryCreateReplayDenied(string mode)
     {
         using var fixture = new SyntheticConnection(saved: true);
         var server = new CategoryServer();
@@ -106,14 +106,56 @@ public partial class App
         var permissions = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
         var lists = fixture.Requests.Count(p => p == "/ledgers");
         server.Deny = true;
-        fixture.CannotOpenLedger = removed;
-        await InvokeAsync(() => CategoryFooter(root, true));
+        var removed = mode.StartsWith("removed");
         if (removed)
         {
+            fixture.RemoveFirstMembership();
+            fixture.HasPreviousLedger = false;
+        }
+        fixture.RejectMembershipAfterRemoval = mode.StartsWith("removed-401");
+        if (mode == "unconfirmed") fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+        await InvokeAsync(() => CategoryFooter(root, true));
+        if (mode == "unconfirmed")
+        {
+            await Wait(() => unknown.IsOpen && unknown.Message.Contains("権限を確認できませんでした") && CategoryDialogFor(root).IsPrimaryButtonEnabled);
+            Check(unknown.Message.StartsWith("保存結果を確認できませんでした") && !Find<InfoBar>(root, "ErrorNotice").IsOpen &&
+                name.IsReadOnly && server.Writes.Count == 2,
+                "権限確認失敗は結果不明を優先し、ダイアログだけに理由を表示");
+            fixture.LedgerPermissionFailure = null;
+            server.Role = "Admin";
+            server.Deny = false;
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => unknown.Message == "保存結果を確認できませんでした。" && CategoryDialogFor(root).IsPrimaryButtonEnabled);
+            Check(server.Writes.Count == 2 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissions + 2,
+                "権限確認の再試行では個別GETだけで確認失敗の理由を解消し、旧要求は自動再送しない");
+            await InvokeAsync(() => CategoryFooter(root, true));
+            await Wait(() => CategoryEditorClosed(root));
+            Check(server.Writes.Count == 3 && server.Writes.All(w => w.Body == server.Writes[0].Body) && server.Reads == 1,
+                "権限回復後の明示再送だけが元のID・本文で成功");
+            return;
+        }
+        if (removed)
+        {
+            var same = mode != "removed-401-account";
+            if (fixture.RejectMembershipAfterRemoval)
+            {
+                await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+                var beforeLogin = fixture.Requests.Count;
+                fixture.RejectMembershipAfterRemoval = fixture.RejectAuthentication = false;
+                if (!same) fixture.AccountId = Guid.NewGuid();
+                fixture.CompleteLogin = true;
+                await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+                await fixture.CallbackTask!;
+                var afterLogin = fixture.Requests.Skip(beforeLogin).Where(p => p.StartsWith("/ledgers"));
+                Check(afterLogin.SequenceEqual(same ? new[] { "/ledgers" } : new[] { "/ledgers/open-last", "/ledgers" }) &&
+                    CategoryEditorClosed(root) && server.Writes.Count == 2 && server.Reads == 1,
+                    "マスタ参加解除後の一覧401は同一本人だけを所属一覧へ復帰し旧編集・POSTを復元しない");
+            }
             var destination = Find<InfoBar>(root, "ErrorNotice");
-            await Wait(() => CategoryEditorClosed(root) && destination.IsOpen && destination.Message.Contains("参加していない") &&
-                fixture.Requests.Count(p => p == "/ledgers") == lists + 1);
-            Check(destination.Message.Contains("保存結果を確認できませんでした") && destination.Message.Contains("再試行できません"),
+            await Wait(() => CategoryEditorClosed(root) && (!same || destination.IsOpen && destination.Message.Contains("参加していない")) &&
+                fixture.Requests.Count(p => p == "/ledgers") == lists + (mode == "removed" ? 1 : 2));
+            Check((destination.IsOpen && destination.Message.Contains("保存結果を確認できませんでした") && destination.Message.Contains("再試行できません")) == same,
                 "科目の参加解除は入力を破棄し結果不明を家計簿一覧で通知");
         }
         else
@@ -137,8 +179,8 @@ public partial class App
         await CheckCategoryNotFoundDuringAuthentication();
         await CheckCategoryListRetryAfterDismissal();
         await CheckCategoryConflictPermissionLifetime();
-        await CheckCategoryCreateReplayDenied(removed: false);
-        await CheckCategoryCreateReplayDenied(removed: true);
+        foreach (var result in new[] { "demoted", "unconfirmed", "removed", "removed-401", "removed-401-account" })
+            await CheckCategoryCreateReplayDenied(result);
         // 最小成立ケースを先に確認し、その後に制約・競合・認証復帰へ広げる。
         using (var fixture = new SyntheticConnection(saved: true))
         {
