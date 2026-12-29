@@ -1,6 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Dispatching;
 using Monetail.Windows.Client.Input;
 
 namespace Monetail.WinUI.Input;
@@ -41,21 +41,57 @@ public sealed class MasterPeriodBox : DateInputBox
         (validFrom ? to : from).Focus(FocusState.Programmatic);
         return false;
     }
+}
 
-    // 認証退避時は補完せず、同じダイアログに戻った場合だけ欄と表示位置を戻す。
-    internal static Action? RememberPosition(MasterPeriodBox from, MasterPeriodBox to, ScrollViewer scroll)
+// ContentDialogは認証画面への遷移より先に無効になり、復帰時もOpenedと有効化の順序は一定しない。
+internal sealed class MasterPeriodPosition
+{
+    private readonly ContentDialog dialog;
+    private readonly ScrollViewer scroll;
+    private MasterPeriodBox? active;
+    private (MasterPeriodBox Field, int Start, int Length, double Offset)? saved;
+    private bool suspended;
+
+    internal MasterPeriodPosition(ContentDialog dialog, MasterPeriodBox from, MasterPeriodBox to, ScrollViewer scroll)
     {
-        if (from.XamlRoot is null || FocusManager.GetFocusedElement(from.XamlRoot) is not MasterPeriodBox field ||
-            !(ReferenceEquals(field, from) || ReferenceEquals(field, to))) return null;
-        var start = field.SelectionStart;
-        var length = field.SelectionLength;
-        var offset = scroll.VerticalOffset;
-        return () =>
+        this.dialog = dialog;
+        this.scroll = scroll;
+        // ダイアログ内で実際に選ばれた欄だけを対象にする。背後の画面への一時移動で上書きしない。
+        dialog.GettingFocus += (_, args) =>
         {
-            field.Focus(FocusState.Programmatic);
-            field.Select(start, length);
-            RecoveryCaretScroll.SuppressNext(field);
-            scroll.ChangeView(null, offset, null, true);
+            if (suspended || saved.HasValue || !dialog.IsEnabled) return;
+            active = ReferenceEquals(args.NewFocusedElement, from) ? from :
+                ReferenceEquals(args.NewFocusedElement, to) ? to : null;
         };
+        dialog.IsEnabledChanged += (_, _) => EnqueueRestore();
+    }
+
+    internal void Suspend()
+    {
+        if (!suspended && active is { } field)
+            saved ??= (field, field.SelectionStart, field.SelectionLength, scroll.VerticalOffset);
+        suspended = true;
+    }
+
+    internal bool Open()
+    {
+        suspended = false;
+        EnqueueRestore();
+        return saved.HasValue;
+    }
+
+    private void EnqueueRestore()
+    {
+        if (suspended || saved is not { } position || !dialog.IsEnabled) return;
+        dialog.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (suspended || saved != position || !dialog.IsLoaded || !position.Field.IsEnabled) return;
+            if (!position.Field.Focus(FocusState.Programmatic)) return;
+            saved = null;
+            active = position.Field;
+            active.Select(position.Start, position.Length);
+            RecoveryCaretScroll.SuppressNext(active);
+            scroll.ChangeView(null, position.Offset, null, true);
+        });
     }
 }

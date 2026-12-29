@@ -10,7 +10,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
 
     private readonly FormKeyboard keyboard;
     private bool suspended;
-    private Action? restorePeriod;
+    private readonly MasterPeriodPosition periodPosition;
     public PersonEditorDialog(PeopleManagementViewModel model)
     {
         ViewModel = model;
@@ -18,26 +18,14 @@ public sealed partial class PersonEditorDialog : ContentDialog
         SingleLineTextPaste.Attach(PersonName);
         PersonValidFrom.IsCancellationTarget = PersonValidTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, PersonName, PersonValidFrom, PersonValidTo);
-        ViewModel.Context.PropertyChanging += BeforeBusyChanges;
-    }
-
-    private void BeforeBusyChanges(object? sender, System.ComponentModel.PropertyChangingEventArgs args)
-    {
-        // ダイアログが無効化されるとフォーカスが移る。401が判明する前の位置を一時保持する。
-        if (!suspended && args.PropertyName == nameof(ViewModel.Context.IsBusy))
-            restorePeriod = ViewModel.Context.IsBusy ? null : MasterPeriodBox.RememberPosition(PersonValidFrom, PersonValidTo, PersonEditorContent);
+        periodPosition = new(this, PersonValidFrom, PersonValidTo, PersonEditorContent);
     }
 
     private void PersonDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
         suspended = false;
         PersonValidFrom.SuppressCompletion = PersonValidTo.SuppressCompletion = false;
-        if (restorePeriod is { } restore)
-        {
-            restorePeriod = null;
-            restore();
-        }
-        else if (!ViewModel.IsDeleting)
+        if (!periodPosition.Open() && !ViewModel.IsDeleting)
             PersonName.Focus(FocusState.Programmatic);
     }
 
@@ -113,7 +101,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
-        if (!suspended) restorePeriod ??= MasterPeriodBox.RememberPosition(PersonValidFrom, PersonValidTo, PersonEditorContent);
+        periodPosition.Suspend();
         suspended = true;
         PersonValidFrom.SuppressCompletion = PersonValidTo.SuppressCompletion = true;
         Hide();
@@ -121,7 +109,6 @@ public sealed partial class PersonEditorDialog : ContentDialog
 
     public void Release()
     {
-        ViewModel.Context.PropertyChanging -= BeforeBusyChanges;
         Suspend();
         Bindings.StopTracking();
     }
