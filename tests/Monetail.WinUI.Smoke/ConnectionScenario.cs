@@ -20,7 +20,7 @@ public partial class App
         await CheckWorkspacePageLifetime();
         await CheckAuthenticationFlowLifetime();
         await CheckAuthenticationFailureRetries();
-        await CheckLedgerCreationPage();
+        await CheckLedgerCreationDialog();
         await CheckLedgerChoiceControl();
         await CheckConnectionSettingsLifecycle();
         await CheckLoginPageLifecycle();
@@ -80,33 +80,31 @@ public partial class App
             await StartLedgerAdditionFromListAsync(root);
             Check(fixture.AuthorizationUri != previous && fixture.Tokens.Current is not null,
                 "再試行は新しい認証要求で開始し、成功後に家計簿へ進む");
-            Check(Find<TextBlock>(root, "NoLedgersNotice").Visibility == Visibility.Visible,
-                "所属0件は家計簿作成と招待の案内");
-            if (capture) await Capture(root, output, "08-ledger-create");
+            if (capture) await Capture(CreationDialog(), output, "08-ledger-create");
 
-            Find<TextBox>(root, "NewLedgerName").Text = new string('a', 101);
-            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
+            Find<TextBox>(CreationDialog(), "NewLedgerName").Text = new string('a', 101);
+            await InvokeAsync(CreateButton);
             await Settle();
-            Check(fixture.Creations.Count == 0 && Find<TextBlock>(root, "LedgerNameError").Visibility == Visibility.Visible &&
-                !Find<InfoBar>(root, "ErrorNotice").IsOpen, "家計簿名の上限超過を入力欄直下へ表示しInfoBarを使わない");
-            Find<TextBox>(root, "NewLedgerName").Text = "  家族の家計簿  ";
+            Check(fixture.Creations.Count == 0 && Find<TextBlock>(CreationDialog(), "LedgerNameError").Visibility == Visibility.Visible &&
+                !Find<InfoBar>(CreationDialog(), "CreationNotice").IsOpen, "家計簿名の上限超過を入力欄直下へ表示しInfoBarを使わない");
+            Find<TextBox>(CreationDialog(), "NewLedgerName").Text = "  家族の家計簿  ";
             fixture.OmitCreationLocation = true;
-            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-            await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && fixture.Creations.Count == 1);
-            Check(Visible(root, "LedgerCreatePage") && Find<TextBox>(root, "NewLedgerName").Text == "  家族の家計簿  ",
+            await InvokeAsync(CreateButton);
+            await Wait(() => Find<InfoBar>(CreationDialog(), "CreationNotice").IsOpen && fixture.Creations.Count == 1);
+            Check(CreationScreen() is not null && Find<TextBox>(CreationDialog(), "NewLedgerName").Text == "  家族の家計簿  ",
                 "Locationのない作成201でも結果未確認として名前と作成画面を保持");
             fixture.OmitCreationLocation = false;
             fixture.WrongLedgerListMedia = true;
-            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-            await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
-            var pendingName = Find<TextBox>(root, "NewLedgerName");
-            Check(Visible(root, "LedgerCreatePage") && pendingName.IsReadOnly && pendingName.Text == "  家族の家計簿  " &&
+            await InvokeAsync(CreateButton);
+            await Wait(() => Find<InfoBar>(CreationDialog(), "CreationNotice").IsOpen && fixture.Creations.Count == 2 && Equals(TransferRuntime("busy"), false));
+            var pendingName = Find<TextBox>(CreationDialog(), "NewLedgerName");
+            Check(CreationScreen() is not null && pendingName.IsReadOnly && pendingName.Text == "  家族の家計簿  " &&
                 fixture.Creations[0] == fixture.Creations[1],
                 "Content-Typeが不正な成功再送でも元の入力・要求IDを保持する");
             fixture.WrongLedgerListMedia = false;
             var beforeReplay = fixture.Requests.Count;
-            await InvokeAsync(() => Find<Button>(root, "CreateLedgerButton"));
-            await Wait(() => Visible(root, "LedgerChoicePage"));
+            await InvokeAsync(CreateButton);
+            await Wait(() => CreationClosed() && Visible(root, "LedgerChoicePage"));
             var createdChoices = Find<ListView>(root, "LedgerChoices");
             Check(fixture.Creations.Count == 3 && fixture.Creations[0] == fixture.Creations[2] && createdChoices.Items.Count == 1 &&
                 createdChoices.SelectedItem is null && !Find<Button>(root, "OpenLedgerButton").IsEnabled &&
@@ -282,7 +280,6 @@ public partial class App
     {
         "LoginPage" => LoginScreen(root) is { } login && VisibleAncestors((FrameworkElement)login.FindName("LoginContent")),
         "FailurePage" => FailureScreen(root) is { } failure && VisibleAncestors(failure),
-        "LedgerCreatePage" => CreationScreen(root) is { } creation && VisibleAncestors(creation),
         "ReceiptEditorPage" or "TransferEditorPage" => FindEditorElement(root, name) is FrameworkElement editor && VisibleAncestors(editor),
         "RecordContent" => FindWorkspaceElement(root, name) is FrameworkElement record && VisibleAncestors(record),
         "HomePage" or "ManagementPage" or "LedgerChoicePage" => FindWorkspaceElement(root, name) is FrameworkElement page && VisibleAncestors(page),

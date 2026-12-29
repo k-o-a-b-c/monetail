@@ -7,7 +7,7 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private ManagementPage? ManagementPage => WorkspaceHost.Content as ManagementPage;
-    private bool ManagementDialogOpen => deleteDialog is not null || renameDialog is not null || ledgerSwitchDialog is not null || TransferPage?.HasDialog == true || ReceiptPage?.HasDialog == true || ManagementPage?.HasDialog == true;
+    private bool ManagementDialogOpen => !creationClosing.IsCompleted || deleteDialog is not null || renameDialog is not null || ledgerSwitchDialog is not null || TransferPage?.HasDialog == true || ReceiptPage?.HasDialog == true || ManagementPage?.HasDialog == true;
 
     private void EnsureManagement()
     {

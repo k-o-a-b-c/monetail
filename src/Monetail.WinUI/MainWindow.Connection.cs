@@ -32,9 +32,7 @@ public sealed partial class MainWindow
         if (closed || RecordEditorActive && !EditorAwaitingLogin)
             return null;
         if (creationOwner is null)
-            ReleaseLedgerPage();
-        else
-            LedgerPageHost.Visibility = Visibility.Collapsed;
+            EndLedgerCreation();
         HideWorkspace();
         var flow = GetAuthentication();
         AuthenticationHost.Content = flow.View;
@@ -51,7 +49,7 @@ public sealed partial class MainWindow
         flow?.Dispose();
     }
 
-    private object? CurrentPage => authentication?.Page ?? (LedgerPageHost.Content as Frame)?.Content ?? WorkspaceHost.Content;
+    private object? CurrentPage => authentication?.Page ?? WorkspaceHost.Content;
 
     internal async Task StartAsync()
     {
@@ -98,29 +96,11 @@ public sealed partial class MainWindow
                 BringToFront();
             return;
         }
-        if (creationOwner is { } owner)
+        if (await RecoverLedgerCreationAsync(authenticated, token))
         {
-            creationOwner = null;
-            if (owner.AccountId == authenticated.AuthUserId && owner.Origin == connection.Endpoint?.Value && CreationView is { } creation)
-            {
-                account = authenticated;
-                ReleaseAuthentication();
-                LedgerPageHost.Visibility = Visibility.Visible;
-                ErrorNotice.ActionButton = null;
-                if (creation.MembershipPending)
-                    ShowCreationMembershipRetry(creation, connection.Api);
-                else if (creation.CreationInitiallyRejected)
-                    ShowError("作成要求の内容が一致しません。この要求は終了しています。");
-                else
-                    ShowError(creation.CreationEnded
-                        ? "作成結果を確認できませんでした。この要求の再試行は終了しています。"
-                        : "再ログインしました。作成するには入力を確認し、作成または再試行を選択してください。");
-                if (fromBrowser && !closed)
-                    BringToFront();
-                return;
-            }
-            ReleaseLedgerPage();
-            ClearLedger();
+            if (fromBrowser && !closed)
+                BringToFront();
+            return;
         }
         if (!await RecoverRetainedWorkspaceAsync(authenticated, token))
         {
@@ -172,8 +152,7 @@ public sealed partial class MainWindow
     {
         if (closed)
             return;
-        if (CreationView is not null && account is { } creator && connection.Endpoint is { } endpoint)
-            creationOwner = (creator.AuthUserId, endpoint.Value);
+        SuspendLedgerCreation();
         var openingFromList = selectingLedger && currentLedger is null && CurrentPage is LedgerChoiceView;
         if ((openingFromList || OrderChoices?.Order is not null || deleteDialog is not null) &&
             account is { } owner && connection.Endpoint is { } origin)
@@ -297,7 +276,7 @@ public sealed partial class MainWindow
             if (!closed)
             {
                 SetOperationsEnabled(true);
-                if (CreationView is null && OrderChoices is null && account is not null && currentLedger is { } ledger)
+                if (OrderChoices is null && account is not null && currentLedger is { } ledger)
                 {
                     var api = connection.Api;
                     var permissions = api.LedgerPermissions(ledger.LedgerId);
@@ -326,8 +305,6 @@ public sealed partial class MainWindow
     private void SetOperationsEnabled(bool enabled)
     {
         Operations.IsEnabled = enabled;
-        if (CreationView is { } creation)
-            creation.IsEnabled = enabled;
         authentication?.SetOperationsEnabled();
         if (management is not null)
             management.Context.IsBusy = !enabled;
@@ -370,7 +347,7 @@ public sealed partial class MainWindow
             EndLedgerRename();
             RecordPage?.Suspend();
             ReleaseAuthentication();
-            ReleaseLedgerPage();
+            EndLedgerCreation();
             ResetTransferEditor();
             ResetReceiptEditor();
             ResetRecordHome();

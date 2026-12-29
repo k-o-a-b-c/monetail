@@ -40,17 +40,18 @@ try {
     }
 }
 
-# 入力/認証/接続と残る全画面の検証を配分し、各プロセスの上限と全確認を維持する。
-$suites = if ($Scenario) { @('selected') } else { @('transfer-editor', 'existing') }
+# 各プロセスの上限と全確認を維持し、接続・家計簿は既存のシナリオ選択で単独実行する。
+$suites = if ($Scenario) { @('selected') } else { @('transfer-editor', 'connection-flow', 'existing') }
 foreach ($suite in $suites) {
     $suiteOutput = if ($suite -eq 'existing') { $OutputPath } else { Join-Path $OutputPath $suite }
     New-Item -ItemType Directory -Force -Path $suiteOutput | Out-Null
     $arguments = @('--output', ('"' + $suiteOutput + '"'))
     if ($Scenario) { $arguments += @('--scenario', $Scenario) }
     elseif ($suite -eq 'transfer-editor') { $arguments += '--transfer-editor-only' }
+    elseif ($suite -eq 'connection-flow') { $arguments += @('--scenario', 'connection-flow') }
     else { $arguments += '--existing-only' }
     if ($Capture) { $arguments += '--capture' }
-    if ($RepeatParticipantRecovery -and $suite -ne 'transfer-editor') { $arguments += '--repeat-participant-recovery' }
+    if ($RepeatParticipantRecovery -and $suite -in @('selected', 'existing')) { $arguments += '--repeat-participant-recovery' }
     $resultPath = Join-Path $suiteOutput 'smoke-result.json'
     Remove-Item $resultPath, "$suiteOutput/smoke-error.txt" -ErrorAction SilentlyContinue
     $smoke = Start-Process -FilePath $SmokePath -ArgumentList $arguments -PassThru -RedirectStandardError "$suiteOutput/runtime-error.txt"

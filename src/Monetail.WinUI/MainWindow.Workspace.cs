@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         if (closed || RecordEditorActive || EditorAwaitingLogin && screen == WorkspaceScreen.HomePage)
             return;
         ReleaseAuthentication();
-        ReleaseLedgerPage();
+        EndLedgerCreation();
         WorkspaceHost.Visibility = Visibility.Visible;
         WorkspaceHeader.Visibility = screen == WorkspaceScreen.LedgerChoicePage || currentLedger is null ? Visibility.Collapsed : Visibility.Visible;
         RecordSelectionIndicator.Visibility = screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor ? Visibility.Visible : Visibility.Collapsed;
@@ -125,7 +125,7 @@ public sealed partial class MainWindow
     private void HideWorkspace()
     {
         SuspendRecordReads();
-        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameOwner is null)
+        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameOwner is null && creationOwner is null)
             ReleaseWorkspace();
         WorkspaceHost.Visibility = WorkspaceHeader.Visibility = Visibility.Collapsed;
     }

@@ -93,8 +93,8 @@ public partial class App
                     fixture.Requests.Skip(before).SequenceEqual(new[] { fixture.LedgerDetailsPath, fixture.LedgerDetailsPath }),
                     "現在対象の改名403・確認GET503は取得済みのAdminデータと操作を停止し自動取得を重ねない");
                 await StartLedgerAdditionFromListAsync(root);
-                await InvokeAsync(() => Find<Button>(root, "CancelLedgerCreation"));
-                await Wait(() => Visible(root, "ManagementPage") && Equals(TransferRuntime("busy"), false));
+                await InvokeAsync(CloseCreationButton);
+                await Wait(() => CreationClosed() && Visible(root, "ManagementPage") && Equals(TransferRuntime("busy"), false));
                 choices = Find<ManagementPage>(root, "ManagementPage").LedgerChoices!;
                 list = Find<ListView>(choices, "LedgerChoices");
                 list.SelectedIndex = 0;

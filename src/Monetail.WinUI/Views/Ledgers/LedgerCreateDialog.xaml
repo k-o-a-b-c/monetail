@@ -1,0 +1,21 @@
+<ContentDialog x:Class="Monetail.WinUI.Views.Ledgers.LedgerCreateDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="家計簿の作成" DefaultButton="None" HorizontalContentAlignment="Stretch"
+    Opened="DialogOpened" Closing="DialogClosing" PrimaryButtonClick="PrimaryClick">
+    <ScrollViewer x:Name="EditorScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12">
+            <InfoBar x:Name="CreationNotice" IsClosable="False" Severity="Error" AutomationProperties.LiveSetting="Polite">
+                <InfoBar.ActionButton>
+                    <Button x:Name="RetryMembership" Content="再試行" Click="RetryList" Visibility="Collapsed"
+                            AutomationProperties.AutomationId="RetryMembership"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <TextBox x:Name="NewLedgerName" Header="家計簿名" TextChanged="NameChanged"
+                     AutomationProperties.AutomationId="NewLedgerName"/>
+            <TextBlock x:Name="LedgerNameError" Visibility="Collapsed" TextWrapping="Wrap"
+                       Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
+            <ProgressRing x:Name="Progress" Width="24" Height="24" Visibility="Collapsed"
+                          AutomationProperties.Name="処理中"/>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>
