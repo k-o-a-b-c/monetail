@@ -36,7 +36,7 @@ public partial class App
             var reads = server.Reads;
             var permissionReads = fixture.Requests.Count(path => path == fixture.LedgerDetailsPath);
             await InvokeAsync(() => add);
-            await Wait(() => Find<ContentDialog>(root, "PersonDialog").IsLoaded && !EditorClosed(root));
+            await Wait(() => DialogInputReady(Find<ContentDialog>(root, "PersonDialog")) && !EditorClosed(root));
             await Wait(() => FitsHorizontally(name(), Find<ScrollViewer>(root, "PersonEditorContent")));
             Check(FitsHorizontally(to(), Find<ScrollViewer>(root, "PersonEditorContent")), "人物の入力欄がダイアログの表示領域に収まる");
             Check(name().Text == "" && from().Text == "" && to().Text == "" && server.Reads == reads,

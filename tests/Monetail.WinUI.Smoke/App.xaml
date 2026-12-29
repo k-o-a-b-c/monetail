@@ -1,13 +1,29 @@
 <Application
     x:Class="Monetail.WinUI.Smoke.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:smoke="using:Monetail.WinUI.Smoke"
+    xmlns:ledgers="using:Monetail.WinUI.Views.Ledgers"
+    xmlns:management="using:Monetail.WinUI.Views.Management">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="ms-appx:///Styles/WorkspaceResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- 標準スタイルの外観・動作はそのまま、テスト専用の観測だけを初回のスタイル適用時に登録する。 -->
+            <Style x:Key="SmokeObservedDialogStyle" TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+                <Setter Property="smoke:SmokeDialogEvents.Track" Value="True" />
+            </Style>
+            <Style TargetType="ContentDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="ledgers:LedgerCreateDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="ledgers:LedgerRenameDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="ledgers:LedgerDeleteDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="management:PersonEditorDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="management:CategoryEditorDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="management:PaymentEditorDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="management:ParticipantEditorDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
+            <Style TargetType="management:InvitationCancellationDialog" BasedOn="{StaticResource SmokeObservedDialogStyle}" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

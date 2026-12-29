@@ -105,6 +105,9 @@ public partial class App : Application
     private static bool ManagementDialogVisible(FrameworkElement root, string name) =>
         FindManagementElement(root, name) is ContentDialog { IsLoaded: true };
 
+    private static bool ManagementDialogInputReady(FrameworkElement root, string name) =>
+        DialogInputReady(FindManagementElement(root, name) as ContentDialog);
+
     private static bool ManagementDialogClosed(FrameworkElement root, string name) =>
         FindManagementElement(root, name) is not ContentDialog dialog || !dialog.IsLoaded &&
         ((root.FindName("WorkspaceHost") as Frame)?.Content as Monetail.WinUI.Views.Workspace.ManagementPage)?.ViewModel.Context.IsSuspended == true;

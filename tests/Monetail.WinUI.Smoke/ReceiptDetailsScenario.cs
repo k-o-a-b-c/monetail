@@ -143,11 +143,11 @@ public partial class App
     }
     private async Task ChooseReceiptDetailDraft(FrameworkElement root, ContentDialogResult choice)
     {
-        await Wait(() => EditorDialog(root, "ReceiptConfirmationDialog") is { IsLoaded: true });
+        await Wait(() => DialogInputReady(EditorDialog(root, "ReceiptConfirmationDialog")));
         var dialog = Find<ContentDialog>(root, "ReceiptConfirmationDialog");
         string Label() => choice == ContentDialogResult.Primary ? dialog.PrimaryButtonText : choice == ContentDialogResult.Secondary ? dialog.SecondaryButtonText : dialog.CloseButtonText;
         Button Footer() => All(dialog).OfType<Button>().First(b => Equals(b.Content, Label()) && b.IsLoaded && b.ActualWidth > 0);
-        await Wait(() => dialog.IsLoaded && dialog.Title?.ToString() == "未反映の明細があります" && All(dialog).OfType<Button>().Any(b => Equals(b.Content, Label()) && b.IsLoaded && b.ActualWidth > 0));
+        await Wait(() => DialogInputReady(dialog) && dialog.Title?.ToString() == "未反映の明細があります" && All(dialog).OfType<Button>().Any(b => Equals(b.Content, Label()) && b.IsLoaded && b.ActualWidth > 0));
         await InvokeAsync(Footer);
         await Wait(() => CurrentReceiptPage?.ViewModel?.IsTransitioning != true || EditorDialog(root, "ReceiptConfirmationDialog") is { } next && !ReferenceEquals(next, dialog));
     }

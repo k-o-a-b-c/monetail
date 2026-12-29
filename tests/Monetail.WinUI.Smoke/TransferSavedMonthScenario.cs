@@ -30,7 +30,7 @@ public partial class App
         await FillTransfer(root, masters);
         Find<TimeInputBox>(root, "TransferTime").Text = "00:00:00";
         await InvokeAsync(() => Find<Button>(root, "TransferSave"));
-        await Wait(() => EditorDialog(root, "TransferConfirmationDialog") is { IsLoaded: true });
+        await Wait(() => DialogInputReady(EditorDialog(root, "TransferConfirmationDialog")));
         Check(Find<ContentDialog>(root, "TransferConfirmationDialog").Content.ToString()!.Contains("00:00:00") && server.Writes.Count == 0, "0時の新規保存は警告して確認前には送信しない");
         await ConfirmTransfer(root, ContentDialogResult.None);
         Check(TransferEditing is not null && server.Writes.Count == 0, "0時警告の取消は入力を保持");

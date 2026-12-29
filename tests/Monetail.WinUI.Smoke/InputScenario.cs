@@ -107,11 +107,14 @@ public partial class App
                 XamlRoot = panel.XamlRoot };
             var dialogSaves = 0;
             var dialogKeyboard = FormKeyboard.ForDialog(dialog, () => { dialogSaves++; return Task.CompletedTask; }, dialogName, dialogDate);
-            var display = ObserveDialog(dialog, newDisplay: true);
+            // スタイル経由の事前購読を検証するため、実際のOpenedまではテストから対象を登録しない。
+            var shown = 0;
+            dialog.Opened += (_, _) => shown++;
             var showing = dialog.ShowAsync();
             try
             {
-                await Wait(() => DialogInputReady(dialog) && dialogDate.ActualWidth > 0);
+                await Wait(() => shown == 1 && dialogDate.ActualWidth > 0);
+                Check(DialogInputReady(dialog), "後から初めて確認したダイアログでも今回の実Openedを観測済み");
                 var primary = All(dialog).OfType<Button>().Single(button => Equals(button.Content, dialog.PrimaryButtonText));
                 dialogDate.Focus(FocusState.Keyboard);
                 dialogDate.Text = "20260401";
@@ -127,12 +130,13 @@ public partial class App
                     "ダイアログの保存不可状態はCtrl+Enterでも尊重する");
             }
             finally { dialog.Hide(); await showing; }
-            Check(display.Closed && !DialogInputReady(dialog), "閉じたダイアログを前回のOpenedで操作しない");
+            Check(!DialogInputReady(dialog), "閉じたダイアログを前回のOpenedで操作しない");
             var reopened = dialog.ShowAsync();
             try
             {
-                await Wait(() => DialogInputReady(dialog));
-                Check(ReferenceEquals(display, ObserveDialog(dialog)) && !display.Closed && !display.Opening,
+                await Wait(() => shown == 2);
+                ObserveDialog(dialog);
+                Check(DialogInputReady(dialog),
                     "同一ダイアログの再表示はその回のOpened後に操作でき、表示中の再観測では再待機しない");
             }
             finally { dialog.Hide(); await reopened; }

@@ -294,26 +294,7 @@ public partial class App
         var item = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == name);
         await ActivateReceiptInputWindowAsync();
         await FocusTransferControl(item);
-        // 実EnterによるメニューClickはSendInput後に配送される。製品のClickと同じUIターンで捕捉する。
-        var host = item.XamlRoot;
-        var before = DialogForInput(host);
-        var clicked = false;
-        void ObserveChoice(object sender, RoutedEventArgs args)
-        {
-            if (DialogForInput(host) is { } after && !ReferenceEquals(before, after))
-                ObserveDialog(after, newDisplay: true);
-            clicked = true;
-        }
-        item.Click += ObserveChoice;
-        try
-        {
-            await PressReceiptKey(0x0D);
-            await Wait(() => clicked);
-        }
-        finally
-        {
-            item.Click -= ObserveChoice;
-        }
+        await PressReceiptKey(0x0D);
     }
 
     private async Task<ContentDialog> LedgerSwitchConfirmationAsync()

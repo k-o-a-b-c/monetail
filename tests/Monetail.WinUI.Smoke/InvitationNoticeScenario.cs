@@ -33,7 +33,7 @@ public partial class App
         if (route == "url")
         {
             await InvokeAsync(() => issue);
-            await Wait(() => ManagementDialogVisible(root, "InvitationUrlDialog"));
+            await Wait(() => ManagementDialogInputReady(root, "InvitationUrlDialog"));
             var url = Find<ContentDialog>(root, "InvitationUrlDialog");
             Check(url.Content is string && server.CreatedCount == 1, "初回201のURLは表示中だけ保持する");
             // 表示中に他の管理者が降格させ、通常の家計簿GETがその変更を確定した場合。
@@ -103,7 +103,7 @@ public partial class App
             {
                 var memberReads = server.ListReads;
                 await InvokeAsync(() => Find<Button>(root, "BackToParticipantsButton"));
-                await Wait(() => ManagementDialogVisible(root, "InvitationLeaveDialog"));
+                await Wait(() => ManagementDialogInputReady(root, "InvitationLeaveDialog"));
                 await InvokeAsync(() => ParticipantDialogAction(root, "InvitationLeaveDialog", true));
                 await Wait(() => InvokeTargetReady(Find<Button>(root, "RetryParticipantsButton")));
                 Check(model.InvitationDraft is null && server.ListReads == memberReads && server.CreateRequests.Count == writes &&
@@ -125,7 +125,7 @@ public partial class App
                 "明示再送200は元のIDと本文だけで発行済み一覧を反映し、URLを表示しない");
             list.SelectedIndex = 0;
             await InvokeAsync(() => Find<Button>(root, "CancelInvitationButton"));
-            await Wait(() => ManagementDialogVisible(root, "InvitationCancelDialog"));
+            await Wait(() => ManagementDialogInputReady(root, "InvitationCancelDialog"));
             server.RejectCancel = true;
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
             await Wait(() => Find<InfoBar>(root, "InvitationCancelError").IsOpen);

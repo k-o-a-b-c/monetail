@@ -59,7 +59,7 @@ public partial class App
         if (Environment.CurrentManagedThreadId != uiThreadId) throw new InvocationRejectedException("wrong_thread");
         // 待機の各回で現在の対象を取得し、検証とInvokeを同じUIターンで実行する。
         // 共通Waitの15秒上限は変えず、一度Invokeした操作を再送しない。
-        DialogDisplay? opening = null;
+        ContentDialog? opening = null;
         await Wait(() =>
         {
             var target = resolve();
@@ -67,16 +67,16 @@ public partial class App
             var app = (App)Current;
             var root = target.XamlRoot;
             var before = app.DialogForInput(root);
-            if (before is not null && ObserveDialog(before).Opening && All(before).Contains(target))
+            if (before is not null && !DialogInputReady(before) && All(before).Contains(target))
                 return false;
             Invoke(target, caller, line);
             var after = app.DialogForInput(root);
             if (after is not null && !ReferenceEquals(before, after))
-                opening = ObserveDialog(after, newDisplay: true);
+                opening = after;
             return true;
         });
         if (opening is not null)
-            await Wait(() => !opening.Opening);
+            await Wait(() => DialogInputReady(opening));
     }
 
     // スモークの実Windowが持つ表示参照を使用する。フッター名・入力値・フォーカスから推測しない。
@@ -99,8 +99,7 @@ public partial class App
 
     private sealed class DialogDisplay
     {
-        internal bool Opening;
-        internal bool Closed;
+        internal bool Open;
     }
 
     private static readonly ConditionalWeakTable<ContentDialog, DialogDisplay> observedDialogs = new();
@@ -110,44 +109,30 @@ public partial class App
             if (root.FindName(name) is ContentDialog dialog)
                 ObserveDialog(dialog);
     }
-    private static bool DialogInputReady(ContentDialog dialog)
-    {
-        var display = ObserveDialog(dialog);
-        return dialog.IsLoaded && !display.Opening && !display.Closed;
-    }
+    private static bool DialogInputReady(ContentDialog? dialog) =>
+        dialog is { IsLoaded: true } && observedDialogs.TryGetValue(dialog, out var display) && display.Open;
 
-    private static DialogDisplay ObserveDialog(ContentDialog dialog, bool newDisplay = false)
+    internal static void TrackDialog(ContentDialog dialog) => ObserveDialog(dialog);
+
+    private static void ObserveDialog(ContentDialog dialog)
     {
-        if (observedDialogs.TryGetValue(dialog, out var display))
-            return display;
-        // 呼出し前後で新しく現れた表示は、そのUIターンのうちに購読する。
-        // 遅れて初観測したLoaded済みの表示に、過去のOpenedを要求しない。
-        display = new DialogDisplay { Opening = newDisplay || !dialog.IsLoaded };
+        if (observedDialogs.TryGetValue(dialog, out _)) return;
+        var display = new DialogDisplay();
         observedDialogs.Add(dialog, display);
         var id = RuntimeHelpers.GetHashCode(dialog);
         var name = dialog.Name;
         TraceInvocation($"dialog={name}; id={id}; event=observed; loaded={dialog.IsLoaded}");
-        // 認証復帰で同じオブジェクトを再表示する場合だけ、新しい表示回に切り替える。
-        dialog.Loading += (_, _) =>
-        {
-            if (!display.Closed) return;
-            display.Closed = false;
-            display.Opening = true;
-        };
         dialog.Opened += (_, _) =>
         {
-            display.Opening = false;
-            display.Closed = false;
+            display.Open = true;
             TraceInvocation($"dialog={name}; id={id}; event=opened");
         };
         dialog.Closing += (_, _) => TraceInvocation($"dialog={name}; id={id}; event=closing");
         dialog.Closed += (_, _) =>
         {
-            display.Opening = false;
-            display.Closed = true;
+            display.Open = false;
             TraceInvocation($"dialog={name}; id={id}; event=closed");
         };
-        return display;
     }
 
     private async Task CheckInvocationGuards(FrameworkElement root)

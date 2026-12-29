@@ -46,7 +46,7 @@ public partial class App
             await Wait(() => editButton.IsEnabled && !excludeButton.IsEnabled);
             Check(list.SelectedItem == own && !excludeButton.IsEnabled, "本人は選択して編集できるが除外はできない");
             await OpenParticipantAsync(root, list, fixture.AccountId);
-            await Wait(() => ManagementDialogVisible(root, "ParticipantDialog"));
+            await Wait(() => ManagementDialogInputReady(root, "ParticipantDialog"));
             await Settle();
             Check(Find<TextBlock>(root, "ParticipantName").Text == "同じ名前", "編集ダイアログは受信した表示名を表示");
             Check(Find<ComboBox>(root, "ParticipantRole").Visibility == Visibility.Collapsed && Find<TextBlock>(root, "ParticipantOwnRole").Text.Contains("管理者"), "本人の役割は読み取り専用");
@@ -176,7 +176,7 @@ public partial class App
             server.LoseCreation = true;
             invitations.SelectedIndex = 0;
             await InvokeAsync(() => replace);
-            await Wait(() => ManagementDialogVisible(root, "InvitationReissueDialog"));
+            await Wait(() => ManagementDialogInputReady(root, "InvitationReissueDialog"));
             Check(server.CreatedCount == 0, "旧リンクの無効化は再発行を明示確定するまで開始しない");
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationReissueDialog", true));
             await Wait(() => Find<InfoBar>(root, "InvitationNotice").IsOpen);
@@ -190,7 +190,7 @@ public partial class App
             Check(server.CreateRequests.Count == 2 && server.CreateRequests[0] == server.CreateRequests[1] && server.CreatedCount == 1 && server.InvitationReads == inviteReads,
                 "応答喪失後の発行は同じ要求IDでリンクを重複作成せず応答一覧を使用");
             await InvokeAsync(() => Find<Button>(root, "IssueInvitationButton"));
-            await Wait(() => invitations.Items.Count == 3 && ManagementDialogVisible(root, "InvitationUrlDialog"));
+            await Wait(() => invitations.Items.Count == 3 && ManagementDialogInputReady(root, "InvitationUrlDialog"));
             Check(server.CreateRequests[2] != server.CreateRequests[1], "次の新規招待発行は新しい要求ID");
             newest = ((LedgerInvitationRow)invitations.Items[0]).Invitation;
             var urlDialog = Find<ContentDialog>(root, "InvitationUrlDialog");
@@ -210,7 +210,7 @@ public partial class App
             var missingId = ((LedgerInvitationRow)invitations.SelectedItem).Invitation.InvitationId;
             var remainingId = ((LedgerInvitationRow)invitations.Items[1]).Invitation.InvitationId;
             await InvokeAsync(() => cancel);
-            await Wait(() => ManagementDialogVisible(root, "InvitationCancelDialog"));
+            await Wait(() => ManagementDialogInputReady(root, "InvitationCancelDialog"));
             // 確認を開いた後、別の管理者が同じ招待を取り消す。
             server.RemoveInvitation(missingId);
             var beforeMissingCancel = fixture.Requests.Count;
@@ -398,7 +398,7 @@ public partial class App
         var abandoned = server.CreateRequests[^1];
         var participantReads = server.ListReads;
         await InvokeAsync(() => back);
-        await Wait(() => ManagementDialogVisible(root, "InvitationLeaveDialog"));
+        await Wait(() => ManagementDialogInputReady(root, "InvitationLeaveDialog"));
         var dialog = Find<ContentDialog>(root, "InvitationLeaveDialog");
         Check(dialog.DefaultButton == ContentDialogButton.Close && dialog.CloseButtonText == "結果の確認に戻る",
             "招待の結果不明時は離脱確認で元の画面へ戻る操作を既定にする");
@@ -406,7 +406,7 @@ public partial class App
         await Wait(() => ManagementDialogClosed(root, "InvitationLeaveDialog") && InvokeTargetReady(issue));
         Check(Equals(issue.Content, "再試行") && server.CreateRequests[^1] == abandoned, "離脱取消は同じ要求を保持する");
         await InvokeAsync(() => back);
-        await Wait(() => ManagementDialogVisible(root, "InvitationLeaveDialog"));
+        await Wait(() => ManagementDialogInputReady(root, "InvitationLeaveDialog"));
         await InvokeAsync(() => ParticipantDialogAction(root, "InvitationLeaveDialog", true));
         await Wait(() => Find<Grid>(root, "ParticipantsContent").Visibility == Visibility.Visible);
         Check(server.ListReads == participantReads, "離脱確定では取得済みの参加者一覧に戻る");
@@ -414,7 +414,7 @@ public partial class App
         await Wait(() => Find<Grid>(root, "InvitationsContent").Visibility == Visibility.Visible);
         var reopenedIssue = Find<Button>(root, "IssueInvitationButton");
         await InvokeAsync(() => reopenedIssue);
-        await Wait(() => server.CreateRequests.Count == writes + 2 && ManagementDialogVisible(root, "InvitationUrlDialog"));
+        await Wait(() => server.CreateRequests.Count == writes + 2 && ManagementDialogInputReady(root, "InvitationUrlDialog"));
         await InvokeAsync(() => ParticipantDialogAction(root, "InvitationUrlDialog", false));
         await Wait(() => ManagementDialogClosed(root, "InvitationUrlDialog"));
         Check(server.CreateRequests[^1] != abandoned, "再入場後の発行は破棄した要求IDを使わない");
@@ -529,7 +529,7 @@ public partial class App
             var invitations = Find<ListView>(root, "InvitationsList");
             invitations.SelectedIndex = 0;
             await InvokeAsync(() => Find<Button>(root, "CancelInvitationButton"));
-            await Wait(() => ManagementDialogVisible(root, "InvitationCancelDialog"));
+            await Wait(() => ManagementDialogInputReady(root, "InvitationCancelDialog"));
             fixture.RejectSession = true;
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationCancelDialog", true));
             await Wait(() => Visible(root, "LoginPage") && !page.HasDialog);
@@ -543,7 +543,7 @@ public partial class App
                 "未完了発行を保持した取消中の401は、取消確認だけ解放して発行・取消を自動実行しない");
             await InvokeAsync(() => Find<Button>(root, "IssueInvitationButton")); await Wait(() => server.CreatedCount == 1);
             Check(server.CreateRequests.Single() == original, "招待発行の認証復帰でも同じrequestIdを再使用");
-            await Wait(() => ManagementDialogVisible(root, "InvitationUrlDialog"));
+            await Wait(() => ManagementDialogInputReady(root, "InvitationUrlDialog"));
             await InvokeAsync(() => ParticipantDialogAction(root, "InvitationUrlDialog", false));
             await Wait(() => ManagementDialogClosed(root, "InvitationUrlDialog"));
         }
