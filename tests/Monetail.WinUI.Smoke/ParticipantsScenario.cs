@@ -257,7 +257,7 @@ public partial class App
         await CheckCommittedParticipantWrite(shortcut: true);
         await CheckMissingParticipantAsync(exclude: false);
         await CheckMissingParticipantAsync(exclude: true);
-        foreach (var route in new[] { "retry", "demotion", "removed", "removed-401", "removed-401-other" })
+        foreach (var route in new[] { "retry", "abandon", "ledger-list", "url", "demotion", "removed", "removed-401", "removed-401-other", "ended-demotion", "ended-removed-401" })
             await CheckInvitationNoticeAsync(route);
     }
 
@@ -584,7 +584,7 @@ public partial class App
         private MemberInfo? joined;
         internal int ListReads, PeopleReads, InvitationReads, Exclusions, CreatedCount, CancelCount;
         internal bool Conflict, AssignConflict, MissingPerson, FailWrite, Deny, LoseCreation;
-        internal bool RejectInvitationReplay, FailInvitationRead, RejectCancel;
+        internal bool RejectInvitationReplay, FailInvitationRead, DenyInvitationRead, RejectCancel;
         internal HttpStatusCode? NextInvitationRejection;
         internal readonly List<string> IssuanceBodies = [];
         internal string? ReplayStateProblem;
@@ -701,6 +701,7 @@ public partial class App
             if (request.Method == HttpMethod.Get)
             {
                 InvitationReads++;
+                if (DenyInvitationRead) return ForbiddenProblem();
                 return FailInvitationRead ? new(HttpStatusCode.ServiceUnavailable) : Json(new LedgerInvitationsInfo(invitations.ToArray()));
             }
             if (request.Method == HttpMethod.Post)

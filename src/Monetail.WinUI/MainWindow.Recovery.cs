@@ -97,11 +97,7 @@ public sealed partial class MainWindow
             {
                 if (await managementPage.ResumeAsync(token, RevealManagement) &&
                     CurrentAfterReveal() && managementPage.MustLeaveParticipants)
-                {
-                    var notice = settings.EndedInvitationNotice;
-                    NavigateWorkspace(WorkspaceScreen.HomePage);
-                    ShowError(notice ?? "参加者・招待を管理する権限がなくなりました。");
-                }
+                    LeaveParticipantAdministration();
             }
             catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
             {

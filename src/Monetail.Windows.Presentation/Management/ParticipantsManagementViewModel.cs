@@ -42,7 +42,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     private bool? rejectedInvitationWithTarget;
     private enum EditorRefresh { None, Assignment, MissingPerson, MissingParticipant }
     private EditorRefresh editorRefresh;
-    private enum InvitationReplay { None, Unknown, NotFound, ReplacementNotFound, PermissionLost }
+    private enum InvitationReplay { None, Unknown, NotFound, ReplacementNotFound, EndedUnknown }
     private InvitationReplay invitationReplay;
     private long invitationVisit;
     private string? invitationRefreshNotice;
@@ -92,9 +92,9 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         OnPropertyChanged(nameof(InvitationNotice));
         OnPropertyChanged(nameof(InvitationNoticeIsInformation));
     }
-    internal bool HasUnconfirmedInvitation => InvitationResultUnknown || invitationReplay == InvitationReplay.PermissionLost;
-    internal string? EndedInvitationNotice => invitationReplay == InvitationReplay.PermissionLost
-        ? ManagementContext.LostCreationReplayPermission : null;
+    // 要求が終了していても、終了を伝える一覧取得中・画面遷移中はその理由だけを渡す。
+    internal string? InvitationNoticeOnAccessLoss => InvitationResultUnknown ? ManagementContext.LostCreationReplayPermission :
+        invitationReplay == InvitationReplay.EndedUnknown ? invitationRefreshNotice ?? invitationReason : null;
 
     [ObservableProperty]
     public partial string? CancelError { get; private set; }
@@ -138,7 +138,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
     public bool RequiresInvitationLeaveConfirmation => IsInvitations && InvitationResultUnknown;
     public bool InvitationReplayNotFound => IsInvitations && invitationReplay is (InvitationReplay.NotFound or InvitationReplay.ReplacementNotFound);
     public bool InvitationsRefreshFailed { get; private set; }
-    public bool NeedsInvitationPermissionCheck => IsInvitations && InvitationDraft is not null && Context.Permissions is null;
+    public bool NeedsInvitationPermissionCheck => IsInvitations && (InvitationDraft is not null || InvitationsRefreshFailed) && Context.Permissions is null;
     public bool ShowInvitationsRetry => InvitationsRefreshFailed || InvitationReplayNotFound || NeedsInvitationPermissionCheck;
     private bool CanRetryInvitations => ShowInvitationsRetry && (CanOperate() || Context.CanRetryPermissionCheck);
     public string IssueText => HasInvitationDraft ? "再試行" : "新しい招待リンクを発行";
@@ -623,6 +623,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         if (Context.IsBusy || Context.IsSuspended || Context.IsDisposed)
             return;
         LeaveInvitations();
+        if (Context.Permissions is null)
+            FailMembers(ManagementContext.PermissionCheckFailure);
     }
 
     private void LeaveInvitations()
@@ -656,7 +658,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 if (ReferenceEquals(InvitationDraft, draft)) InvitationNotice = message;
             });
-            if (CanManage && ReferenceEquals(InvitationDraft, draft))
+            if (Context.CanOperate && CanManage && ReferenceEquals(InvitationDraft, draft))
                 InvitationNotice = "元の要求を保持しています。";
             NotifyState();
             return;
@@ -699,6 +701,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             reason + " 元の発行結果は未確認です。再試行を終了しました。";
         if (refresh)
         {
+            if (!knownRejection)
+                invitationReplay = InvitationReplay.EndedUnknown;
             invitationRefreshNotice = InvitationNotice;
             InvitationsRefreshFailed = true;
             NotifyState();
@@ -717,6 +721,8 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
             {
                 InvitationNotice = notice;
                 invitationRefreshNotice = null;
+                if (invitationReplay == InvitationReplay.EndedUnknown)
+                    invitationReplay = InvitationReplay.None;
             }
         }
         catch (Exception error) when (error is ApiConnectionException or ParticipantRequestException)
@@ -1027,6 +1033,7 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
 
     public void DropAdminData()
     {
+        var notice = InvitationNoticeOnAccessLoss;
         editorDenied = true;
         editorRefresh = EditorRefresh.None;
         InvalidateMemberList();
@@ -1036,11 +1043,11 @@ public sealed partial class ParticipantsManagementViewModel : ObservableObject, 
         Cancelling = null;
         SelectedInvitation = null;
         InvitationRows.Clear();
-        if (InvitationResultUnknown)
+        if (notice is not null)
         {
             ClearInvitationDraft();
-            invitationReplay = InvitationReplay.PermissionLost;
-            InvitationNotice = ManagementContext.LostCreationReplayPermission;
+            invitationReplay = InvitationReplay.EndedUnknown;
+            InvitationNotice = notice;
         }
         else if (InvitationDraft is not null)
         {

@@ -34,10 +34,15 @@ public sealed partial class MainWindow
         if (closed || busy || authentication is not null || ManagementPage?.MustLeaveParticipants != true ||
             management?.Context.Permissions?.CurrentRole is not (LedgerRole.Editor or LedgerRole.Viewer))
             return false;
-        var notice = management.EndedInvitationNotice;
-        NavigateWorkspace(WorkspaceScreen.HomePage);
-        ShowError(notice ?? "参加者・招待を管理する権限がなくなりました。");
+        LeaveParticipantAdministration();
         return true;
+    }
+
+    private void LeaveParticipantAdministration()
+    {
+        var notice = management?.InvitationNoticeOnAccessLoss ?? "参加者・招待を管理する権限がなくなりました。";
+        NavigateWorkspace(WorkspaceScreen.HomePage);
+        ShowError(notice);
     }
 
     private void ReturnFromManagement(object? sender, EventArgs args)
