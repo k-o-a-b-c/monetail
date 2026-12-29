@@ -56,6 +56,16 @@ jobs:
         shell: pwsh
         run: |
           & tests/Monetail.WinUI.Smoke/verify-scenario-selection.ps1 -AppPath "$env:RUNNER_TEMP/winui-app/Monetail.WinUI.exe" -SmokePath "$env:RUNNER_TEMP/winui-smoke/Monetail.WinUI.Smoke.exe" -OutputPath "$env:RUNNER_TEMP/winui-results"
+      - name: Repeat the two input scenarios in fresh processes
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[repeat-winui-inputs]')
+        shell: pwsh
+        run: |
+          foreach ($attempt in 1..10) {
+            foreach ($scenario in @('categories', 'transfer-suggestions')) {
+              Write-Host "Input stability: $scenario $attempt/10"
+              & tests/Monetail.WinUI.Smoke/run.ps1 -AppPath "$env:RUNNER_TEMP/winui-app/Monetail.WinUI.exe" -SmokePath "$env:RUNNER_TEMP/winui-smoke/Monetail.WinUI.Smoke.exe" -OutputPath "$env:RUNNER_TEMP/winui-results/input-$scenario-$attempt" -Scenario $scenario
+            }
+          }
       - name: XAML compiler failure diagnostics
         if: failure()
         shell: pwsh

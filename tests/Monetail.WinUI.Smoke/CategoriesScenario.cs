@@ -214,11 +214,15 @@ public partial class App
 
             await OpenCategoryDialog(root, "AddCategoryButton");
             TextBox name() => Find<TextBox>(root, "CategoryName");
+            // Loadedだけで先に進まず、Openedによる初期フォーカスと保存の検証先を確認する。
+            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name()));
             name().Text = new string('あ', 101); var before = server.Writes.Count;
-            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryNameError").Visibility == Visibility.Visible);
+            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryNameError").Visibility == Visibility.Visible &&
+                ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name()));
             Check(server.Writes.Count == before && name().Text.Length == 101, "科目名100文字超は送信せず入力保持");
             name().Text = "期間逆転"; Find<DateInputBox>(root, "CategoryFrom").Text = server.Today.AddDays(1).ToString("yyyy/MM/dd"); Find<DateInputBox>(root, "CategoryTo").Text = server.Today.ToString("yyyy/MM/dd");
-            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible);
+            await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible &&
+                ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Find<DateInputBox>(root, "CategoryTo")));
             Check(server.Writes.Count == before, "科目期間逆転は送信前に拒否");
             name().Text = "再試行";
             await CheckMasterPeriod(root, "Category", () => CategoryFooter(root, true), () => fixture.Requests.Count);
