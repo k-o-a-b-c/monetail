@@ -257,7 +257,8 @@ public partial class App
         fixture.RejectMembershipAfterRemoval = true;
         fixture.LedgerListGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ContentDialogClosingDeferral? closing = null;
-        dialog.Closing += (_, args) => closing ??= args.GetDeferral();
+        void HoldClosing(ContentDialog sender, ContentDialogClosingEventArgs args) => closing ??= args.GetDeferral();
+        dialog.Closing += HoldClosing;
         var before = fixture.Requests.Count;
         try
         {
@@ -271,6 +272,7 @@ public partial class App
         }
         finally
         {
+            dialog.Closing -= HoldClosing;
             closing?.Complete();
         }
 

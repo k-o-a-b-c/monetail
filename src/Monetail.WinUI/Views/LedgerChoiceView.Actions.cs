@@ -10,7 +10,8 @@ public sealed partial class LedgerChoiceView
     private LedgerRenameDialog? renameDialog;
     private LedgerDeleteDialog? deleteDialog;
     internal Task RenameClosing { get; private set; } = Task.CompletedTask;
-    internal LedgerRenameViewModel? Rename => renameDialog?.Model;
+    // 編集はRelease時点で終了する。閉鎖完了までは次のダイアログだけを待たせ、401退避の対象にはしない。
+    internal LedgerRenameViewModel? Rename => renameDialog is { IsReleased: false } active ? active.Model : null;
     internal LedgerDeleteViewModel? Delete => deleteDialog?.Model;
     internal bool HasRowDialog => renameDialog is not null || deleteDialog is not null;
     internal Func<bool>? MayOpenRow { get; set; }
