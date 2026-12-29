@@ -10,6 +10,9 @@ on:
       capture:
         default: false
         type: boolean
+      repeat_inputs:
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       capture:
@@ -57,7 +60,7 @@ jobs:
         run: |
           & tests/Monetail.WinUI.Smoke/verify-scenario-selection.ps1 -AppPath "$env:RUNNER_TEMP/winui-app/Monetail.WinUI.exe" -SmokePath "$env:RUNNER_TEMP/winui-smoke/Monetail.WinUI.Smoke.exe" -OutputPath "$env:RUNNER_TEMP/winui-results"
       - name: Repeat the two input scenarios in fresh processes
-        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[repeat-winui-inputs]')
+        if: inputs.repeat_inputs
         shell: pwsh
         run: |
           foreach ($attempt in 1..10) {
