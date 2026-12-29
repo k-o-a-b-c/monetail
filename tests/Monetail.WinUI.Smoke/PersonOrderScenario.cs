@@ -142,8 +142,10 @@ public partial class App
             list().SelectedIndex = 1;
             await InvokeAsync(() => Find<Button>(root, "MovePersonUpButton"));
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "AccountNavigation");
-            await Settle();
-            Check(!OrderVisible(root) && server.Writes.Count == 0, "別機能への明示移動は並び順を保存せず破棄");
+            var departure = await LedgerSwitchConfirmationAsync();
+            await InvokeAsync(() => LedgerSwitchFooter(departure, true));
+            await Wait(() => !OrderVisible(root));
+            Check(server.Writes.Count == 0, "別機能への離脱承認で並び順を保存せず破棄");
             Find<NavigationView>(root, "ManagementNavigation").SelectedItem = Find<NavigationViewItem>(root, "PeopleNavigation");
             await Wait(() => server.Reads == 3);
             await InvokeAsync(() => Find<Button>(root, "PersonOrderButton"));
