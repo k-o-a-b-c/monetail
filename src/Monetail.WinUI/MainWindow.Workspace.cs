@@ -103,20 +103,7 @@ public sealed partial class MainWindow
             settings.ReturnRequested -= ReturnFromManagement;
             settings.Release();
         }
-        if (WorkspaceHost.Content is LedgerChoiceView choices)
-        {
-            choices.OpenRequested -= OpenSelectedLedger;
-            choices.AddRequested -= AddFromLedgerList;
-            choices.RefreshRequested -= RefreshLedgerList;
-            choices.LogoutRequested -= LogoutFromLedgerList;
-            choices.ReturnRequested -= ReturnFromLedgerList;
-            choices.OrderRequested -= BeginLedgerOrder;
-            choices.EditRequested -= BeginLedgerRename;
-            choices.DeleteRequested -= BeginLedgerDelete;
-            choices.SaveOrderRequested -= SaveLedgerOrder;
-            choices.ReloadOrderRequested -= ReloadLedgerOrder;
-            choices.CancelOrderRequested -= CancelLedgerOrder;
-        }
+        (WorkspaceHost.Content as LedgerChoiceView)?.Release();
         ReceiptPage?.Release();
         TransferPage?.Release();
         WorkspaceHost.Content = null;
@@ -125,7 +112,7 @@ public sealed partial class MainWindow
     private void HideWorkspace()
     {
         SuspendRecordReads();
-        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameOwner is null && creationOwner is null)
+        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameRecovery is null && creationOwner is null)
             ReleaseWorkspace();
         WorkspaceHost.Visibility = WorkspaceHeader.Visibility = Visibility.Collapsed;
     }

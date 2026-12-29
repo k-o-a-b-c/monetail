@@ -63,7 +63,7 @@
 
 ### 認証後の家計簿一覧と認証復帰
 
-`MonetailApiClient.StartLedgersAsync` は前回の家計簿を開き、有効な選択先がなければ所属一覧を取得する。Shellは一覧と順序版を一組で保持し、`LedgerChoiceView` は表示・選択・操作通知を担当する。作成の入力と要求IDはClientの下書きで扱い、初回成功と成功再送はいずれも応答の一覧を未選択で表示する。明示的な一覧更新は一覧GETだけを行う。現在の家計簿とマスタキャッシュは開く操作で切り替える。[画面仕様](../specs/winui/features/ledger-onboarding.md)・[実装台帳](../specs/winui/screen-inventory.md)
+`MonetailApiClient.StartLedgersAsync` は前回の家計簿を開き、有効な選択先がなければ所属一覧を取得する。Shellが共有する `LedgerChoiceState` を所属一覧・順序版・取得結果・対象別権限確認状態の正本とし、起動時と管理の `LedgerChoiceView` が行選択と名前変更・削除の標準ダイアログを所有する。名前・元版・保留入力は `LedgerRenameViewModel`、削除対象・再確認状態は `LedgerDeleteViewModel` が管理し、`LedgerRowActions` で書込結果と共通の対象個別GETを扱う。Shellは本人・接続先と画面寿命、認証復帰、検証済みの全一覧による現在家計簿の権限反映・参加喪失時の遷移を調停する。作成の入力と要求IDはClientの下書きで扱い、初回成功と成功再送はいずれも応答の一覧を未選択で表示する。明示的な一覧更新は一覧GETだけを行う。現在の家計簿とマスタキャッシュは開く操作で切り替える。[画面仕様](../specs/winui/features/ledger-onboarding.md)・[実装台帳](../specs/winui/screen-inventory.md)
 
 レシート・振替・管理の認証復帰は `MainWindow` が調停する。保持中の本人・接続先・家計簿を照合し、`MonetailApiClient.GetLedgerAsync` で現在の参加・権限を確認する。役割と本人対応は業務Clientが家計簿ごとに一組で保持する。家計簿を開いた応答・最新の所属一覧・家計簿個別GETから権限を反映する。人物・科目・支払方法の通常の成功応答には権限情報がなく、権限確認のための追加GETは行わない。共有マスタ通信の403・404は待機者の有無にかかわらず権限未確認化の対象とする。同じ権限拒否に対し、確認回数が残る操作は一回の個別GETを共有する。各操作は共有確認を自分の一回として扱う。待機取消は個別GETの通信に伝播しない。確定済みの書込結果と、その後の権限確認結果は区別する。画面を維持したまま現在のAPIを渡し、ViewModelは機能固有の入力、不変要求、一覧・マスタ読取、操作可否を所有する。Pageはダイアログと入力位置を復元する。破棄と再試行は[認証復帰の画面仕様](../specs/winui/features/connection.md#認証失効復帰)に従う。
 

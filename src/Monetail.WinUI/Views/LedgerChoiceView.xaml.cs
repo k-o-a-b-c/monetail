@@ -6,7 +6,7 @@ using Monetail.WinUI.Views.Ledgers;
 
 namespace Monetail.WinUI.Views;
 
-/// <summary>一覧表示と選択だけを担当する。取得・認証・家計簿を開く処理は所有しない。</summary>
+/// <summary>起動時と管理画面で共有する所属一覧。選択と行操作ダイアログの寿命を所有する。</summary>
 public sealed partial class LedgerChoiceView : Page
 {
     public LedgerChoiceView() => InitializeComponent();
@@ -35,20 +35,6 @@ public sealed partial class LedgerChoiceView : Page
         LedgerOrderButton.IsEnabled = choices.CanStartOrder;
         RefreshLedgerListButton.Content = choices.ShowRetry ? "再試行" : "一覧を更新";
         UpdateSelection();
-    }
-
-    public event EventHandler<LedgerInfo>? EditRequested;
-    private void EditLedger(object sender, RoutedEventArgs args)
-    {
-        if (LedgerChoices.SelectedItem is LedgerInfo row && CanManageRow(row))
-            EditRequested?.Invoke(this, row);
-    }
-
-    public event EventHandler<LedgerInfo>? DeleteRequested;
-    private void DeleteLedger(object sender, RoutedEventArgs args)
-    {
-        if (LedgerChoices.SelectedItem is LedgerInfo row && CanManageRow(row))
-            DeleteRequested?.Invoke(this, row);
     }
 
     public void SelectLedger(Guid id) =>

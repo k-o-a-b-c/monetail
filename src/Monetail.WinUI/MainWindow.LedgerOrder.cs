@@ -27,8 +27,8 @@ public sealed partial class MainWindow
         view.LogoutRequested += LogoutFromLedgerList;
         view.ReturnRequested += ReturnFromLedgerList;
         view.OrderRequested += BeginLedgerOrder;
-        view.EditRequested += BeginLedgerRename;
-        view.DeleteRequested += BeginLedgerDelete;
+        view.MayOpenRow = () => !closed && !busy && authentication is null && !ManagementDialogOpen && ReferenceEquals(view, OrderChoices);
+        view.RunRowAction = (action, failed) => RunLedgerRowActionAsync(view, action, failed);
         view.SaveOrderRequested += SaveLedgerOrder;
         view.ReloadOrderRequested += ReloadLedgerOrder;
         view.CancelOrderRequested += CancelLedgerOrder;

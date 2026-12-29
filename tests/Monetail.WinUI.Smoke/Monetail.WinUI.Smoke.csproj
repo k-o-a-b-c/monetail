@@ -7,7 +7,7 @@
     <!-- 実画面と同じXAML・コードを検証し、製品Appに検証用の起動引数を追加しない。 -->
     <Page Include="../../src/Monetail.WinUI/MainWindow.xaml" Link="MainWindow.xaml" />
     <Page Include="../../src/Monetail.WinUI/Views/LedgerChoiceView.xaml" Link="Views/LedgerChoiceView.xaml" />
-    <Compile Include="../../src/Monetail.WinUI/Views/LedgerChoiceView.xaml.cs" Link="Views/LedgerChoiceView.xaml.cs" />
+    <Compile Include="../../src/Monetail.WinUI/Views/LedgerChoiceView*.cs" Link="Views/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.xaml.cs" Link="MainWindow.xaml.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Workspace.cs" Link="MainWindow.Workspace.cs" />
     <Page Include="../../src/Monetail.WinUI/Views/Workspace/*.xaml" Link="Views/Workspace/%(Filename)%(Extension)" />
@@ -16,8 +16,7 @@
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Connection.cs" Link="MainWindow.Connection.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Ledgers.cs" Link="MainWindow.Ledgers.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerCreate.cs" Link="MainWindow.LedgerCreate.cs" />
-    <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerDelete.cs" Link="MainWindow.LedgerDelete.cs" />
-    <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerRename.cs" Link="MainWindow.LedgerRename.cs" />
+    <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerActions.cs" Link="MainWindow.LedgerActions.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.LedgerOrder.cs" Link="MainWindow.LedgerOrder.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Activation.cs" Link="MainWindow.Activation.cs" />
     <Compile Include="../../src/Monetail.WinUI/Authentication/*.cs" Link="Authentication/%(Filename)%(Extension)" />

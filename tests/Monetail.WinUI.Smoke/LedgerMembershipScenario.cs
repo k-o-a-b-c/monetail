@@ -86,7 +86,7 @@ public partial class App
             {
                 await Wait(() => rename!.Model.NeedsPermissionCheck && Equals(TransferRuntime("busy"), false));
                 await InvokeAsync(() => LedgerSwitchFooter(rename!, false));
-                await Wait(() => TransferRuntime("renameDialog") is null && Equals(TransferRuntime("busy"), false));
+                await Wait(() => LedgerDialog<LedgerRenameDialog>() is null && Equals(TransferRuntime("busy"), false));
                 Check(context.Permissions is null && !context.CanOperate && model.Participants.Info is null &&
                     !model.ParticipantsVisible &&
                     Find<NavigationViewItem>(root, "ParticipantsNavigation").Visibility == Visibility.Collapsed &&
@@ -117,7 +117,7 @@ public partial class App
                 continue;
             }
 
-            await Wait(() => Equals(TransferRuntime("busy"), false) && TransferRuntime("renameDialog") is null);
+            await Wait(() => Equals(TransferRuntime("busy"), false) && LedgerDialog<LedgerRenameDialog>() is null);
             string[] expectedRequests = source switch
             {
                 "GET" => ["/ledgers"],

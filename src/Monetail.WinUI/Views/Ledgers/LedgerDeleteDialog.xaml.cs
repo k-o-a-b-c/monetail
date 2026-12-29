@@ -1,43 +1,32 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Management;
 
 namespace Monetail.WinUI.Views.Ledgers;
 
 public sealed partial class LedgerDeleteDialog : ContentDialog
 {
-    internal enum Operation { Delete, Reload, CheckPermission }
-
-    private readonly Func<LedgerDeleteDialog, Operation, Task> execute;
-    private Operation? read;
+    internal LedgerDeleteViewModel Model { get; }
+    private readonly Func<Task> execute;
     private bool working;
     private bool released;
 
-    internal LedgerInfo Target { get; private set; }
-
-    internal LedgerDeleteDialog(LedgerInfo target, Func<LedgerDeleteDialog, Operation, Task> execute)
+    internal LedgerDeleteDialog(LedgerDeleteViewModel model, Func<Task> execute)
     {
+        Model = model;
         this.execute = execute;
-        Target = target;
         InitializeComponent();
-        ShowTarget(target);
+        Render();
     }
 
-    internal void ShowTarget(LedgerInfo target)
+    private void Render()
     {
-        Target = target;
-        DeleteLedgerDescription.Text = $"「{target.Name}」を削除します。人物・科目・支払方法、参加者・招待の情報も削除され、元に戻せません。";
-        ShowNotice(null);
-    }
-
-    internal void ShowNotice(string? message, Operation? retry = null, bool allowDelete = true)
-    {
-        Notice.Message = message ?? "";
-        Notice.IsOpen = message is not null;
-        read = retry;
-        ReadTargetButton.Content = retry == Operation.Reload ? "入力を破棄して再読込" : "再試行";
-        ReadTargetButton.Visibility = retry.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        IsPrimaryButtonEnabled = allowDelete && retry is null;
+        DeleteLedgerDescription.Text = $"「{Model.Target.Name}」を削除します。人物・科目・支払方法、参加者・招待の情報も削除され、元に戻せません。";
+        Notice.Message = Model.Notice ?? "";
+        Notice.IsOpen = Model.Notice is not null;
+        ReadTargetButton.Content = Model.Retry == LedgerDeleteViewModel.Read.Reload ? "入力を破棄して再読込" : "再試行";
+        ReadTargetButton.Visibility = Model.Retry.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        IsPrimaryButtonEnabled = Model.CanDelete;
     }
 
     private async void DeleteClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -47,7 +36,7 @@ public sealed partial class LedgerDeleteDialog : ContentDialog
         try
         {
             if (IsPrimaryButtonEnabled)
-                await ExecuteAsync(Operation.Delete);
+                await ExecuteAsync();
         }
         finally
         {
@@ -57,11 +46,11 @@ public sealed partial class LedgerDeleteDialog : ContentDialog
 
     private async void ReadTarget(object sender, RoutedEventArgs args)
     {
-        if (read.HasValue)
-            await ExecuteAsync(read.Value);
+        if (Model.Retry.HasValue)
+            await ExecuteAsync();
     }
 
-    private async Task ExecuteAsync(Operation operation)
+    private async Task ExecuteAsync()
     {
         if (working || released)
             return;
@@ -69,12 +58,16 @@ public sealed partial class LedgerDeleteDialog : ContentDialog
         IsEnabled = false;
         try
         {
-            await execute(this, operation);
+            await execute();
         }
         finally
         {
             working = false;
-            IsEnabled = true;
+            if (!released)
+            {
+                IsEnabled = true;
+                Render();
+            }
         }
     }
 

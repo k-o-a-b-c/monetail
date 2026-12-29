@@ -42,9 +42,9 @@ public sealed partial class MainWindow
 
     private void DiscardAfterEndpointChange()
     {
-        if (renameOwner is { } rename && rename.Origin != connection.Endpoint?.Value)
+        if (renameRecovery is { } rename && rename.Origin != connection.Endpoint?.Value)
         {
-            EndLedgerRename();
+            renameRecovery = null;
             DiscardAccountOrder();
         }
         if (listRecoveryOwner is { } saved && saved.Origin != connection.Endpoint?.Value)
