@@ -10,8 +10,12 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private async Task CheckRetainedLedgerOrderDeparture()
+    private async Task CheckRetainedLedgerOrderDeparture(bool closeDuringLogin)
     {
+        // 実Windowの終了を検証してもスモークのプロセスを終わらせない。
+        var previous = window;
+        if (closeDuringLogin)
+            window = null;
         using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
@@ -23,12 +27,27 @@ public partial class App
         await InvokeAsync(() => Find<Button>(order, "MoveLedgerDown"));
         var selected = rows.SelectedItem;
         fixture.LoseOrderReply = true;
+        if (closeDuringLogin)
+            fixture.OrderWriteGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
+        if (fixture.OrderWriteGate is { } writing)
+        {
+            await Wait(() => fixture.OrderWrites.Count == 1);
+            SendEditorWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(window!), 0x0010, IntPtr.Zero, IntPtr.Zero);
+            Check(Equals(TransferRuntime("closed"), false) && TransferRuntime("orderLeaveDialog") is null &&
+                Equals(TransferRuntime("busy"), true), "順序PUT中のWindow終了は確認を開かず拒否する");
+            writing.SetResult(true);
+        }
         await Wait(() => order.Model.IsResultUnknown && Equals(TransferRuntime("busy"), false));
         fixture.RejectSession = true;
         await InvokeAsync(() => Find<Button>(order, "SaveLedgerOrder"));
         await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
         fixture.RejectSession = false;
+        if (closeDuringLogin)
+        {
+            await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+            await Wait(() => BrowserLoginWaiting(root) && fixture.BrowserOpens == 1);
+        }
 
         SendEditorWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(window!), 0x0010, IntPtr.Zero, IntPtr.Zero);
         var dialog = await LedgerSwitchConfirmationAsync();
@@ -36,11 +55,65 @@ public partial class App
             dialog.PrimaryButtonText == "結果未確認のまま離れる" && dialog.CloseButtonText == "結果の確認に戻る" &&
             dialog.DefaultButton == ContentDialogButton.Close,
             "認証退避中のWindow終了も結果未確認専用の確認を使い、結果の確認に戻る操作を既定にする");
+        if (closeDuringLogin)
+        {
+            SendEditorWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(window!), 0x0010, IntPtr.Zero, IntPtr.Zero);
+            Check(ReferenceEquals(dialog, TransferRuntime("orderLeaveDialog")), "連続した終了要求は同じ確認だけを表示する");
+        }
         await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
         await Wait(() => TransferRuntime("orderLeaveDialog") is null);
-        Check(Visible(root, "LoginPage") && ReferenceEquals(choices.Order, order.Model) &&
+        Check((closeDuringLogin ? BrowserLoginWaiting(root) : Visible(root, "LoginPage")) &&
+            ReferenceEquals(choices.Order, order.Model) &&
             order.Model.IsResultUnknown && ReferenceEquals(rows.SelectedItem, selected),
             "退避中の終了取消は同じ版・順序・選択と結果未確認の要求を保持する");
+
+        if (closeDuringLogin)
+        {
+            // 取消後は同じブラウザー要求を続行できる。本人確認の応答を終了後に返す。
+            var originalUri = fixture.AuthorizationUri;
+            var before = fixture.Requests.Count;
+            fixture.CompleteLogin = true;
+            fixture.IgnoreConnectionCancellation = true;
+            fixture.ConnectionGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await InvokeAsync(() => Find<Button>(root, "ReopenBrowserButton"));
+            await Wait(() => fixture.Requests.Skip(before).Contains("/auth/me"));
+            Check(fixture.BrowserOpens == 2 && Equals(originalUri, fixture.AuthorizationUri) && fixture.OrderWrites.Count == 1,
+                "終了取消後も同じ認証要求を再表示し、未確認の順序PUTを送らない");
+            var login = LoginScreen(root)!;
+            var host = Find<ContentControl>(root, "AuthenticationHost");
+            await PressReceiptKey(0x73, 0x12); // Alt+F4
+            dialog = await LedgerSwitchConfirmationAsync();
+            await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+            await Wait(() => Equals(TransferRuntime("closed"), true));
+            fixture.ConnectionGate.SetResult(true);
+            await fixture.CallbackTask!;
+            await Wait(() => Equals(TransferRuntime("busy"), false));
+            Check(host.Content is null && LoginDetached(login) &&
+                !fixture.Requests.Skip(before).Any(path => path.StartsWith("/ledgers", StringComparison.Ordinal)) &&
+                fixture.OrderWrites.Count == 1,
+                "終了承認でログインを解放し、遅い本人確認でも家計簿を開いたり並び順を再送したりしない");
+            window = previous;
+            return;
+        }
+
+        // 終了確認中に認証が先に拒否された場合も、確認を閉じた後にログインし直せる。
+        var beforeLogin = fixture.Requests.Count;
+        fixture.CompleteLogin = true;
+        fixture.ConnectionGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+        await Wait(() => fixture.Requests.Skip(beforeLogin).Contains("/auth/me"));
+        RequestEditorWindowClose();
+        dialog = await LedgerSwitchConfirmationAsync();
+        fixture.RejectAuthentication = true;
+        fixture.ConnectionGate.SetResult(true);
+        await fixture.CallbackTask!;
+        await Wait(() => Equals(TransferRuntime("busy"), false) && Visible(root, "LoginPage"));
+        await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
+        await Wait(() => Find<Button>(root, "LoginButton").IsEnabled);
+        Check(ReferenceEquals(choices.Order, order.Model) && order.Model.IsResultUnknown && fixture.OrderWrites.Count == 1,
+            "認証拒否が終了確認より先に届いても、退避順序を保ってログインと接続先変更を再開する");
+        fixture.RejectAuthentication = false;
+        fixture.ConnectionGate = null;
 
         await FocusTransferControl(Find<HyperlinkButton>(root, "LoginChangeConnection"));
         await PressReceiptKey(0x0D);
@@ -82,7 +155,8 @@ public partial class App
 
     private async Task CheckAccountLedgerOrder()
     {
-        await CheckRetainedLedgerOrderDeparture();
+        await CheckRetainedLedgerOrderDeparture(closeDuringLogin: false);
+        await CheckRetainedLedgerOrderDeparture(closeDuringLogin: true);
         foreach (var managed in new[] { false, true })
         {
             using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2, HasPreviousLedger = managed };
@@ -151,9 +225,26 @@ public partial class App
                 if (managed)
                     fixture.LedgerPermissions = ledger => ledger with { Role = LedgerRole.Admin };
                 var beforeRecovery = fixture.Requests.Count;
+                if (!managed)
+                    fixture.ConnectionGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+                ContentDialog? oldConfirmation = null;
+                if (fixture.ConnectionGate is { } verifying)
+                {
+                    await Wait(() => fixture.Requests.Skip(beforeRecovery).Contains("/auth/me"));
+                    RequestEditorWindowClose();
+                    oldConfirmation = await LedgerSwitchConfirmationAsync();
+                    verifying.SetResult(true);
+                }
                 await Wait(() => Visible(root, managed ? "ManagementPage" : "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
                 await fixture.CallbackTask!;
+                if (oldConfirmation is not null)
+                {
+                    await InvokeAsync(() => LedgerSwitchFooter(oldConfirmation, true));
+                    await Wait(() => TransferRuntime("orderLeaveDialog") is null);
+                    Check(Equals(TransferRuntime("closed"), false) && Visible(root, "LedgerChoicePage"),
+                        "終了確認中に本人確認が完了した場合、旧確認の破棄承認で復帰先のWindowを閉じない");
+                }
                 Check(ReferenceEquals(choices.Order, order.Model) && order.Model.IsResultUnknown && rows.SelectedIndex == 1 &&
                     fixture.Requests.Skip(beforeRecovery).Where(path => path.StartsWith("/ledgers", StringComparison.Ordinal))
                         .SequenceEqual(new[] { "/ledgers" }),

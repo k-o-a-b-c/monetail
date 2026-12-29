@@ -34,6 +34,7 @@ internal sealed class AuthenticationFlow(
     public Frame? View => frame;
     public object? Page => frame?.Content;
     public bool IsStarting => Page is StartupPage;
+    public bool IsBrowserLoginPending => browserCancellation is { IsCancellationRequested: false };
 
     public bool PrepareInitialDestination()
     {

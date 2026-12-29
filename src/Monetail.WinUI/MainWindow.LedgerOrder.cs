@@ -117,10 +117,13 @@ public sealed partial class MainWindow
         view.Render(memberships);
     }
 
+    // Windowの終了だけは認証待ちを中断できる。保存・切替・復帰処理中の離脱は許可しない。
+    private bool OrderDepartureBusy(bool closingWindow) => busy && !(closingWindow && authentication?.IsBrowserLoginPending == true);
+
     // 承認は画面を離れる許可だけ。編集の解放は各呼出元の遷移・成功処理で行う。
-    private async Task<bool> ConfirmOrderLeaveAsync(bool switchLedger = false)
+    private async Task<bool> ConfirmOrderLeaveAsync(bool switchLedger = false, bool closingWindow = false)
     {
-        if (busy || closed || ManagementDialogOpen)
+        if (OrderDepartureBusy(closingWindow) || closed || ManagementDialogOpen)
             return false;
         if (!NeedsOrderLeaveConfirmation)
             return true;
@@ -150,7 +153,7 @@ public sealed partial class MainWindow
         {
             using var cancellation = lifetime.Token.Register(dialog.Hide);
             return await dialog.ShowAsync() == ContentDialogResult.Primary &&
-                !closed && !busy && ReferenceEquals(page, CurrentPage) && ReferenceEquals(workspace, WorkspaceHost.Content) &&
+                !closed && !OrderDepartureBusy(closingWindow) && ReferenceEquals(page, CurrentPage) && ReferenceEquals(workspace, WorkspaceHost.Content) &&
                 ReferenceEquals(masterOrderPage, ManagementPage?.MasterOrderPage) && ReferenceEquals(order, OrderChoices?.Order) &&
                 ReferenceEquals(api, connection.Api) && Equals(endpoint, connection.Endpoint) &&
                 accountId == account?.AuthUserId && ledgerId == currentLedger?.LedgerId && ReferenceEquals(flow, authentication);
@@ -158,6 +161,8 @@ public sealed partial class MainWindow
         finally
         {
             orderLeaveDialog = null;
+            if (closingWindow)
+                authentication?.SetOperationsEnabled();
         }
     }
 

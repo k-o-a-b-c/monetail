@@ -20,6 +20,7 @@ public partial class App
         await CheckWorkspacePageLifetime();
         await CheckAuthenticationFlowLifetime();
         await CheckAuthenticationFailureRetries();
+        await CheckAccountLedgerOrder();
         await CheckLedgerCreationDialog();
         await CheckLedgerChoiceControl();
         await CheckConnectionSettingsLifecycle();
@@ -27,7 +28,6 @@ public partial class App
         await CheckStartupSelection();
         await CheckFailurePageLifecycle();
         await CheckStartupBoundaries();
-        await CheckAccountLedgerOrder();
         await CheckLedgerRenameAsync();
         await CheckLedgerDeleteAsync();
         await CheckMembershipListReconcilesActiveLedgerAsync();
@@ -382,6 +382,7 @@ public partial class App
         internal bool OmitCreationLocation;
         internal bool WrongLedgerListMedia;
         internal List<string> OrderWrites { get; } = [];
+        internal TaskCompletionSource<bool>? OrderWriteGate;
         internal bool LoseOrderReply;
         internal bool LoseRenameReply;
         internal bool DeleteReferenced;
@@ -624,6 +625,8 @@ public partial class App
                     throw new InvalidOperationException("順序保存に要求IDを付けないこと");
                 var body = await request.Content!.ReadAsStringAsync(token);
                 OrderWrites.Add(body);
+                if (OrderWriteGate is { } gate)
+                    await gate.Task.WaitAsync(token);
                 using var json = JsonDocument.Parse(body);
                 if (json.RootElement.GetProperty("revision").GetGuid() != ledgerOrderRevision)
                     return RevisionProblem();

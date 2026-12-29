@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Input;
 using Monetail.WinUI.Views.Ledgers;
+using Windows.Foundation;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -61,4 +62,131 @@ public partial class App
             composing.Clear();
         }
     }
+
+    private async Task CheckNarrowCreationAsync(bool fromManagement)
+    {
+        using var fixture = new SyntheticConnection(saved: true)
+        {
+            HasPreviousLedger = fromManagement,
+            ChoiceCount = fromManagement ? 1 : 0,
+            FailCreation = true,
+        };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        if (fromManagement)
+            await OpenLedgerAdditionAsync(root);
+        else
+            await StartLedgerAdditionFromListAsync(root);
+        var dialog = CreationDialog();
+        var host = window!.AppWindow;
+        var oldSize = host.Size;
+        var scale = root.XamlRoot.RasterizationScale;
+        try
+        {
+            host.ResizeClient(new((int)(520 * scale), (int)(620 * scale)));
+            await Wait(() => root.ActualWidth is > 0 and < 540);
+            var name = Find<TextBox>(dialog, "NewLedgerName");
+            var error = Find<TextBlock>(dialog, "LedgerNameError");
+            var create = CreateButton();
+            var close = CloseCreationButton();
+            // OS全体のDPIや文字設定は変えず、この製品ダイアログのフォントを2倍にする。
+            name.FontSize *= 2;
+            error.FontSize *= 2;
+            create.FontSize *= 2;
+            close.FontSize *= 2;
+            await FocusTransferControl(name);
+            await PressReceiptKey(0x0D, 0x11);
+            await Wait(() => error.Visibility == Visibility.Visible && error.ActualHeight > 0);
+            var scroll = Find<ScrollViewer>(dialog, "EditorScroll");
+            var layout = new List<(bool Fits, string Details)> { await MeasureCreationMessage(error, scroll) };
+            Check(fixture.Creations.Count == 0, "狭幅・拡大表示でも入力エラーでは送信しない");
+
+            await PasteSavedInput(name, "表示確認", "表示確認");
+            await PressReceiptKey(0x0D, 0x11);
+            var notice = Find<InfoBar>(dialog, "CreationNotice");
+            await Wait(() => name.IsReadOnly && notice.IsOpen && !string.IsNullOrEmpty(notice.Message) &&
+                close.Content is "結果未確認のまま閉じる" && dialog.IsEnabled);
+            var message = All(notice).OfType<TextBlock>().First(t => t.Text == notice.Message);
+            message.FontSize *= 2;
+            layout.Add(await MeasureCreationMessage(message, scroll, notice));
+            foreach (var button in new[] { create, close })
+            {
+                var label = All(button).OfType<TextBlock>().FirstOrDefault(t => t.Text == (string)button.Content);
+                if (label is null)
+                {
+                    layout.Add((false, $"{button.Name}: 表示中のラベルが見つからない"));
+                    continue;
+                }
+                var top = button.TransformToVisual(null).TransformPoint(new Point());
+                var innerWidth = button.ActualWidth - button.Padding.Left - button.Padding.Right;
+                var innerHeight = button.ActualHeight - button.Padding.Top - button.Padding.Bottom;
+                var bounds = label.TransformToVisual(button).TransformBounds(new Rect(0, 0, label.ActualWidth, label.ActualHeight));
+                var inner = new Rect(button.Padding.Left, button.Padding.Top, innerWidth, innerHeight);
+                var fits = InsideCreationBounds(bounds, inner) && !label.IsTextTrimmed &&
+                    (button != close || label.TextWrapping != TextWrapping.NoWrap && label.MaxLines == 0);
+                var window = root.XamlRoot.Size;
+                layout.Add((fits && button.IsEnabled && label.FontSize == button.FontSize &&
+                    top.X >= -1 && top.Y >= -1 && top.X + button.ActualWidth <= window.Width + 1 &&
+                    top.Y + button.ActualHeight <= window.Height + 1,
+                    $"{button.Name}: label={bounds}, inner={inner}, wrap={label.TextWrapping}, trimmed={label.IsTextTrimmed}, button={button.ActualWidth}x{button.ActualHeight}@{top.X},{top.Y}, window={window}"));
+            }
+            Check(layout.All(item => item.Fits), "狭幅・2倍文字でエラー、結果不明通知、再試行・閉じるの両ボタンを全文読める: " +
+                string.Join("; ", layout.Select(item => $"{(item.Fits ? "OK" : "NG")} {item.Details}")));
+
+            if (fromManagement)
+            {
+                await PressReceiptKey(0x1B);
+                await Wait(CreationClosed);
+                Check(fixture.Creations.Count == 1 && ManagementVisible(root, "AddLedgerButton"),
+                    "拡大表示の管理側ダイアログもEscで未確認のまま閉じ、再送しない");
+            }
+            else
+            {
+                fixture.FailCreation = false;
+                await FocusTransferControl(create);
+                await PressReceiptKey(0x20);
+                await Wait(CreationClosed);
+                Check(fixture.Creations.Count == 2 && fixture.Creations[0] == fixture.Creations[1] &&
+                    Visible(root, "LedgerChoicePage"), "拡大表示でも再試行をキーで実行し、同じ要求だけを1回再送する");
+            }
+        }
+        finally
+        {
+            host.Resize(oldSize);
+        }
+    }
+
+    private static async Task<(bool Fits, string Details)> MeasureCreationMessage(TextBlock text, ScrollViewer scroll, FrameworkElement? container = null)
+    {
+        // 1画面に収まらない通知も、先頭から末尾まで縦スクロールで読めればよい。
+        text.UpdateLayout();
+        var height = text.ActualHeight;
+        var width = text.ActualWidth;
+        var bounds = new Rect(0, 0, width, height);
+        var fits = width > 0 && height > 0 && text.TextWrapping != TextWrapping.NoWrap && text.MaxLines == 0 &&
+            !text.IsTextTrimmed && double.IsNaN(text.Height) &&
+            text.DesiredSize.Height - text.Margin.Top - text.Margin.Bottom <= height + 1;
+        if (container is not null)
+            fits &= InsideCreationBounds(text.TransformToVisual(container).TransformBounds(bounds),
+                new Rect(0, 0, container.ActualWidth, container.ActualHeight));
+        async Task<(bool Visible, string Bounds)> Edge(double y)
+        {
+            text.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, TargetRect = new Rect(0, y, width, 1) });
+            await Settle();
+            var p = text.TransformToVisual(scroll).TransformPoint(new Point(0, y));
+            var visible = p.X >= -1 && p.X + width <= scroll.ViewportWidth + 1 &&
+                p.Y >= -1 && p.Y + 1 <= scroll.ViewportHeight + 1;
+            return (visible, $"({p.X},{p.Y}),offset={scroll.VerticalOffset}");
+        }
+        var start = await Edge(0);
+        var end = await Edge(Math.Max(0, height - 1));
+        return (fits && start.Visible && end.Visible,
+            $"{text.Name}: text={bounds}, desired={text.DesiredSize}, wrap={text.TextWrapping}, maxLines={text.MaxLines}, " +
+            $"trimmed={text.IsTextTrimmed}, viewport={scroll.ViewportWidth}x{scroll.ViewportHeight}, " +
+            $"extent={scroll.ExtentWidth}x{scroll.ExtentHeight}, first={start.Bounds}, last={end.Bounds}");
+    }
+
+    private static bool InsideCreationBounds(Rect actual, Rect available) =>
+        actual.Width > 0 && actual.Height > 0 && actual.X >= available.X - 1 && actual.Y >= available.Y - 1 &&
+        actual.Right <= available.Right + 1 && actual.Bottom <= available.Bottom + 1;
 }

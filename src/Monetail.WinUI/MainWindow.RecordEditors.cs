@@ -17,7 +17,7 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private bool closeApproved;
-    private bool WindowCloseBlocked => selectingLedger || orderLeaveDialog is not null || busy && OrderEditing;
+    private bool WindowCloseBlocked => selectingLedger || orderLeaveDialog is not null || OrderEditing && OrderDepartureBusy(closingWindow: true);
     private bool NeedsWindowLeaveConfirmation => NeedsOrderLeaveConfirmation ||
         !EditorAwaitingLogin && listRecoveryOwner is null &&
         (RecordEditorActive || ManagementPage?.RequiresInvitationLeaveConfirmation == true);
@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         if (closed || WindowCloseBlocked)
             return;
         if (NeedsWindowLeaveConfirmation &&
-            (!await ConfirmOrderLeaveAsync() ||
+            (!await ConfirmOrderLeaveAsync(closingWindow: true) ||
              !EditorAwaitingLogin && listRecoveryOwner is null &&
              (!await LeaveRecordEditorAsync() || ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync())))
             return;
