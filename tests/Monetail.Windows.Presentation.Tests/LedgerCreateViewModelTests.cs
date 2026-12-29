@@ -30,15 +30,16 @@ public sealed class LedgerCreateViewModelTests
         var editor = new LedgerCreateViewModel { Name = "  入力  " };
         Assert.Null(editor.Draft);
         Assert.True(editor.CanSubmit);
+        editor.PrepareSubmission();
         if (replay)
         {
-            Assert.Null(await editor.SubmitAsync(fixture.Context.Api, default));
+            Assert.Null(await editor.SubmitPreparedAsync(fixture.Context.Api, default));
             Assert.NotNull(editor.Draft);
             Assert.Equal("入力", editor.Draft.Name);
             Assert.True(editor.CanSubmit);
             editor.Name = "変更しない";
         }
-        Assert.Null(await editor.SubmitAsync(fixture.Context.Api, default));
+        Assert.Null(await editor.SubmitPreparedAsync(fixture.Context.Api, default));
         Assert.True(editor.IsReadOnly);
         Assert.False(editor.CanSubmit);
         Assert.Equal(!notFound, editor.IsRejected);
@@ -46,7 +47,7 @@ public sealed class LedgerCreateViewModelTests
         Assert.Equal("  入力  ", editor.Name);
         Assert.Null(editor.Draft);
         editor.Resume();
-        Assert.Null(await editor.SubmitAsync(fixture.Context.Api, default));
+        Assert.Null(await editor.SubmitPreparedAsync(fixture.Context.Api, default));
         Assert.Equal(replay ? 2 : 1, fixture.Requests.Count);
         Assert.All(fixture.Requests, request =>
         {

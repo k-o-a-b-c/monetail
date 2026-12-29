@@ -30,6 +30,8 @@ public sealed partial class MainWindow
             var opened = list.Ledgers.FirstOrDefault(row => row.LedgerId == current.LedgerId);
             if (opened is null)
             {
+                // 管理側の一覧を解放する前に、旧ダイアログの閉鎖待ちだけを遷移先へ引き継ぐ。
+                EndLedgerCreation();
                 DiscardLedgerContents();
                 ClearLedger(clearMemberships: false);
                 NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);

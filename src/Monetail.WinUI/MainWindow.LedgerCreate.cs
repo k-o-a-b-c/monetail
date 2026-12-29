@@ -66,15 +66,27 @@ public sealed partial class MainWindow
         bool Current() => !closed && authentication is null && account?.AuthUserId == owner &&
             ReferenceEquals(page, OrderChoices) && ReferenceEquals(page.Creation?.Model, editor) && ReferenceEquals(api, connection.Api);
 
+        if (!Current() || retryList != editor.NeedsMembership)
+            return Task.CompletedTask;
+        if (!retryList)
+        {
+            try
+            {
+                editor.PrepareSubmission();
+            }
+            catch (FormatException error)
+            {
+                page.Creation!.ShowNameError(error.Message);
+                return Task.CompletedTask;
+            }
+        }
         return RunAsync(async () =>
         {
-            if (!Current() || retryList != editor.NeedsMembership)
-                return;
             try
             {
                 if (!retryList)
                 {
-                    var saved = await editor.SubmitAsync(api, lifetime.Token);
+                    var saved = await editor.SubmitPreparedAsync(api, lifetime.Token);
                     if (!Current())
                         return;
                     if (saved is not null)
@@ -110,11 +122,6 @@ public sealed partial class MainWindow
                         FailMembershipRead();
                     throw;
                 }
-            }
-            catch (FormatException error)
-            {
-                if (Current())
-                    page.Creation!.ShowNameError(error.Message);
             }
             catch (Exception error) when (!Current() && error is AuthenticationRejectedException or AuthenticationContextChangedException) { }
         }, message =>

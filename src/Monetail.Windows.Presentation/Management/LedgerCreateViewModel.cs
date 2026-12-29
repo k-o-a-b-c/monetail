@@ -58,18 +58,21 @@ public sealed class LedgerCreateViewModel
             Notice = "再ログインしました。作成するには入力を確認してください。";
     }
 
-    public async Task<LedgerList?> SubmitAsync(MonetailApiClient api, CancellationToken token)
+    // 入力エラーは通信操作（一覧の通知を閉じる・共通busy）に入る前に欄へ返す。
+    public void PrepareSubmission()
     {
-        if (!CanSubmit)
+        if (phase != Phase.Editing || !CanSubmit)
+            return;
+        var normalized = LedgerCreationDraft.ValidateName(Name);
+        if (Draft?.Name != normalized)
+            Draft = new LedgerCreationDraft(normalized);
+    }
+
+    public async Task<LedgerList?> SubmitPreparedAsync(MonetailApiClient api, CancellationToken token)
+    {
+        if (!CanSubmit || Draft is not { } draft)
             return null;
         var replay = phase == Phase.Unknown;
-        if (!replay)
-        {
-            var normalized = LedgerCreationDraft.ValidateName(Name);
-            if (Draft?.Name != normalized)
-                Draft = new LedgerCreationDraft(normalized);
-        }
-        var draft = Draft!;
         try
         {
             var saved = await api.CreateLedgerAsync(draft, replay: replay, token: token);
