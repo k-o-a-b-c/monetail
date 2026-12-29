@@ -84,12 +84,12 @@ public sealed partial class MainWindow
             AcceptLedgerList(api, latest);
             ShowError(MembershipLost);
         }
-        catch (Exception error) when (error is ApiConnectionException or LedgerRequestException)
+        catch (Exception error) when (MembershipReadFailure(error, "所属一覧を再取得できませんでした。") is { } message)
         {
             if (!Current())
                 return;
             FailMembershipRead();
-            ShowError(MembershipLost + " 所属一覧を再取得できませんでした。");
+            ShowError(MembershipLost + " " + message);
         }
     }
 

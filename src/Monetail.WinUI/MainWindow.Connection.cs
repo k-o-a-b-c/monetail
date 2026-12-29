@@ -265,12 +265,8 @@ public sealed partial class MainWindow
                 ? "操作回数の上限に達しました。しばらく待って再試行してください。"
                 : "人物一覧を取得できませんでした。家計簿への参加状態と権限を確認してください。");
         }
-        catch (Exception error) when (error is ApiConnectionException or HttpRequestException or OperationCanceledException
-            or IOException or UnauthorizedAccessException or CryptographicException or SocketException)
+        catch (Exception error) when (ConnectionFailureNotice(error) is { } message)
         {
-            var message = error is IOException or UnauthorizedAccessException or CryptographicException
-                ? "設定・認証情報を読み書きできませんでした。保存先へのアクセスを確認してください。"
-                : "サーバーに接続できませんでした。接続先と通信状態を確認してください。";
             report(message);
         }
         finally
@@ -305,6 +301,15 @@ public sealed partial class MainWindow
         };
         ErrorNotice.ActionButton = retry;
     }
+
+    private static string? ConnectionFailureNotice(Exception error) => error switch
+    {
+        IOException or UnauthorizedAccessException or CryptographicException =>
+            "設定・認証情報を読み書きできませんでした。保存先へのアクセスを確認してください。",
+        ApiConnectionException or HttpRequestException or OperationCanceledException or SocketException =>
+            "サーバーに接続できませんでした。接続先と通信状態を確認してください。",
+        _ => null
+    };
 
     private void SetOperationsEnabled(bool enabled)
     {

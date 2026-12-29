@@ -118,15 +118,20 @@ public sealed partial class MainWindow
             if (Current())
                 NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
         }
-        catch (Exception error) when (error is LedgerRequestException or ApiConnectionException)
+        catch (Exception error) when (MembershipReadFailure(error, "参加中の家計簿一覧を取得できませんでした。") is { } message)
         {
             if (Current())
             {
                 FailMembershipRead();
-                ShowError(MembershipLost + " 参加中の家計簿一覧を取得できませんでした。");
+                ShowError(MembershipLost + " " + message);
             }
         }
     }
+
+    // 終了した編集ではなく一覧の寿命で通知する。認証例外は既存のログイン復帰へ渡す。
+    private static string? MembershipReadFailure(Exception error, string listFailure) =>
+        error is LedgerRequestException or ApiConnectionException ? listFailure :
+        ConnectionFailureNotice(error) is { } detail ? listFailure + " " + detail : null;
 
     // 家計簿を離れることが確定した時だけ呼ぶ。401退避では振替の入力を保持する。
     private void DiscardLedgerContents()
