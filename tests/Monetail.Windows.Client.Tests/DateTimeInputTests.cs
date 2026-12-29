@@ -64,11 +64,24 @@ public sealed class DateTimeInputTests
     [InlineData("1/11/2")]
     [InlineData("026/11/2")]
     [InlineData("²⁰²⁶/11/2")]
-    public void InvalidDatesRespectOptionalOrRequiredFields(string input)
+    public void LegacyDateFieldsKeepTheirFallbackUntilMigrated(string input)
     {
         var today = new DateOnly(2026, 11, 2);
         Assert.Null(DateTimeInput.NormalizeDate(input, true, today));
         Assert.Equal(today, DateTimeInput.NormalizeDate(input, false, today));
+    }
+
+    [Theory]
+    [InlineData("", true, "")]
+    [InlineData("　 ", true, "")]
+    [InlineData(" ２０２４－２／２９ ", true, "2024/02/29")]
+    [InlineData("2", true, "2026/11/02")]
+    [InlineData("20250229", false, "")]
+    [InlineData(" ２月３０日 ", false, "")]
+    public void CommittingAnOptionalDateDistinguishesEmptyValidAndInvalid(string text, bool valid, string formatted)
+    {
+        Assert.Equal(valid, DateTimeInput.TryNormalizeDate(text, true, new(2026, 11, 2), out var date));
+        Assert.Equal(formatted, DateTimeInput.FormatDate(date));
     }
 
     [Theory]

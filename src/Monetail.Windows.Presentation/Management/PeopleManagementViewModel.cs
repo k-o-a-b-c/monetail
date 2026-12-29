@@ -128,8 +128,8 @@ public sealed partial class PeopleManagementViewModel : ObservableObject, IDispo
         (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
     public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
     public bool CanSave => Context.CanOperate && HasEditor &&
-        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(() =>
-            Measure(EditorInput(WriteCapacity.Date(FromText), WriteCapacity.Date(ToText))))) &&
+        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(IncludesPeriod ? FromText : "", IncludesPeriod ? ToText : "",
+            (from, to) => Measure(EditorInput(from, to)))) &&
         !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : CanWriteEditor);
 
     private bool CanWriteEditor => Editing is { } row

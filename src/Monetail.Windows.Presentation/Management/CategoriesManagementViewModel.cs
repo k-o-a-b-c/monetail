@@ -128,8 +128,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
         (Context.CanRetryPermissionCheck || Context.CanOperate && CanWriteTarget);
     public bool CanSubmit => CanSave || CanRetryEditorRead || Context.CanRetryPermissionCheck;
     public bool CanSave => Context.CanOperate && HasEditor &&
-        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(() =>
-            Measure(EditorInput(WriteCapacity.Date(FromText), WriteCapacity.Date(ToText))))) &&
+        (!capacity.HasRejection || !creationUncertain && capacity.AllowsMaster(FromText, ToText,
+            (from, to) => Measure(EditorInput(from, to)))) &&
         !editorDenied && !HasRowConflict && !recovery.CheckingTarget && (creationUncertain ? CanReplayCreation : IsDeleting ? Editing is not null && CanDelete(Editing) : Editing is null ? IsAdmin : CanEdit(Editing));
 
     private bool CanEdit(CategoryInfo row) => IsAdmin && !missing.Contains(row.CategoryId);

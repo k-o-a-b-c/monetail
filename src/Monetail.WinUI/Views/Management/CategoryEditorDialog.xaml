@@ -18,8 +18,8 @@
                     <ComboBoxItem Content="非課税" Tag="Exempt"/>
                 </ComboBox>
                 <TextBlock x:Name="CategoryTaxError" Visibility="{x:Bind Error(ViewModel.TaxError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.TaxError, Mode=OneWay}"/>
-                <input:DateInputBox x:Name="CategoryFrom" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効開始日" AllowEmpty="True" AutomationProperties.AutomationId="CategoryFrom" Text="{x:Bind ViewModel.FromText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                <input:DateInputBox x:Name="CategoryTo" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効終了日" AllowEmpty="True" AutomationProperties.AutomationId="CategoryTo" Text="{x:Bind ViewModel.ToText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <input:MasterPeriodBox x:Name="CategoryFrom" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効開始日" AllowEmpty="True" AutomationProperties.AutomationId="CategoryFrom" Text="{x:Bind ViewModel.FromText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <input:MasterPeriodBox x:Name="CategoryTo" IsReadOnly="{x:Bind ViewModel.RecoveryReadOnly, Mode=OneWay}" Header="有効終了日" AllowEmpty="True" AutomationProperties.AutomationId="CategoryTo" Text="{x:Bind ViewModel.ToText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 <TextBlock x:Name="CategoryPeriodError" Visibility="{x:Bind Error(ViewModel.PeriodError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.PeriodError, Mode=OneWay}"/>
                 <TextBlock Text="空欄は期間の制限なし" Style="{StaticResource Description}"/>
             </StackPanel>

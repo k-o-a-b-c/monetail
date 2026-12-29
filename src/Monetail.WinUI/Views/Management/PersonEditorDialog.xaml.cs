@@ -10,6 +10,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
 
     private readonly FormKeyboard keyboard;
     private bool suspended;
+    private readonly MasterPeriodPosition periodPosition;
     public PersonEditorDialog(PeopleManagementViewModel model)
     {
         ViewModel = model;
@@ -17,13 +18,14 @@ public sealed partial class PersonEditorDialog : ContentDialog
         SingleLineTextPaste.Attach(PersonName);
         PersonValidFrom.IsCancellationTarget = PersonValidTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, PersonName, PersonValidFrom, PersonValidTo);
+        periodPosition = new(this, PersonValidFrom, PersonValidTo, PersonEditorContent);
     }
 
     private void PersonDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
         suspended = false;
         PersonValidFrom.SuppressCompletion = PersonValidTo.SuppressCompletion = false;
-        if (!ViewModel.IsDeleting)
+        if (!periodPosition.Open() && !ViewModel.IsDeleting)
             PersonName.Focus(FocusState.Programmatic);
     }
 
@@ -70,7 +72,11 @@ public sealed partial class PersonEditorDialog : ContentDialog
         }
         if (!ViewModel.CanSave)
             return false;
-        var saved = await ViewModel.SaveEditorAsync(ViewModel.IncludesPeriod ? PersonValidFrom.Complete() : ViewModel.Editing?.ValidFrom, ViewModel.IncludesPeriod ? PersonValidTo.Complete() : ViewModel.Editing?.ValidTo);
+        DateOnly? from = null, to = null;
+        if (!ViewModel.IsDeleting && !ViewModel.PeriodReadOnly &&
+            !MasterPeriodBox.TryCompletePeriod(PersonValidFrom, PersonValidTo, out from, out to))
+            return false;
+        var saved = await ViewModel.SaveEditorAsync(from, to);
         if (!saved && !suspended && ViewModel.InputError?.Field is { } field)
         {
             Control target = field switch
@@ -95,6 +101,7 @@ public sealed partial class PersonEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
+        periodPosition.Suspend();
         suspended = true;
         PersonValidFrom.SuppressCompletion = PersonValidTo.SuppressCompletion = true;
         Hide();

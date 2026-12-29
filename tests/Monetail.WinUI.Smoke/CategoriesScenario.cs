@@ -136,10 +136,12 @@ public partial class App
             name().Text = "期間逆転"; Find<DateInputBox>(root, "CategoryFrom").Text = server.Today.AddDays(1).ToString("yyyy/MM/dd"); Find<DateInputBox>(root, "CategoryTo").Text = server.Today.ToString("yyyy/MM/dd");
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible);
             Check(server.Writes.Count == before, "科目期間逆転は送信前に拒否");
-            name().Text = "再試行"; Find<DateInputBox>(root, "CategoryFrom").Text = "不正"; Find<DateInputBox>(root, "CategoryTo").Text = "";
+            name().Text = "再試行";
+            await CheckMasterPeriod(root, "Category", () => CategoryFooter(root, true), () => fixture.Requests.Count);
+            Check(Find<TextBlock>(root, "CategoryPeriodError").Visibility == Visibility.Visible, "科目：形式修正は既存の期間前後エラーを消さない");
             ChooseCategory(root, "CategoryIncome", "Income"); ChooseCategory(root, "CategoryTax", "Exempt");
             server.LoseCreateResponse = true; await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => Find<TextBlock>(root, "CategorySaveError").Visibility == Visibility.Visible);
-            Check(name().Text == "再試行" && Find<DateInputBox>(root, "CategoryFrom").Text == "", "応答喪失は入力保持、不正任意日付は空欄に補完");
+            Check(name().Text == "再試行" && Find<DateInputBox>(root, "CategoryFrom").Text == "", "応答喪失は入力と意図的な空欄を保持");
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));
             Check(server.Writes[^1].Body == server.Writes[^2].Body && server.Rows.Count(r => r.Name == "再試行") == 1 && server.Reads == 1, "応答喪失後は同じrequestIdと本文で重複作成を防止");
             created = server.Rows.Single(r => r.Name == "再試行"); SelectCategoryRow(root, created.CategoryId); await OpenCategoryDialog(root, "EditCategoryButton");
@@ -153,6 +155,8 @@ public partial class App
             await InvokeAsync(() => (Button)Find<InfoBar>(root, "CategoryConflict").ActionButton);
             await Wait(() => name().Text == "最新名" && CategoryDialogFor(root).IsPrimaryButtonEnabled);
             Check(server.Reads == 2, "明示した一覧GETが成功したときだけ科目編集を初期化");
+            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), name()));
+            await CheckMasterPeriod(root, "Category", () => CategoryFooter(root, true), () => fixture.Requests.Count);
             ChooseCategory(root, "CategoryIncome", "Expense"); ChooseCategory(root, "CategoryTax", "ReducedNewspaper");
             Find<DateInputBox>(root, "CategoryFrom").Text = ""; Find<DateInputBox>(root, "CategoryTo").Text = "";
             await InvokeAsync(() => CategoryFooter(root, true)); await Wait(() => CategoryEditorClosed(root));

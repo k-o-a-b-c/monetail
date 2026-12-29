@@ -84,10 +84,11 @@ public partial class App
             await InvokeAsync(() => PaymentFooter(root, true));
             await Wait(() => Find<TextBlock>(root, "PaymentNameError").Visibility == Visibility.Visible);
             Check(server.Writes.Count == 0 && !PaymentEditorClosed(root), "100文字超の登録は近傍エラーを表示し、入力とダイアログを維持");
-            Find<TextBox>(root, "PaymentName").Text = "  登録  "; Find<DateInputBox>(root, "PaymentFrom").Text = "bad";
+            Find<TextBox>(root, "PaymentName").Text = "  登録  ";
+            await CheckMasterPeriod(root, "Payment", () => PaymentFooter(root, true), () => fixture.Requests.Count);
             server.FailSave = true; await InvokeAsync(() => PaymentFooter(root, true));
             await Wait(() => Find<TextBlock>(root, "PaymentSaveError").Visibility == Visibility.Visible);
-            Check(Find<TextBox>(root, "PaymentName").Text == "  登録  " && Find<DateInputBox>(root, "PaymentFrom").Text == "", "通信失敗は入力を保持し、不正な任意日付は空欄へ補完");
+            Check(Find<TextBox>(root, "PaymentName").Text == "  登録  " && Find<DateInputBox>(root, "PaymentFrom").Text == "", "通信失敗は入力と意図的な空欄を保持");
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));
             Check(server.Writes.Count == 2 && server.Writes[0].Body == server.Writes[1].Body && server.Reads == 2,
                 "作成の通信再試行は同じrequestIdと本文を維持し、成功応答だけで一覧を更新");
@@ -106,6 +107,8 @@ public partial class App
             await InvokeAsync(() => (Button)Find<InfoBar>(root, "PaymentConflict").ActionButton);
             await Wait(() => Find<TextBox>(root, "PaymentName").Text == "最新名" && PaymentDialogFor(root).IsPrimaryButtonEnabled);
             Check(server.Reads == 3, "通常の対象GETから編集を開き直す");
+            await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Find<TextBox>(root, "PaymentName")));
+            await CheckMasterPeriod(root, "Payment", () => PaymentFooter(root, true), () => fixture.Requests.Count);
             await InvokeAsync(() => PaymentFooter(root, true)); await Wait(() => PaymentEditorClosed(root));
             SelectPaymentRow(root, server.ActiveId); await OpenPaymentDialog(root, "DeletePaymentButton");
             Check(PaymentDialogFor(root).DefaultButton == ContentDialogButton.Close && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("父") && Find<TextBlock>(root, "PaymentDeleteNotice").Text.Contains("最新名"),

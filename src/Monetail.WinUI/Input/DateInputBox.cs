@@ -5,7 +5,7 @@ using Monetail.Windows.Client.Input;
 namespace Monetail.WinUI.Input;
 
 /// <summary>補完は既存Clientを使い、入力中の文字列は確定まで変更しない。</summary>
-public sealed class DateInputBox : TextBox
+public class DateInputBox : TextBox
 {
     public static readonly DependencyProperty AllowEmptyProperty = DependencyProperty.Register(
         nameof(AllowEmpty), typeof(bool), typeof(DateInputBox), new PropertyMetadata(true));
@@ -28,9 +28,11 @@ public sealed class DateInputBox : TextBox
         LostFocus += (_, _) =>
         {
             if (SuppressCompletion || IsReadOnly || !IsEnabled || leavingForCancellation) return;
-            Complete();
+            CompleteOnBlur();
         };
     }
+
+    protected virtual void CompleteOnBlur() => Complete();
 
     public DateOnly? Complete()
     {

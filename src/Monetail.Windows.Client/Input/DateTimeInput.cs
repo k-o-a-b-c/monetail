@@ -6,7 +6,19 @@ namespace Monetail.Windows.Client.Input;
 public static class DateTimeInput
 {
     public static DateOnly? NormalizeDate(string text, bool allowEmpty, DateOnly today) =>
-        ReadDate(NormalizeCharacters(text), today) ?? (allowEmpty ? null : today);
+        TryNormalizeDate(text, allowEmpty, today, out var value) ? value : allowEmpty ? null : today;
+
+    public static bool TryNormalizeDate(string text, bool allowEmpty, DateOnly today, out DateOnly? value)
+    {
+        var normalized = NormalizeCharacters(text);
+        if (normalized.Length == 0)
+        {
+            value = allowEmpty ? null : today;
+            return true;
+        }
+        value = ReadDate(normalized, today);
+        return value.HasValue;
+    }
 
     public static TimeOnly? NormalizeTime(string text, bool allowEmpty) =>
         ReadTime(NormalizeCharacters(text)) ?? (allowEmpty ? null : TimeOnly.MinValue);

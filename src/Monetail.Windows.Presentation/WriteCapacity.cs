@@ -18,14 +18,15 @@ internal sealed class WriteCapacity
     public void Reset() => rejectedBytes = null;
     public bool Allows(int bytes) => rejectedBytes is not int limit || bytes < limit && bytes <= BusinessWriteSize.MaximumBytes;
 
-    public bool AllowsMaster(Func<int> measure)
+    public bool AllowsMaster(string from, string to, Func<DateOnly?, DateOnly?, int> measure)
     {
-        try { return Allows(measure()); }
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (!DateTimeInput.TryNormalizeDate(from, true, today, out var start) ||
+            !DateTimeInput.TryNormalizeDate(to, true, today, out var end)) return false;
+        try { return Allows(measure(start, end)); }
         catch (Exception error) when (error is PersonInputException or CategoryInputException or PaymentMethodInputException)
         {
             return false;
         }
     }
-
-    public static DateOnly? Date(string input) => DateTimeInput.NormalizeDate(input, true, DateOnly.FromDateTime(DateTime.Today));
 }

@@ -10,6 +10,7 @@ public sealed partial class CategoryEditorDialog : ContentDialog
 
     private readonly FormKeyboard keyboard;
     private bool suspended;
+    private readonly MasterPeriodPosition periodPosition;
     public CategoryEditorDialog(CategoriesManagementViewModel model)
     {
         ViewModel = model;
@@ -17,13 +18,14 @@ public sealed partial class CategoryEditorDialog : ContentDialog
         SingleLineTextPaste.Attach(CategoryName);
         CategoryFrom.IsCancellationTarget = CategoryTo.IsCancellationTarget = focused => focused is Button button && Equals(button.Content, CloseButtonText);
         keyboard = FormKeyboard.ForDialog(this, SaveShortcutAsync, CategoryName, CategoryFrom, CategoryTo);
+        periodPosition = new(this, CategoryFrom, CategoryTo, CategoryEditorContent);
     }
 
     private void CategoryDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
         suspended = false;
         CategoryFrom.SuppressCompletion = CategoryTo.SuppressCompletion = false;
-        if (!ViewModel.IsDeleting)
+        if (!periodPosition.Open() && !ViewModel.IsDeleting)
             CategoryName.Focus(FocusState.Programmatic);
     }
 
@@ -70,7 +72,11 @@ public sealed partial class CategoryEditorDialog : ContentDialog
         }
         if (!ViewModel.CanSave)
             return false;
-        var saved = await ViewModel.SaveEditorAsync(CategoryFrom.Complete(), CategoryTo.Complete());
+        DateOnly? from = null, to = null;
+        if (!ViewModel.IsDeleting && !ViewModel.RecoveryReadOnly &&
+            !MasterPeriodBox.TryCompletePeriod(CategoryFrom, CategoryTo, out from, out to))
+            return false;
+        var saved = await ViewModel.SaveEditorAsync(from, to);
         if (!saved && !suspended && ViewModel.InputError?.Field is { } field)
         {
             Control target = field switch
@@ -97,6 +103,7 @@ public sealed partial class CategoryEditorDialog : ContentDialog
     // 401のPrimaryButton deferral中にShowAsyncの完了を待たない。
     public void Suspend()
     {
+        periodPosition.Suspend();
         suspended = true;
         CategoryFrom.SuppressCompletion = CategoryTo.SuppressCompletion = true;
         Hide();
