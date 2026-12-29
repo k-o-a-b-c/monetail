@@ -75,7 +75,8 @@ public partial class App
                 await Wait(() => Find<InfoBar>(root, "ErrorNotice").IsOpen && Equals(TransferRuntime("busy"), false));
                 Check(ReferenceEquals(ManagementFeature(root), feature) && ReferenceEquals(navigation.SelectedItem, originalItem) &&
                     list.Items.Cast<object>().SequenceEqual(order) && ReferenceEquals(selected, list.SelectedItem) &&
-                    fixture.Tokens.Current is not null && fixture.Requests.Skip(beforeDeparture).SequenceEqual(new[] { "/auth/logout" }),
+                    fixture.Tokens.Current is not null &&
+                    fixture.Requests.Skip(beforeDeparture).SequenceEqual(new[] { "/auth/me", "/auth/logout" }),
                     "ログアウト通信失敗では編集中の画面と認証を維持する");
             }
             var opened = fixture.Requests.Count(path => path.EndsWith("/open", StringComparison.Ordinal));
