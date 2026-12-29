@@ -550,7 +550,7 @@ public partial class App
     }
     private static bool ParticipantEditorClosed(FrameworkElement root) => ManagementDialogClosed(root, "ParticipantDialog");
     private static async Task WaitParticipantDialogReady(FrameworkElement root) => await Wait(() => !ParticipantEditorClosed(root) &&
-        Find<ContentDialog>(root, "ParticipantDialog").IsLoaded && Find<ContentControl>(root, "Operations").IsEnabled &&
+        DialogInputReady(Find<ContentDialog>(root, "ParticipantDialog")) && Find<ContentControl>(root, "Operations").IsEnabled &&
         All(Find<ContentDialog>(root, "ParticipantDialog")).OfType<Button>().Any(b => InvokeTargetReady(b) &&
             Equals(b.Content, Find<ContentDialog>(root, "ParticipantDialog").PrimaryButtonText)));
     private static Button ParticipantDialogAction(FrameworkElement root, string name, bool primary)

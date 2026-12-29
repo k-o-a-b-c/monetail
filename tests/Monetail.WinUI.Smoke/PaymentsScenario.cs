@@ -19,7 +19,7 @@ public partial class App
         .First(b => Equals(b.Content, save ? PaymentDialogFor(root).PrimaryButtonText : PaymentDialogFor(root).CloseButtonText));
     private static bool PaymentEditorClosed(FrameworkElement root) => ManagementDialogClosed(root, "PaymentDialog");
     private static async Task PaymentDialogReady(FrameworkElement root) => await Wait(() => !PaymentEditorClosed(root) &&
-        PaymentDialogFor(root).IsLoaded && Find<ContentControl>(root, "Operations").IsEnabled && All(PaymentDialogFor(root)).OfType<Button>().Any(b => b.IsLoaded && b.XamlRoot is not null && Equals(b.Content, PaymentDialogFor(root).CloseButtonText)));
+        DialogInputReady(PaymentDialogFor(root)) && Find<ContentControl>(root, "Operations").IsEnabled && All(PaymentDialogFor(root)).OfType<Button>().Any(b => b.IsLoaded && b.XamlRoot is not null && Equals(b.Content, PaymentDialogFor(root).CloseButtonText)));
     private async Task<FrameworkElement> OpenPaymentsWindow(SyntheticConnection fixture, PaymentServer server)
     {
         fixture.HasPreviousLedger = true;
@@ -33,11 +33,9 @@ public partial class App
         await Wait(() => server.Reads == 2 && Find<ListView>(root, "PaymentsList").Items.Count == 2 && Find<ListView>(root, "PaymentsList").IsLoaded);
         await Settle(); return root;
     }
-    private static async Task OpenPaymentDialog(FrameworkElement root, string button, bool waitForOpened = false)
+    private static async Task OpenPaymentDialog(FrameworkElement root, string button)
     {
         await InvokeAsync(() => Find<Button>(root, button));
-        if (waitForOpened)
-            await WaitMasterInputDialogOpened(PaymentDialogFor(root));
         await PaymentDialogReady(root);
     }
     private static void ChoosePaymentOwner(FrameworkElement root, Guid owner)
@@ -71,7 +69,7 @@ public partial class App
             Check(!Find<Button>(root, "EditPaymentButton").IsEnabled && !Find<Button>(root, "DeletePaymentButton").IsEnabled, "未選択の編集と削除は無効");
             window!.AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32(900, 620)); await Settle();
             Check(list.ActualHeight > 0 && list.ActualWidth > 0, "支払方法一覧は狭いウィンドウでもスクロール領域を保持");
-            await OpenPaymentDialog(root, "AddPaymentButton", waitForOpened: true);
+            await OpenPaymentDialog(root, "AddPaymentButton");
             await Wait(() => FitsHorizontally(Find<TextBox>(root, "PaymentName"), Find<ScrollViewer>(root, "PaymentEditorContent")));
             Check(FitsHorizontally(Find<DateInputBox>(root, "PaymentTo"), Find<ScrollViewer>(root, "PaymentEditorContent")), "支払方法の名称と日付入力はダイアログ幅に収まる");
             Check(Find<ComboBox>(root, "PaymentOwnerChoice").SelectedIndex == -1 && !PaymentDialogFor(root).IsPrimaryButtonEnabled,
@@ -110,7 +108,7 @@ public partial class App
                 "登録した評価額属性を事前照会なしで編集欄に表示");
             await InvokeAsync(() => PaymentFooter(root, false)); await Wait(() => PaymentEditorClosed(root));
             SelectPaymentRow(root, server.ActiveId);
-            await OpenPaymentDialog(root, "EditPaymentButton", waitForOpened: true);
+            await OpenPaymentDialog(root, "EditPaymentButton");
             Check(Find<ComboBox>(root, "PaymentOwnerChoice").Visibility == Visibility.Collapsed && Find<TextBlock>(root, "PaymentOwnerName").Text == "父",
                 "編集の所有者は読み取り専用の人物名");
             Find<TextBox>(root, "PaymentName").Text = "未保存の名前"; server.RowConflict = true; await InvokeAsync(() => PaymentFooter(root, true));

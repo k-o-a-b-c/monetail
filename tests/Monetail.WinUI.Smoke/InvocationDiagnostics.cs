@@ -54,38 +54,100 @@ public partial class App
         TraceInvocation($"invoke={sequence}; phase=returned");
     }
 
-    private static Task InvokeAsync(Func<Button> resolve, [CallerFilePath] string caller = "", [CallerLineNumber] int line = 0)
+    private static async Task InvokeAsync(Func<Button> resolve, [CallerFilePath] string caller = "", [CallerLineNumber] int line = 0)
     {
         if (Environment.CurrentManagedThreadId != uiThreadId) throw new InvocationRejectedException("wrong_thread");
         // 待機の各回で現在の対象を取得し、検証とInvokeを同じUIターンで実行する。
         // 共通Waitの15秒上限は変えず、一度Invokeした操作を再送しない。
-        return Wait(() =>
+        DialogDisplay? opening = null;
+        await Wait(() =>
         {
             var target = resolve();
             if (!InvokeTargetReady(target)) return false;
+            var app = (App)Current;
+            var root = target.XamlRoot;
+            var before = app.DialogForInput(root);
+            if (before is not null && ObserveDialog(before).Opening && All(before).Contains(target))
+                return false;
             Invoke(target, caller, line);
+            var after = app.DialogForInput(root);
+            if (after is not null && !ReferenceEquals(before, after))
+                opening = ObserveDialog(after, newDisplay: true);
             return true;
         });
+        if (opening is not null)
+            await Wait(() => !opening.Opening);
     }
 
-    private static readonly ConditionalWeakTable<ContentDialog, object> observedDialogs = new();
+    // スモークの実Windowが持つ表示参照を使用する。フッター名・入力値・フォーカスから推測しない。
+    private ContentDialog? DialogForInput(XamlRoot? host)
+    {
+        if (window?.Content is not FrameworkElement root || host is null || !ReferenceEquals(root.XamlRoot, host))
+            return null;
+        if (TransferRuntime("orderLeaveDialog") is ContentDialog departure)
+            return departure;
+        if (CurrentReceiptPage is { } receipt) return EditorConfirmation(receipt);
+        if (CurrentTransferPage is { } transfer) return EditorConfirmation(transfer);
+        var feature = ManagementFeature(root);
+        if (feature?.GetType().GetField("dialog", System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance)?.GetValue(feature) is ContentDialog management)
+            return management;
+        return (ContentDialog?)LedgerDialog<Monetail.WinUI.Views.Ledgers.LedgerCreateDialog>()
+            ?? (ContentDialog?)LedgerDialog<Monetail.WinUI.Views.Ledgers.LedgerRenameDialog>()
+            ?? LedgerDialog<Monetail.WinUI.Views.Ledgers.LedgerDeleteDialog>();
+    }
+
+    private sealed class DialogDisplay
+    {
+        internal bool Opening;
+        internal bool Closed;
+    }
+
+    private static readonly ConditionalWeakTable<ContentDialog, DialogDisplay> observedDialogs = new();
     private static void ObserveDialogs(FrameworkElement root)
     {
         foreach (var name in new[] { "ReceiptConfirmationDialog", "TransferConfirmationDialog" })
             if (root.FindName(name) is ContentDialog dialog)
                 ObserveDialog(dialog);
     }
-    private static void ObserveDialog(ContentDialog dialog)
+    private static bool DialogInputReady(ContentDialog dialog)
     {
-        if (observedDialogs.TryGetValue(dialog, out _))
-            return;
-        observedDialogs.Add(dialog, new());
+        var display = ObserveDialog(dialog);
+        return dialog.IsLoaded && !display.Opening && !display.Closed;
+    }
+
+    private static DialogDisplay ObserveDialog(ContentDialog dialog, bool newDisplay = false)
+    {
+        if (observedDialogs.TryGetValue(dialog, out var display))
+            return display;
+        // 呼出し前後で新しく現れた表示は、そのUIターンのうちに購読する。
+        // 遅れて初観測したLoaded済みの表示に、過去のOpenedを要求しない。
+        display = new DialogDisplay { Opening = newDisplay || !dialog.IsLoaded };
+        observedDialogs.Add(dialog, display);
         var id = RuntimeHelpers.GetHashCode(dialog);
         var name = dialog.Name;
         TraceInvocation($"dialog={name}; id={id}; event=observed; loaded={dialog.IsLoaded}");
-        dialog.Opened += (_, _) => TraceInvocation($"dialog={name}; id={id}; event=opened");
+        // 認証復帰で同じオブジェクトを再表示する場合だけ、新しい表示回に切り替える。
+        dialog.Loading += (_, _) =>
+        {
+            if (!display.Closed) return;
+            display.Closed = false;
+            display.Opening = true;
+        };
+        dialog.Opened += (_, _) =>
+        {
+            display.Opening = false;
+            display.Closed = false;
+            TraceInvocation($"dialog={name}; id={id}; event=opened");
+        };
         dialog.Closing += (_, _) => TraceInvocation($"dialog={name}; id={id}; event=closing");
-        dialog.Closed += (_, _) => TraceInvocation($"dialog={name}; id={id}; event=closed");
+        dialog.Closed += (_, _) =>
+        {
+            display.Opening = false;
+            display.Closed = true;
+            TraceInvocation($"dialog={name}; id={id}; event=closed");
+        };
+        return display;
     }
 
     private async Task CheckInvocationGuards(FrameworkElement root)

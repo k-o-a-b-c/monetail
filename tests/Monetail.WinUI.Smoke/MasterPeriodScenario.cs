@@ -8,23 +8,6 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    // 最新一覧の実ボタンで直接開く日付検証だけに使用。Invoke直後の同じUIターンで購読する。
-    // 最初の欄にはOpened前にもフォーカスが入るため、欄の一致を完了条件にしない。
-    private static async Task WaitMasterInputDialogOpened(ContentDialog dialog)
-    {
-        var opened = false;
-        void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) => opened = true;
-        dialog.Opened += OnOpened;
-        try
-        {
-            await Wait(() => opened);
-        }
-        finally
-        {
-            dialog.Opened -= OnOpened;
-        }
-    }
-
     private async Task CheckMasterPeriod(FrameworkElement root, string prefix, Func<Button> save, Func<int> requests)
     {
         var from = Find<MasterPeriodBox>(root, prefix + "From");

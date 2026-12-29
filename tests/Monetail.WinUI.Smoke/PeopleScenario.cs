@@ -57,7 +57,6 @@ public partial class App
 
             list.SelectedIndex = 0;
             await InvokeAsync(() => add);
-            await WaitMasterInputDialogOpened(Find<ContentDialog>(root, "PersonDialog"));
             name().Text = new string('あ', 101);
             await InvokeAsync(() => Save());
             await Wait(() => Find<TextBlock>(root, "PersonNameError").Visibility == Visibility.Visible);
@@ -107,7 +106,6 @@ public partial class App
 
             list.SelectedIndex = 0;
             await InvokeAsync(() => edit);
-            await WaitMasterInputDialogOpened(Find<ContentDialog>(root, "PersonDialog"));
             Check(name().Text == "父" && server.Reads == reads, "人物編集は一覧の名前・期間・版を使い追加取得しない");
             await Wait(() => ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), name()));
             await CheckMasterPeriod(root, "PersonValid", Save, () => fixture.Requests.Count);

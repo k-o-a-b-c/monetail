@@ -116,7 +116,7 @@ public partial class App
     }
     private async Task ConfirmTransfer(FrameworkElement root, ContentDialogResult action)
     {
-        await Wait(() => EditorDialog(root, "TransferConfirmationDialog") is { IsLoaded: true } && TransferDialogFooter(root, action).IsLoaded);
+        await Wait(() => EditorDialog(root, "TransferConfirmationDialog") is { } modal && DialogInputReady(modal) && TransferDialogFooter(root, action).IsLoaded);
         await InvokeAsync(() => TransferDialogFooter(root, action));
         await Wait(() => !(CurrentTransferPage?.HasDialog ?? false));
     }

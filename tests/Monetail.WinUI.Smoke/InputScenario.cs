@@ -107,10 +107,11 @@ public partial class App
                 XamlRoot = panel.XamlRoot };
             var dialogSaves = 0;
             var dialogKeyboard = FormKeyboard.ForDialog(dialog, () => { dialogSaves++; return Task.CompletedTask; }, dialogName, dialogDate);
+            var display = ObserveDialog(dialog, newDisplay: true);
             var showing = dialog.ShowAsync();
             try
             {
-                await Wait(() => dialog.IsLoaded && dialogDate.ActualWidth > 0);
+                await Wait(() => DialogInputReady(dialog) && dialogDate.ActualWidth > 0);
                 var primary = All(dialog).OfType<Button>().Single(button => Equals(button.Content, dialog.PrimaryButtonText));
                 dialogDate.Focus(FocusState.Keyboard);
                 dialogDate.Text = "20260401";
@@ -126,6 +127,15 @@ public partial class App
                     "ダイアログの保存不可状態はCtrl+Enterでも尊重する");
             }
             finally { dialog.Hide(); await showing; }
+            Check(display.Closed && !DialogInputReady(dialog), "閉じたダイアログを前回のOpenedで操作しない");
+            var reopened = dialog.ShowAsync();
+            try
+            {
+                await Wait(() => DialogInputReady(dialog));
+                Check(ReferenceEquals(display, ObserveDialog(dialog)) && !display.Closed && !display.Opening,
+                    "同一ダイアログの再表示はその回のOpened後に操作でき、表示中の再観測では再待機しない");
+            }
+            finally { dialog.Hide(); await reopened; }
         }
         finally { inputWindow.Close(); }
     }
