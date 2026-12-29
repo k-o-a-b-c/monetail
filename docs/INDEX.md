@@ -119,7 +119,7 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 | W-1 | ClientのAPI契約・Domain利用・通信・権限・キャッシュ・復帰の整合。[実装済み業務操作の受信境界と送信前の容量確認](specs/api/implementation/http.md#clientの通信制限dec-398)を統一。参加者変更の保存直後に権限再確認で認証が切れた場合も、保存要求を繰り返さず復帰する |
 | W-2 | Shell/MainWindow・ナビゲーション・共通入力・一覧・通知・ダイアログ・画面寿命の整理 |
 | W-3 | 接続・認証・家計簿一覧・作成・選択・切替・管理。家計簿一覧の4操作はView／Presentationへ分離済み。残る範囲は[画面台帳](specs/winui/screen-inventory.md) |
-| W-4 | 人物・科目・支払方法・参加者・招待管理。3マスタの任意期間・操作通知、参加者・招待の失権時の復帰、[支払方法追加の失権時の終了](https://github.com/k-o-a-b-c/monetail/pull/565)まで対応。次はW-5記録ホーム。実機等の未確認範囲は[画面台帳](specs/winui/screen-inventory.md)を参照 |
+| W-4 | 人物・科目・支払方法・参加者・招待管理。3マスタの任意期間・操作通知、参加者・招待の失権時の復帰、[支払方法追加中の権限変更](https://github.com/k-o-a-b-c/monetail/pull/565)まで対応。次はW-5記録ホーム。実機等の未確認範囲は[画面台帳](specs/winui/screen-inventory.md)を参照 |
 | W-5 | 記録ホームの3一覧・共通フィルター・選択・表示位置 |
 | W-6 | レシートの全体保存・削除・編集・履歴候補・自動補完 |
 | W-7 | 振替の画面仕様適合 |

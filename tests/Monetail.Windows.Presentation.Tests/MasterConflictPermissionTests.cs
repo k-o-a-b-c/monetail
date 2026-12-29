@@ -121,9 +121,13 @@ public sealed class MasterConflictPermissionTests
     public async Task PaymentCreateWithoutAnOwnerEndsOnlyOnConfirmedLoss(string role, bool mapped, bool denied)
     {
         var owner = new PersonInfo(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
-        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException("通信は不要"));
+        var people = new PeopleInfo([owner], Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(owner.PersonId, Guid.NewGuid())]);
+        using var fixture = new ManagementTestContext(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments));
         using var vm = new PaymentMethodsManagementViewModel(fixture.Context);
-        vm.Apply(new PaymentMethodsInfo([], [new(owner.PersonId, Guid.NewGuid())]));
+        await vm.LoadAsync(default);
+        Assert.Equal(2, fixture.Requests.Count);
         await vm.AddCommand.ExecuteAsync(null);
         vm.Name = "入力中";
         Assert.Null(vm.ChosenOwner);
@@ -137,8 +141,16 @@ public sealed class MasterConflictPermissionTests
         fixture.SetPermissions(role, mapped ? owner.PersonId : null);
         Assert.Equal(denied, vm.RecoveryReadOnly);
         Assert.Equal(denied, vm.SaveError is not null);
-        Assert.Null(vm.ChosenOwner);
-        Assert.False(vm.CanSave);
+        var fixedToSelf = role == "Editor" && mapped;
+        Assert.Equal(fixedToSelf ? owner.PersonId : (Guid?)null, vm.ChosenOwner);
+        Assert.Equal(fixedToSelf, vm.CanSave);
+        if (denied)
+        {
+            fixture.SetPermissions("Editor", owner.PersonId);
+            Assert.True(vm.RecoveryReadOnly);
+            Assert.Null(vm.ChosenOwner);
+            Assert.False(vm.CanSave);
+        }
         fixture.SetPermissions("Admin", null);
         Assert.Equal(denied, vm.RecoveryReadOnly);
         Assert.Equal("入力中", vm.Name);
@@ -148,7 +160,42 @@ public sealed class MasterConflictPermissionTests
         Assert.Equal(!denied, vm.CanSave);
         if (denied)
             Assert.False(await vm.SaveEditorAsync(null, null));
-        Assert.Empty(fixture.Requests);
+        Assert.Equal(2, fixture.Requests.Count); // 初期一覧以外の通信はない。
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
+    [Fact]
+    public async Task MappedEditorWaitsForTheActualOwnerAndNeverRetargetsAChosenOwner()
+    {
+        var other = new PersonInfo(Guid.NewGuid(), "別の人物", null, null, Guid.NewGuid());
+        var mine = new PersonInfo(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
+        var people = new PeopleInfo([other], Guid.NewGuid());
+        var payments = new PaymentMethodsInfo([], [new(other.PersonId, Guid.NewGuid())]);
+        using var fixture = new ManagementTestContext(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/people", StringComparison.Ordinal) ? Json(people) : Json(payments));
+        using var vm = new PaymentMethodsManagementViewModel(fixture.Context);
+        await vm.LoadAsync(default);
+        await vm.AddCommand.ExecuteAsync(null);
+        vm.Name = "入力を維持";
+        fixture.SetPermissions("Editor", mine.PersonId);
+        Assert.Null(vm.ChosenOwner);
+        Assert.False(vm.CanSave);
+        Assert.False(vm.RecoveryReadOnly);
+        Assert.Equal(2, fixture.Requests.Count);
+
+        people = people with { People = [other, mine] };
+        payments = payments with { OwnerOrderRevisions = [.. payments.OwnerOrderRevisions, new(mine.PersonId, Guid.NewGuid())] };
+        await vm.LoadAsync(default);
+        Assert.Equal(mine.PersonId, vm.ChosenOwner);
+        Assert.True(vm.CanSave);
+        Assert.Equal("入力を維持", vm.Name);
+
+        fixture.SetPermissions("Editor", other.PersonId);
+        fixture.SetPermissions("Editor", mine.PersonId);
+        Assert.Equal(mine.PersonId, vm.ChosenOwner);
+        Assert.True(vm.RecoveryReadOnly);
+        Assert.False(vm.CanSave);
+        Assert.Equal(4, fixture.Requests.Count);
         Assert.Equal(0, fixture.PermissionReads);
     }
 

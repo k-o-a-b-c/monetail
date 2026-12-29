@@ -227,12 +227,23 @@ public partial class App
         var fresh = Find<TextBox>(root, "PaymentName");
         Check(!fresh.IsReadOnly && fresh.Text == "" && Find<ComboBox>(root, "PaymentOwnerChoice").SelectedIndex == -1,
             "閉じて新しく追加したときだけ未選択・空欄から開始できる");
-        ChoosePaymentOwner(root, server.Mine);
         fresh.Text = "新しく追加";
+        var freshValuation = Find<CheckBox>(root, "PaymentHasValuation");
+        freshValuation.IsChecked = true;
+        requests = fixture.Requests.Count;
+        server.Role = "Editor";
+        await context.Api.GetLedgerAsync(context.LedgerId);
+        await Wait(() => Find<ComboBox>(root, "PaymentOwnerChoice").Visibility == Visibility.Collapsed);
+        Check(Find<TextBlock>(root, "PaymentOwnerName").Text == "父" && !fresh.IsReadOnly && fresh.Text == "新しく追加" &&
+            freshValuation.IsEnabled && freshValuation.IsChecked == true && PaymentDialogFor(root).IsPrimaryButtonEnabled &&
+            fixture.Requests.Skip(requests).SequenceEqual(new[] { fixture.LedgerDetailsPath }) && server.Writes.Count == 0,
+            "未選択のまま本人対応Editorになると、本人に固定し、入力と登録を維持して追加通信しない");
         await InvokeAsync(() => PaymentFooter(root, true));
         await Wait(() => PaymentEditorClosed(root));
-        Check(server.Writes.Count == 1 && server.Rows.Any(row => row.Name == "新しく追加"),
-            "新規に開始した追加だけが1回保存される");
+        Check(server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Post &&
+            server.Rows.Any(row => row.OwnerPersonId == server.Mine && row.Name == "新しく追加" && row.HasValuation) &&
+            fixture.Requests.Skip(requests).SequenceEqual(new[] { fixture.LedgerDetailsPath, fixture.LedgerDetailsPath + "/payment-methods" }),
+            "新規に開始した追加だけが、本人所有の入力内容で1回保存される");
     }
     private async Task CheckPaymentNameMultilinePaste(FrameworkElement root)
     {

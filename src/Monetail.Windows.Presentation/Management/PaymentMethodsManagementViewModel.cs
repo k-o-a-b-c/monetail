@@ -104,6 +104,8 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
     [ObservableProperty]
     public partial PersonRow? SelectedOwner { get; set; }
     public Guid? ChosenOwner => Editing?.OwnerPersonId ?? (creationUncertain ? Creation?.OwnerPersonId : SelectedOwner?.Person.PersonId);
+    private PersonRow? InitialCreationOwner => Context.Permissions is { CurrentRole: LedgerRole.Editor, MyPersonId: { } id }
+        ? Owners.FirstOrDefault(row => row.Person.PersonId == id) : null;
     public bool ChooseOwner => Editing is null && IsAdmin && !RecoveryReadOnly;
     public string OwnerName => OwnerLabel(ChosenOwner ?? Guid.Empty);
     public string OrderOwnerName { get; private set; } = "";
@@ -287,7 +289,9 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         Owners = (People?.People ?? []).Where(p => !recovery.CheckingOrder(p.PersonId) && Info?.OwnerOrderRevisions.Any(o => o.OwnerPersonId == p.PersonId) == true)
             .Select(p => new PersonRow(p, p.PersonId == Context.Permissions?.MyPersonId)).ToArray();
         OnPropertyChanged(nameof(Owners));
-        SelectedOwner = Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
+        SelectedOwner = previousOwner is null && Operation == ManagementEditorOperation.Create && !editorDenied && !creationUncertain
+            ? InitialCreationOwner
+            : Owners.FirstOrDefault(row => row.Person.PersonId == previousOwner?.Person.PersonId) ?? (HasEditor ? previousOwner : null);
         NotifyState();
     }
 
@@ -335,8 +339,7 @@ public sealed partial class PaymentMethodsManagementViewModel : ObservableObject
         creationUncertain = false;
         editorDenied = false;
         capacity.Reset();
-        SelectedOwner = person is null && Context.Permissions?.CurrentRole == LedgerRole.Editor
-            ? Owners.FirstOrDefault(row => row.Person.PersonId == Context.Permissions?.MyPersonId) : null;
+        SelectedOwner = person is null ? InitialCreationOwner : null;
         Operation = deletion ? ManagementEditorOperation.Delete : person is null ? ManagementEditorOperation.Create : ManagementEditorOperation.Edit;
         Name = person?.Name ?? "";
         HasValuation = person?.HasValuation ?? false;
