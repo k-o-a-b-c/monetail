@@ -195,6 +195,7 @@ public partial class App
         }
         await CheckRenamePermissionAfterAdditionCancelAsync();
         await CheckRenameIdentityChangeAsync();
+        await CheckEndedRenameDuringMembershipLoginAsync();
     }
 
     private async Task CheckRenamePermissionAfterAdditionCancelAsync()
@@ -237,6 +238,54 @@ public partial class App
         Check(Find<Button>(page, "EditLedgerButton").IsEnabled &&
             fixture.Requests.Skip(beforeCancel).SequenceEqual(new[] { "/ledgers" }),
             "明示再取得でAdmin権限を確認した後だけ対象家計簿の改名を再開する");
+    }
+
+    private async Task CheckEndedRenameDuringMembershipLoginAsync()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { ChoiceCount = 2 };
+        fixture.AllowOtherRename();
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        var page = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+        Find<ListView>(page, "LedgerChoices").SelectedIndex = 1;
+        await InvokeAsync(() => Find<Button>(page, "EditLedgerButton"));
+        var dialog = await RenameReadyAsync();
+        var target = dialog.Model.Target;
+        var path = $"/ledgers/{target.LedgerId:D}";
+        Find<TextBox>(dialog, "RenameText").Text = "参加喪失で終了する入力";
+        fixture.RemoveSecondMembership();
+        fixture.RejectMembershipAfterRemoval = true;
+        fixture.LedgerListGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ContentDialogClosingDeferral? closing = null;
+        dialog.Closing += (_, args) => closing ??= args.GetDeferral();
+        var before = fixture.Requests.Count;
+        try
+        {
+            await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
+            await Wait(() => fixture.Requests.Skip(before).Contains("/ledgers"));
+            Check(page.HasRowDialog && !page.RenameClosing.IsCompleted &&
+                fixture.Requests.Skip(before).SequenceEqual(new[] { path, path, "/ledgers" }),
+                "改名PATCHと個別GETの404で操作を終了し、ダイアログの閉鎖中に所属一覧だけを取得する");
+            fixture.LedgerListGate.SetResult(true);
+            await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+        }
+        finally
+        {
+            closing?.Complete();
+        }
+
+        fixture.RejoinSecondMembership();
+        fixture.RejectMembershipAfterRemoval = fixture.RejectAuthentication = false;
+        fixture.CompleteLogin = true;
+        before = fixture.Requests.Count;
+        await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+        await Wait(() => Visible(root, "LedgerChoicePage") && Equals(TransferRuntime("busy"), false));
+        await fixture.CallbackTask!;
+        var restored = Find<LedgerChoiceView>(root, "LedgerChoicePage");
+        Check(restored.Ledgers.Any(row => row.LedgerId == target.LedgerId) && restored.SelectedId is null &&
+            !restored.HasRowDialog && fixture.RenameBodies.Count == 1 &&
+            fixture.Requests.Skip(before).Where(p => p.StartsWith("/ledgers")).SequenceEqual(new[] { "/ledgers/open-last", "/ledgers" }),
+            "一覧401の後で同じ本人が再参加しても、終了した改名の旧版・旧入力・個別GET・PATCHを復元しない");
     }
 
     private async Task CheckRenameIdentityChangeAsync()
