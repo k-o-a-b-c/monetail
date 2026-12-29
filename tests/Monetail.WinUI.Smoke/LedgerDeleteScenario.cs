@@ -13,10 +13,10 @@ public partial class App
 {
     private async Task<LedgerDeleteDialog> DeleteReadyAsync()
     {
-        await Wait(() => TransferRuntime("deleteDialog") is LedgerDeleteDialog { IsLoaded: true } dialog &&
+        await Wait(() => LedgerDialog<LedgerDeleteDialog>() is LedgerDeleteDialog { IsLoaded: true } dialog &&
             All(dialog).OfType<Button>().Any(button => button.IsLoaded && Equals(button.Content, dialog.CloseButtonText)) &&
             Equals(TransferRuntime("busy"), false));
-        return (LedgerDeleteDialog)TransferRuntime("deleteDialog")!;
+        return LedgerDialog<LedgerDeleteDialog>()!;
     }
 
     private async Task CheckLedgerDeleteAsync()
@@ -66,7 +66,7 @@ public partial class App
             if (mode == "conflict")
             {
                 await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
-                await Wait(() => TransferRuntime("deleteDialog") is null);
+                await Wait(() => LedgerDialog<LedgerDeleteDialog>() is null);
                 Check(fixture.Requests.Count == before && page.SelectedId == target.LedgerId, "取消は対象を維持しDELETEしない");
                 await InvokeAsync(() => remove);
                 dialog = await DeleteReadyAsync();
@@ -110,7 +110,7 @@ public partial class App
                 Check(!dialog.IsPrimaryButtonEnabled && retry.Visibility == Visibility.Collapsed && fixture.DeleteRevisions.Count == 1,
                     "権限確認の再試行はGETだけで、降格を確認した旧削除操作は再開しない");
                 await InvokeAsync(() => LedgerSwitchFooter(dialog, false));
-                await Wait(() => TransferRuntime("deleteDialog") is null);
+                await Wait(() => LedgerDialog<LedgerDeleteDialog>() is null);
                 Check(!remove.IsEnabled && page.SelectedId == target.LedgerId, "一覧にも降格を反映する");
                 continue;
             }
@@ -118,7 +118,7 @@ public partial class App
             {
                 fixture.RemoveFirstMembership();
                 await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
-                await Wait(() => TransferRuntime("deleteDialog") is null && Equals(TransferRuntime("busy"), false));
+                await Wait(() => LedgerDialog<LedgerDeleteDialog>() is null && Equals(TransferRuntime("busy"), false));
                 Check(page.SelectedId is null && page.Ledgers.Count == 1 &&
                     fixture.Requests.Skip(before).SequenceEqual(new[] { targetPath, targetPath, "/ledgers" }) &&
                     Find<InfoBar>(root, "ErrorNotice").Message.Contains("参加していない"),
@@ -138,7 +138,7 @@ public partial class App
                 await Wait(() => Visible(root, "ManagementPage") && Equals(TransferRuntime("busy"), false));
                 await fixture.CallbackTask!;
                 Check(ReferenceEquals(page, Find<ManagementPage>(root, "ManagementPage").LedgerChoices) &&
-                    page.SelectedId is null && TransferRuntime("deleteDialog") is null && Equals(opened, TransferRuntime("currentLedger")) &&
+                    page.SelectedId is null && LedgerDialog<LedgerDeleteDialog>() is null && Equals(opened, TransferRuntime("currentLedger")) &&
                     !(Find<InfoBar>(root, "ErrorNotice") is { IsOpen: true } open && open.Message.Contains("削除結果を確認できませんでした")) &&
                     fixture.Requests.Skip(before).Where(path => path.StartsWith("/ledgers")).SequenceEqual(new[] { "/ledgers" }),
                     "削除401からは未選択の管理一覧のみ復元し、確認再表示・DELETE・開くPOSTをしない");
@@ -152,7 +152,7 @@ public partial class App
             fixture.LoseDeleteReply = mode.StartsWith("unknown");
             fixture.FailLedgerRead = mode == "unknown-list-failed";
             await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
-            await Wait(() => TransferRuntime("deleteDialog") is null && Equals(TransferRuntime("busy"), false));
+            await Wait(() => LedgerDialog<LedgerDeleteDialog>() is null && Equals(TransferRuntime("busy"), false));
             if (mode == "unknown-list-failed")
             {
                 Check(page.Ledgers.Count == 2 && !remove.IsEnabled && !Find<Button>(page, "LedgerOrderButton").IsEnabled &&
@@ -182,7 +182,7 @@ public partial class App
         fixture.LoseDeleteReply = fixture.RejectMembershipAfterRemoval = true;
         await InvokeAsync(() => LedgerSwitchFooter(dialog, true));
         await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled &&
-            TransferRuntime("deleteDialog") is null);
+            LedgerDialog<LedgerDeleteDialog>() is null);
         var targetPath = $"/ledgers/{target.LedgerId:D}";
         Check(fixture.Requests.Skip(before).Where(path => path.StartsWith("/ledgers")).SequenceEqual(new[] { targetPath, "/ledgers" }),
             "削除の応答喪失後に所属一覧の401でログインへ進む");
@@ -230,7 +230,7 @@ public partial class App
         Check(page.SelectedId is null && page.Ledgers.Count == 1 && page.Ledgers.All(row => row.LedgerId != target.LedgerId),
             $"{mode}: 再認証後は取得済みの一覧を未選択で表示する（行数={page.Ledgers.Count}、選択={page.SelectedId}）");
         var reads = fixture.Requests.Skip(before).Where(path => path.StartsWith("/ledgers")).ToArray();
-        Check(TransferRuntime("deleteDialog") is null && fixture.DeleteRevisions.SequenceEqual(new[] { target.Revision }) &&
+        Check(LedgerDialog<LedgerDeleteDialog>() is null && fixture.DeleteRevisions.SequenceEqual(new[] { target.Revision }) &&
             reads.SequenceEqual(sameOwner ? new[] { "/ledgers", "/ledgers" } : new[] { "/ledgers/open-last", "/ledgers" }),
             $"{mode}: 確認やDELETEを復元せず必要な読取のみ行う（DELETE数={fixture.DeleteRevisions.Count}、通信={string.Join(", ", reads)}）");
     }

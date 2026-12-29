@@ -11,7 +11,7 @@ public sealed partial class LedgerRenameDialog : ContentDialog
     private readonly Func<bool, Task> submit;
     private readonly FormKeyboard keyboard;
     private bool working;
-    private bool released;
+    internal bool IsReleased { get; private set; }
 
     internal LedgerRenameDialog(LedgerRenameViewModel model, Func<bool, Task> submit)
     {
@@ -25,7 +25,7 @@ public sealed partial class LedgerRenameDialog : ContentDialog
     private bool MaySubmit(bool save, bool retry) => save || retry;
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private void DialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) => RenameText.Focus(FocusState.Programmatic);
-    private void DialogClosing(ContentDialog sender, ContentDialogClosingEventArgs args) => args.Cancel = working && !released;
+    private void DialogClosing(ContentDialog sender, ContentDialogClosingEventArgs args) => args.Cancel = working && !IsReleased;
 
     private async void PrimaryClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
@@ -46,7 +46,7 @@ public sealed partial class LedgerRenameDialog : ContentDialog
 
     private async Task SubmitAsync(bool reload)
     {
-        if (working || released || keyboard.IsComposing || !(reload ? Model.CanReload : MaySubmit(Model.CanSave, Model.NeedsPermissionCheck)))
+        if (working || IsReleased || keyboard.IsComposing || !(reload ? Model.CanReload : MaySubmit(Model.CanSave, Model.NeedsPermissionCheck)))
             return;
         working = true;
         IsEnabled = false;
@@ -58,14 +58,16 @@ public sealed partial class LedgerRenameDialog : ContentDialog
         {
             working = false;
             IsEnabled = true;
-            if (!released && (Model.HasNameError || reload && !Model.IsReadOnly))
+            if (!IsReleased && (Model.HasNameError || reload && !Model.IsReadOnly))
                 RenameText.Focus(FocusState.Programmatic);
         }
     }
 
     public void Release()
     {
-        released = true;
+        if (IsReleased)
+            return;
+        IsReleased = true;
         Hide();
         Bindings.StopTracking();
     }

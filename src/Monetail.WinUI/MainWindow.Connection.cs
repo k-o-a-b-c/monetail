@@ -1,3 +1,4 @@
+using Monetail.Windows.Presentation.Management;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Sockets;
@@ -157,10 +158,11 @@ public sealed partial class MainWindow
             return;
         SuspendLedgerCreation();
         var openingFromList = selectingLedger && currentLedger is null && CurrentPage is LedgerChoiceView;
-        if ((openingFromList || OrderChoices?.Order is not null || deleteDialog is not null) &&
+        if ((openingFromList || OrderChoices?.Order is not null || OrderChoices?.Delete is not null) &&
             account is { } owner && connection.Endpoint is { } origin)
         {
-            listRecoveryOwner ??= (owner.AuthUserId, origin.Value, null);
+            listRecoveryOwner ??= (owner.AuthUserId, origin.Value,
+                OrderChoices?.Delete?.CheckingUnknownDelete == true ? LedgerDeleteViewModel.UnknownNotice : null);
             if (openingFromList)
             {
                 // 起動時一覧に復帰する。古い所属・選択は退避せず、open-lastによる自動選択もしない。
@@ -168,13 +170,10 @@ public sealed partial class MainWindow
                 OrderChoices?.Render(memberships, clearSelection: true);
             }
         }
-        if (ledgerRename is not null && account is { } editor && connection.Endpoint is { } address)
-        {
-            renameOwner ??= (editor.AuthUserId, address.Value);
-            HideRenameDialog();
-        }
-        deleteDialog?.Release();
-        var suspended = renameOwner is not null || listRecoveryOwner is not null || creationOwner is not null || SuspendWorkspaceForAuthentication();
+        if (OrderChoices is { Rename: { } rename } page && account is { } editor && connection.Endpoint is { } address)
+            renameRecovery ??= (editor.AuthUserId, address.Value, rename, page.RenameClosing);
+        OrderChoices?.CloseRowDialog();
+        var suspended = renameRecovery is not null || listRecoveryOwner is not null || creationOwner is not null || SuspendWorkspaceForAuthentication();
         account = null;
         if (!suspended)
         {
@@ -266,12 +265,8 @@ public sealed partial class MainWindow
                 ? "操作回数の上限に達しました。しばらく待って再試行してください。"
                 : "人物一覧を取得できませんでした。家計簿への参加状態と権限を確認してください。");
         }
-        catch (Exception error) when (error is ApiConnectionException or HttpRequestException or OperationCanceledException
-            or IOException or UnauthorizedAccessException or CryptographicException or SocketException)
+        catch (Exception error) when (ConnectionFailureNotice(error) is { } message)
         {
-            var message = error is IOException or UnauthorizedAccessException or CryptographicException
-                ? "設定・認証情報を読み書きできませんでした。保存先へのアクセスを確認してください。"
-                : "サーバーに接続できませんでした。接続先と通信状態を確認してください。";
             report(message);
         }
         finally
@@ -306,6 +301,15 @@ public sealed partial class MainWindow
         };
         ErrorNotice.ActionButton = retry;
     }
+
+    private static string? ConnectionFailureNotice(Exception error) => error switch
+    {
+        IOException or UnauthorizedAccessException or CryptographicException =>
+            "設定・認証情報を読み書きできませんでした。保存先へのアクセスを確認してください。",
+        ApiConnectionException or HttpRequestException or OperationCanceledException or SocketException =>
+            "サーバーに接続できませんでした。接続先と通信状態を確認してください。",
+        _ => null
+    };
 
     private void SetOperationsEnabled(bool enabled)
     {
@@ -348,8 +352,8 @@ public sealed partial class MainWindow
         try
         {
             AppWindow.Closing -= ConfirmWindowClosing;
-            deleteDialog?.Release();
-            EndLedgerRename();
+            renameRecovery = null;
+            OrderChoices?.CloseRowDialog();
             RecordPage?.Suspend();
             ReleaseAuthentication();
             EndLedgerCreation();

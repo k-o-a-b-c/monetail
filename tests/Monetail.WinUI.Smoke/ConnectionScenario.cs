@@ -599,6 +599,8 @@ public partial class App
                     throw new InvalidOperationException("改名に要求IDは不要");
                 var body = await request.Content!.ReadAsStringAsync(token);
                 RenameBodies.Add(body);
+                if (path == LedgerDetailsPath ? omitFirstMembership : omitSecondMembership)
+                    return NotFoundProblem(false);
                 using var json = JsonDocument.Parse(body);
                 var input = json.RootElement;
                 if (input.GetProperty("revision").GetGuid() != target.Revision)
@@ -684,7 +686,8 @@ public partial class App
                     return LedgerPermissionProblem(HttpStatusCode.NotFound);
                 return FailLedgerSwitch ? new(HttpStatusCode.ServiceUnavailable) : Json(second);
             }
-            if (path == $"/ledgers/{second.LedgerId:D}" && request.Method == HttpMethod.Get) return Json(second);
+            if (path == $"/ledgers/{second.LedgerId:D}" && request.Method == HttpMethod.Get)
+                return omitSecondMembership ? NotFoundProblem(false) : Json(second);
             if (path == LedgerDetailsPath && request.Method == HttpMethod.Get)
             {
                 if (LedgerPermissionFailure is { } failure)
