@@ -113,6 +113,45 @@ public sealed class MasterConflictPermissionTests
         Assert.True(vm.CanSave);
     }
 
+    [Theory]
+    [InlineData("Viewer", true, true)]
+    [InlineData("Editor", false, true)]
+    [InlineData("Editor", true, false)]
+    [InlineData("Admin", false, false)]
+    public async Task PaymentCreateWithoutAnOwnerEndsOnlyOnConfirmedLoss(string role, bool mapped, bool denied)
+    {
+        var owner = new PersonInfo(Guid.NewGuid(), "本人", null, null, Guid.NewGuid());
+        using var fixture = new ManagementTestContext(_ => throw new InvalidOperationException("通信は不要"));
+        using var vm = new PaymentMethodsManagementViewModel(fixture.Context);
+        vm.Apply(new PaymentMethodsInfo([], [new(owner.PersonId, Guid.NewGuid())]));
+        await vm.AddCommand.ExecuteAsync(null);
+        vm.Name = "入力中";
+        Assert.Null(vm.ChosenOwner);
+
+        var cache = fixture.Context.Api.Masters;
+        cache.InvalidatePermissions(cache.Capture(), fixture.Context.LedgerId, default);
+        fixture.Context.RefreshPermissions();
+        Assert.True(vm.RecoveryReadOnly);
+        Assert.True(fixture.Context.CanRetryPermissionCheck);
+
+        fixture.SetPermissions(role, mapped ? owner.PersonId : null);
+        Assert.Equal(denied, vm.RecoveryReadOnly);
+        Assert.Equal(denied, vm.SaveError is not null);
+        Assert.Null(vm.ChosenOwner);
+        Assert.False(vm.CanSave);
+        fixture.SetPermissions("Admin", null);
+        Assert.Equal(denied, vm.RecoveryReadOnly);
+        Assert.Equal("入力中", vm.Name);
+
+        // 画面の所有者選択を経由しない場合でも、終了済みの操作は保存できない。
+        vm.SelectedOwner = new PersonRow(owner, false);
+        Assert.Equal(!denied, vm.CanSave);
+        if (denied)
+            Assert.False(await vm.SaveEditorAsync(null, null));
+        Assert.Empty(fixture.Requests);
+        Assert.Equal(0, fixture.PermissionReads);
+    }
+
     [Fact]
     public async Task RegainingPaymentOwnerMappingDoesNotReopenTheLostOrder()
     {
