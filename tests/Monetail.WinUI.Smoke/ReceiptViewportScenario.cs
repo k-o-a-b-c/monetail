@@ -151,6 +151,15 @@ public partial class App
         await Settle();
         Check(reads.SequenceEqual(new[] { 0, 100, 200, 300, 400 }) && ReferenceEquals(model.SelectedItem, selected) && ReferenceEquals(list.ItemsSource, model.Rows),
             "レシートViewの実ホイールは1カーソルだけ取得し、同じ行/選択/ItemsSourceへ追記する");
+        nextPage = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await CheckRecordThumb(root, view, view.RestorePosition, list, scroll, model, reads, down: false);
+        await CheckRecordThumb(root, view, view.RestorePosition, list, scroll, model, reads, down: true);
+        gate = nextPage;
+        nextPage = null;
+        gate.SetResult(true);
+        await Wait(() => !model.IsLoading && model.Rows.Count == 600);
+        Check(reads.SequenceEqual(new[] { 0, 100, 200, 300, 400, 500 }) && ReferenceEquals(model.SelectedItem, selected),
+            "レシートの下方向ドラッグは中間表示を経て次の100件を一度だけ選択を保って追加");
         var horizontal = scroll.HorizontalOffset;
         var vertical = scroll.VerticalOffset;
         Check(horizontal > 0 && vertical > 0, "レシート一覧は縦横とも実際に移動した位置から編集へ入り、復元を検証する");
@@ -165,7 +174,7 @@ public partial class App
         scroll = All(list).OfType<ScrollViewer>().First();
         await Wait(() => Math.Abs(scroll.VerticalOffset - vertical) < 1 && Math.Abs(scroll.HorizontalOffset - horizontal) < 1);
         Check(!ReferenceEquals(oldView, view) && oldView.ViewModel is null, "入力からの復帰は旧ホームViewを解放し、新Pageで一覧位置を復元する");
-        Check(ReferenceEquals(view.ViewModel, model) && ReferenceEquals(list.SelectedItem, selected) && model.Rows.Count == 500 && reads.Count == 5,
+        Check(ReferenceEquals(view.ViewModel, model) && ReferenceEquals(list.SelectedItem, selected) && model.Rows.Count == 600 && reads.Count == 6,
             "レシート新規編集の取消は同じVM/選択と縦横位置へ戻り、一覧を再取得しない");
     }
 }

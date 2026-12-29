@@ -5,7 +5,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Views.Transfers;
 using Monetail.Windows.Client.Transport;
 using Windows.Foundation;
@@ -128,82 +127,8 @@ public partial class App
         await FinishPage(5);
 
         pageGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var bar = All(scroll).OfType<ScrollBar>().First(b => b.Orientation == Orientation.Vertical);
-        var thumb = All(bar).OfType<Thumb>().Single(t => t.Name == "VerticalThumb");
-        // 30 DIP手前では長い一覧のThumb移動量が1物理画素未満になり得る。
-        // 末尾を許さず、復元先とスクロールバーの実位置が一致してからドラッグする。
-        var targetOffset = Math.Floor(scroll.ScrollableHeight * 0.85);
-        double startOffset = -1, dragDelta = 0, pressY = 0, heldDelta = 0;
-        uint pointerId = 0;
-        var heldMoves = 0;
-        ReceiptScreenPoint start = default, end = default;
-        var pressed = false;
-        var released = false;
-        PointerEventHandler press = (_, args) =>
-        {
-            pointerId = args.Pointer.PointerId;
-            pressY = args.GetCurrentPoint(root).Position.Y;
-            pressed = true;
-        };
-        PointerEventHandler move = (_, args) =>
-        {
-            var point = args.GetCurrentPoint(root);
-            if (!pressed || args.Pointer.PointerId != pointerId || !point.Properties.IsLeftButtonPressed)
-                return;
-            heldMoves++;
-            heldDelta = point.Position.Y - pressY;
-        };
-        PointerEventHandler release = (_, args) => released |= args.Pointer.PointerId == pointerId;
-        void Drag(object sender, DragDeltaEventArgs args) => dragDelta += args.VerticalChange;
-        thumb.AddHandler(UIElement.PointerPressedEvent, press, true);
-        list.AddHandler(UIElement.PointerMovedEvent, move, true);
-        list.AddHandler(UIElement.PointerReleasedEvent, release, true);
-        thumb.DragDelta += Drag;
-        try
-        {
-            model.ViewPosition = new(scroll.HorizontalOffset, targetOffset);
-            view.RestorePosition();
-            await Wait(() => Math.Abs(scroll.VerticalOffset - targetOffset) <= 1 &&
-                Math.Abs(bar.Value - targetOffset) <= 1 && !model.IsLoading);
-            await PositionTransferPointer(root, bar, bar.ActualWidth / 2, bar.ActualHeight / 2);
-            await Wait(() => thumb.IsLoaded && thumb.ActualHeight > 0 && thumb.Opacity > 0.9);
-            start = await PositionTransferPointer(root, thumb, thumb.ActualWidth / 2, thumb.ActualHeight / 2);
-            end = TransferScreenPoint(root, bar, bar.ActualWidth / 2, bar.ActualHeight - 1);
-            startOffset = scroll.VerticalOffset;
-            if (Math.Abs(startOffset - targetOffset) > 1 || end.Y - start.Y < 10 ||
-                reads.Count != 5 || model.NextCursor != "500" || model.IsLoading)
-                throw new InvalidOperationException("垂直Thumbの操作前提が成立していません。");
-            SendTransferMouse(0x0002);
-            try
-            {
-                await Wait(() => pressed);
-                if (reads.Count != 5 || model.IsLoading)
-                    throw new InvalidOperationException("ドラッグ移動前に次ページが要求されました。");
-                // カーソル位置の書き換えではなく、ボタンを保持したまま一筆で実入力を送る。
-                // 中間点のPointerMovedが実際に届いてから終点へ進み、移動開始と追従を区別する。
-                MoveTransferMouse(start.X, start.Y + (end.Y - start.Y) / 2);
-                await Wait(() => heldDelta > 1);
-                var halfway = heldDelta;
-                MoveTransferMouse(start.X, end.Y);
-                await Wait(() => heldDelta > halfway && dragDelta > 0 && scroll.VerticalOffset > startOffset + 1);
-            }
-            finally
-            {
-                SendTransferMouse(0x0004);
-            }
-            await Wait(() => released && model.IsLoading && reads.Count == 6);
-        }
-        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException or Win32Exception)
-        {
-            throw new InvalidOperationException($"垂直Thumb: target={targetOffset}; start={startOffset}; offset={scroll.VerticalOffset}/{scroll.ScrollableHeight}; value={bar.Value}/{bar.Maximum}; point=({start.X},{start.Y})→({start.X},{end.Y}); thumb={thumb.ActualWidth}x{thumb.ActualHeight}; pressed={pressed}; heldMoves={heldMoves}; heldDelta={heldDelta}; dragDelta={dragDelta}; released={released}; cursor={model.NextCursor}; reads={string.Join(',', reads)}", error);
-        }
-        finally
-        {
-            thumb.RemoveHandler(UIElement.PointerPressedEvent, press);
-            list.RemoveHandler(UIElement.PointerMovedEvent, move);
-            list.RemoveHandler(UIElement.PointerReleasedEvent, release);
-            thumb.DragDelta -= Drag;
-        }
+        await CheckRecordThumb(root, view, view.RestorePosition, list, scroll, model, reads, down: false);
+        await CheckRecordThumb(root, view, view.RestorePosition, list, scroll, model, reads, down: true);
         await FinishPage(6);
 
         await NearEnd();
