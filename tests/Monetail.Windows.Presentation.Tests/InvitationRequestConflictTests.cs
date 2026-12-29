@@ -102,6 +102,7 @@ public sealed class InvitationRequestConflictTests
             Assert.True(model.IssueCommand.CanExecute(null));
         }
         Assert.Equal(wasUnknown ? 2 : 1, fixture.Requests.Count);
+        Assert.Equal(wasUnknown, model.InvitationNotice!.StartsWith("招待の発行結果を確認できませんでした。", StringComparison.Ordinal));
         Assert.Contains("一時的に利用できません", model.InvitationNotice);
         Assert.DoesNotContain("非公開", model.InvitationNotice);
         Assert.Equal(0, fixture.PermissionReads);
