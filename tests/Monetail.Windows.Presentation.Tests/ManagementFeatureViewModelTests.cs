@@ -542,6 +542,8 @@ public sealed class ManagementFeatureViewModelTests
         Assert.True(model.RecoveryReadOnly);
         Assert.NotNull(draft);
         Assert.Same(draft, model.Creation);
+        Assert.Contains("保存結果を確認できませんでした", model.SaveError);
+        Assert.Contains(ManagementContext.PermissionCheckFailure, model.SaveError);
         Assert.Equal(fixture.Requests[0].Body, fixture.Requests[1].Body);
         Assert.Equal(fixture.Requests[0].Key, fixture.Requests[1].Key);
 
@@ -2150,7 +2152,7 @@ public sealed class ManagementFeatureViewModelTests
             model.Apply(people);
             await model.AddCommand.ExecuteAsync(null);
             model.Name = input;
-            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly), () => model.SaveError);
         }
         else if (kind == "category")
         {
@@ -2158,7 +2160,7 @@ public sealed class ManagementFeatureViewModelTests
             model.Apply(Categories);
             await model.AddCommand.ExecuteAsync(null);
             model.Name = input;
-            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly), () => model.SaveError);
         }
         else
         {
@@ -2167,7 +2169,7 @@ public sealed class ManagementFeatureViewModelTests
             await model.AddCommand.ExecuteAsync(null);
             model.SelectedOwner = model.Owners.Single();
             model.Name = input;
-            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly));
+            await VerifyAsync(() => model.SaveEditorAsync(null, null), () => (model.PrimaryText, model.CloseText, model.Name, model.RecoveryReadOnly), () => model.SaveError);
         }
 
         static HttpResponseMessage InputProblem(HttpStatusCode status) => new(status)
@@ -2182,7 +2184,7 @@ public sealed class ManagementFeatureViewModelTests
                 System.Text.Encoding.UTF8, "application/problem+json")
         };
 
-        async Task VerifyAsync(Func<Task<bool>> save, Func<(string, string, string, bool)> buttonsAndInput)
+        async Task VerifyAsync(Func<Task<bool>> save, Func<(string, string, string, bool)> buttonsAndInput, Func<string?> notice)
         {
             var permissionReads = fixture.PermissionReads;
             Assert.False(await save());
@@ -2194,9 +2196,16 @@ public sealed class ManagementFeatureViewModelTests
             Assert.False(await save());
             Assert.Equal(("再試行", "結果未確認のまま閉じる", input, true), buttonsAndInput());
             Assert.Equal(3, writes);
+            Assert.StartsWith("保存結果を確認できませんでした。", notice());
+            if (definiteStatus is 400 or 409)
+                Assert.Equal("保存結果を確認できませんでした。", notice()); // 欄固有の理由は欄だけに示す。
+            else
+                Assert.Contains(definiteStatus == 503 ? "一時的に利用できません" : "回数", notice());
 
             Assert.False(await save());
             Assert.Equal(("", "閉じる", input, true), buttonsAndInput());
+            Assert.DoesNotContain("保存結果を確認できませんでした", notice());
+            Assert.Contains("削除", notice());
             var posts = fixture.Requests.Where(r => r.Method == HttpMethod.Post).ToArray();
             Assert.Equal(4, posts.Length);
             Assert.Equal(permissionReads, fixture.PermissionReads);

@@ -90,10 +90,17 @@ public partial class App
             name().Text = "再試行の人物";
             server.FailNextSave = true;
             await InvokeAsync(() => Save());
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "PersonSaveError").IsOpen);
             Check(name().Text == "再試行の人物" && Find<ScrollViewer>(root, "PersonEditorContent").Visibility == Visibility.Visible,
                 "人物追加の通信失敗で入力と編集画面を保持");
             var failed = server.Writes[^1].Body;
+            server.RateLimitNext = true;
+            await InvokeAsync(() => Save());
+            var unknown = Find<InfoBar>(root, "PersonSaveError");
+            await Wait(() => unknown.IsOpen && unknown.Message.Contains("上限") && Save().IsEnabled);
+            Check(unknown.Message.Contains("保存結果を確認できませんでした") && name().IsReadOnly &&
+                unknown.ActionButton is null && server.Writes[^1].Body == failed,
+                "人物の再送429は結果不明と回数制限を同じInfoBarに示し、固定要求以外を送らない");
             await InvokeAsync(() => Save());
             await Wait(() => list.Items.Count == 4 && EditorClosed(root));
             Check(failed == server.Writes[^1].Body && server.Reads == reads, "人物追加の再送は同じ要求IDと内容を再利用");
@@ -142,7 +149,7 @@ public partial class App
             server.Role = "Viewer";
             name().Text = "降格後の未保存入力";
             await InvokeAsync(() => Save());
-            await Wait(() => Find<TextBlock>(root, "PersonSaveError").Visibility == Visibility.Visible);
+            await Wait(() => Find<InfoBar>(root, "PersonSaveError").IsOpen);
             Check(name().Text == "降格後の未保存入力" && !Save().IsEnabled && server.Reads == reads,
                 "権限喪失は同じ画面に入力を残し、再取得も自動遷移もしない");
             await InvokeAsync(() => Cancel());
@@ -237,7 +244,7 @@ public partial class App
         internal int Reads;
         internal string Role = "Admin";
         internal Guid MyPersonId => mine;
-        internal bool Joined = true, FailNextRead, FailNextSave, ConflictNextSave, DuplicateNextSave;
+        internal bool Joined = true, FailNextRead, FailNextSave, RateLimitNext, ConflictNextSave, DuplicateNextSave;
         internal bool LoseDeleteResponse, ConflictNextOrder, LoseOrderResponse;
         internal TaskCompletionSource? OrderStarted, ReleaseOrder;
         internal TaskCompletionSource? DeleteStarted, ReleaseDelete;
@@ -289,6 +296,7 @@ public partial class App
                 if (ReleaseOrder is not null) await ReleaseOrder.Task.WaitAsync(token);
             }
             if (!Joined) return Denied(HttpStatusCode.NotFound);
+            if (RateLimitNext) { RateLimitNext = false; return new(HttpStatusCode.TooManyRequests); }
             if (FailNextSave) { FailNextSave = false; return new(HttpStatusCode.ServiceUnavailable); }
             using var document = JsonDocument.Parse(body);
             var input = document.RootElement;

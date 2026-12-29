@@ -17,7 +17,7 @@
                     <Button x:Name="UseLatestPersonButton" Content="入力を破棄して再読込" IsEnabled="{x:Bind ViewModel.CanReloadConflict, Mode=OneWay}" Click="UseLatestPerson" AutomationProperties.AutomationId="UseLatestPersonButton"/>
                 </InfoBar.ActionButton>
             </InfoBar>
-            <TextBlock x:Name="PersonSaveError" Visibility="{x:Bind Error(ViewModel.SaveError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite" Text="{x:Bind ViewModel.SaveError, Mode=OneWay}"/>
+            <InfoBar x:Name="PersonSaveError" IsOpen="{x:Bind HasError(ViewModel.SaveError), Mode=OneWay}" IsClosable="False" Severity="Error" AutomationProperties.LiveSetting="Polite" Message="{x:Bind ViewModel.SaveError, Mode=OneWay}"/>
         </StackPanel>
     </ScrollViewer>
 </ContentDialog>

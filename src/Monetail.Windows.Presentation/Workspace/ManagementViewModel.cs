@@ -42,6 +42,10 @@ public sealed partial class ManagementViewModel : ObservableObject, IDisposable
     public PaymentMethodsManagementViewModel Payments => payments ??= Observe(new PaymentMethodsManagementViewModel(Context));
     public ParticipantsManagementViewModel Participants => participants ??= Observe(new ParticipantsManagementViewModel(Context));
 
+    // 閲覧権限の消失で画面を破棄する直前に使う。未使用の機能を生成しない。
+    public bool HasUnconfirmedMasterCreation =>
+        people?.HasUnconfirmedCreation == true || categories?.HasUnconfirmedCreation == true || payments?.HasUnconfirmedCreation == true;
+
     public bool HasOrderChanges => SelectedSection switch
     {
         ManagementSection.People => people?.HasOrderChanges == true,

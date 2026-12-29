@@ -18,6 +18,9 @@ public sealed partial class MainWindow
     private (Guid LedgerId, string Name)? currentLedger;
     private readonly LedgerChoiceState memberships = new();
     private const string MembershipLost = "この家計簿には参加していないか、家計簿が存在しません。";
+    private string MembershipLossNotice => management?.HasUnconfirmedMasterCreation == true
+        ? ManagementContext.LostCreationReplayPermission + "。" + MembershipLost
+        : MembershipLost;
     private MenuFlyout? ledgerMenu;
 
     // Clientが応答全体と世代を検証してから渡す一覧だけを採用する。追加の所属確認GETは送らない。
@@ -31,12 +34,13 @@ public sealed partial class MainWindow
             if (opened is null)
             {
                 // 管理側の一覧を解放する前に、旧ダイアログの閉鎖待ちだけを遷移先へ引き継ぐ。
+                var notice = MembershipLossNotice;
                 EndLedgerCreation();
                 DiscardLedgerContents();
                 ClearLedger(clearMemberships: false);
                 NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
                 if (deletedLedger != current.LedgerId)
-                    ShowError(MembershipLost);
+                    ShowError(notice);
                 return true;
             }
             SynchronizeOpenedLedger(api, opened);
@@ -99,13 +103,14 @@ public sealed partial class MainWindow
 
     private async Task ShowMembershipAfterRemovalAsync(MonetailApiClient api, CancellationToken token)
     {
+        var notice = MembershipLossNotice;
         DiscardLedgerContents();
         ClearLedger();
         NavigateWorkspace(WorkspaceScreen.LedgerChoicePage);
         var page = CurrentPage;
         bool Current() => !closed && !token.IsCancellationRequested && ReferenceEquals(api, connection.Api) &&
             ReferenceEquals(page, CurrentPage);
-        ShowError(MembershipLost);
+        ShowError(notice);
         try
         {
             var choices = await api.ListLedgersAsync(token);
@@ -125,7 +130,7 @@ public sealed partial class MainWindow
             if (Current())
             {
                 FailMembershipRead();
-                ShowError(MembershipLost + " " + message);
+                ShowError(notice + " " + message);
             }
         }
     }

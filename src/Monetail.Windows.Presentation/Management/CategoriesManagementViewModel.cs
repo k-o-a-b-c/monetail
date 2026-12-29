@@ -81,7 +81,8 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public string? PeriodError => InputError?.Field is "validFrom" or "validTo" ? InputError.Message : null;
     public string? IncomeError => InputError?.Field == "incomeExpense" ? InputError.Message : null;
     public string? TaxError => InputError?.Field == "taxCategoryCode" ? InputError.Message : null;
-    public string? SaveError => InputError is not null && NameError is null && PeriodError is null && IncomeError is null && TaxError is null ? InputError.Message : null;
+    public string? SaveError => ManagementContext.MasterOperationNotice(creationUncertain,
+        InputError is not null && NameError is null && PeriodError is null && IncomeError is null && TaxError is null ? InputError.Message : null);
 
     [ObservableProperty]
     public partial string? ListError { get; private set; }
@@ -122,6 +123,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
     public string DeleteNotice => $"「{Editing?.Name}」を削除しますか。参照がある科目は削除できません。";
 
     private bool creationUncertain;
+    internal bool HasUnconfirmedCreation => creationUncertain;
     private bool CanReplayCreation => Creation is not null && ManagementContext.CanReplayCreation(Context.Permissions);
     public bool RecoveryReadOnly => Context.Permissions is null || creationUncertain || editorDenied || HasRowConflict || recovery.CheckingTarget;
     public bool CanRetryEditorRead => recovery.CheckingTarget && !editorDenied && HasEditor &&
@@ -342,6 +344,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 Creation = new(input);
         }
 
+        var replaying = creationUncertain;
         var saved = false;
         var current = recovery.CaptureTarget(Context);
         await Context.RunEditorSaveAsync(async () =>
@@ -361,6 +364,13 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             catch (CategoryRequestException error)
             {
                 if (!current()) return;
+                // 個別GETの権限通知が元の403/404より先に再送を終了している場合もある。
+                if (replaying && error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                {
+                    ReevaluatePermissions();
+                    if (!creationUncertain) return;
+                    if (Context.Permissions is { CurrentRole: null }) return; // 参加解除の遷移先で通知する。
+                }
                 if (error.StatusCode == HttpStatusCode.RequestEntityTooLarge && !IsDeleting)
                     capacity.Reject(Measure(input ?? Creation!.Input));
                 if (!creationUncertain)
@@ -474,13 +484,11 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
                 editorDenied = true;
             ShowError(error.Field, error.StatusCode switch
             {
-                HttpStatusCode.RequestEntityTooLarge => creationUncertain ? WriteCapacity.Unknown + " 送信データ量が上限を超えているため再試行できません。" : WriteCapacity.Reduce,
-                HttpStatusCode.UnsupportedMediaType => creationUncertain ? WriteCapacity.Unknown + " " + WriteCapacity.Format : WriteCapacity.Format,
+                HttpStatusCode.RequestEntityTooLarge => creationUncertain ? "送信データ量が上限を超えているため再試行できません。" : WriteCapacity.Reduce,
+                HttpStatusCode.UnsupportedMediaType => WriteCapacity.Format,
                 HttpStatusCode.Forbidden => "この操作を行う権限がありません。入力内容は保存されていません。",
                 HttpStatusCode.NotFound => "対象は削除されているか、この家計簿を操作できません。",
-                HttpStatusCode.ServiceUnavailable => creationUncertain
-                    ? ManagementContext.StoreUnavailable + " 保存結果は未確認です。元の要求を保持しています。"
-                    : ManagementContext.StoreUnavailable,
+                HttpStatusCode.ServiceUnavailable => ManagementContext.StoreUnavailable,
                 HttpStatusCode.TooManyRequests => "操作回数の上限に達しました。しばらく待って再試行してください。",
                 _ => error.Code switch
                 {
@@ -741,7 +749,7 @@ public sealed partial class CategoriesManagementViewModel : ObservableObject, ID
             nameof(IsDeleting),
             nameof(HasRowConflict), nameof(HasOrderConflict), nameof(CanCloseOrderNotice), nameof(CanReloadConflict),
             nameof(CanSave),
-            nameof(CanSubmit), nameof(CanRetryEditorRead),
+            nameof(CanSubmit), nameof(CanRetryEditorRead), nameof(SaveError),
             nameof(RecoveryReadOnly),
             nameof(Title),
             nameof(PrimaryText), nameof(CloseText),
