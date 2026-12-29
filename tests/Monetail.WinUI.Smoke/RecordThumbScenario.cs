@@ -77,8 +77,8 @@ public partial class App
             try
             {
                 await Wait(() => pressed);
-                if (reads.Count != 5 || model.IsLoading)
-                    throw new InvalidOperationException("ドラッグ移動前に次ページが要求されました。");
+                if (reads.Count != 5 || model.IsLoading || !ReferenceEquals(ViewportValue(view, "dragBar"), bar))
+                    throw new InvalidOperationException("垂直Thumbの押下だけでは次ページを取得せず、今回のバーだけを購読します。");
                 // カーソル位置の書き換えではなく、ボタンを保持したまま一筆で実入力を送る。
                 // 中間点のPointerMovedが実際に届いてから終点へ進み、移動開始と追従を区別する。
                 var beforeMove = viewChanges;
@@ -91,12 +91,21 @@ public partial class App
                 MoveTransferMouse(start.X, end.Y);
                 await Wait(() => sign * (heldDelta - halfway) > 0 && sign * dragDelta > 0 &&
                     sign * (scroll.VerticalOffset - startOffset) > 1);
+                if (!down)
+                {
+                    // 押したまま標準キャプチャを解放し、次の位置復元が購読解除漏れを隠す前に調べる。
+                    if (!thumb.PointerCaptures.Any(pointer => pointer.PointerId == pointerId))
+                        throw new InvalidOperationException("操作中の垂直Thumbがポインターを捕捉していません。");
+                    thumb.ReleasePointerCaptures();
+                    await Wait(() => ViewportValue(view, "dragBar") is null);
+                }
             }
             finally
             {
                 SendTransferMouse(0x0004);
             }
-            await Wait(() => released && !(bool)ViewportValue(view, "viewportQueued")!);
+            await Wait(() => released && ViewportValue(view, "dragBar") is null &&
+                !(bool)ViewportValue(view, "viewportQueued")!);
             if (down)
                 await Wait(() => model.IsLoading && reads.Count == 6);
             else
