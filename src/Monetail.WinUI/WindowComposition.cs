@@ -10,15 +10,16 @@ internal static class WindowComposition
     internal static readonly AuthenticationApplication Application =
         new("monetail-windows", "monetail-api", "Monetail", "Monetail.Windows.Authentication.v1");
 
-    internal static MainWindow Open(Func<ClientConnection>? createConnection = null, Action<MainWindow>? beforeActivate = null)
+    internal static MainWindow Open(Func<ClientConnection>? createConnection = null, Action<MainWindow>? beforeActivate = null, string? layoutDirectory = null)
     {
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Monetail");
         var services = new ServiceCollection();
-        services.AddSingleton(_ => createConnection is null ? CreateConnection() : createConnection());
+        services.AddSingleton(_ => createConnection is null ? CreateConnection(directory) : createConnection());
         var provider = services.BuildServiceProvider();
         MainWindow? window = null;
         try
         {
-            window = new MainWindow(provider.GetRequiredService<ClientConnection>(), provider.Dispose);
+            window = new MainWindow(provider.GetRequiredService<ClientConnection>(), provider.Dispose, new(layoutDirectory ?? directory));
             beforeActivate?.Invoke(window);
             window.Activate();
             return window;
@@ -37,9 +38,8 @@ internal static class WindowComposition
         }
     }
 
-    private static ClientConnection CreateConnection()
+    private static ClientConnection CreateConnection(string directory)
     {
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Monetail");
         var http = AuthenticationConnection.CreateHttpClient();
         try
         {

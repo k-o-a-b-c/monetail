@@ -100,7 +100,7 @@ public partial class App
         foreach (var child in record.Children.OfType<FrameworkElement>().Where(child => Grid.GetRow(child) == 2))
             child.Visibility = Visibility.Collapsed;
         record.RowDefinitions[2].Height = new GridLength(0);
-        record.RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
+        record.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
         view.Height = double.NaN;
         await Wait(() => scroll.ViewportHeight > 150 && model.ViewportFilled && !model.CanContinue);
         var selected = model.Rows[0];

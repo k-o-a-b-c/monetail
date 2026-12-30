@@ -9,7 +9,10 @@ namespace Monetail.WinUI.Views.Workspace;
 public sealed partial class ManagementPage : Page
 {
     public ManagementViewModel ViewModel { get; private set; } = null!;
-    public bool HasDialog => Feature?.HasDialog == true;
+    private ContentDialog? layoutResetDialog;
+    internal HomeLayoutSettings? LayoutSettings { get; set; }
+    internal Action<string>? LayoutError { get; set; }
+    public bool HasDialog => layoutResetDialog is not null || Feature?.HasDialog == true;
     public bool CanRestoreAuthentication => Feature?.CanRestoreAuthentication == true;
     public LedgerChoiceView? LedgerChoices => DetailsHost.Content as LedgerChoiceView;
     public Func<LedgerChoiceView, Task>? LoadLedgerChoices { get; set; }
@@ -130,8 +133,51 @@ public sealed partial class ManagementPage : Page
         await ViewModel.SelectCommand.ExecuteAsync(section);
     }
 
+    private async void InvokeManagement(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer != ResetLayoutNavigation || LayoutSettings is not { } settings ||
+            ViewModel.Context is { IsBusy: true } or { IsSuspended: true } or { IsDisposed: true } ||
+            !ViewModel.SelectCommand.CanExecute(ViewModel.SelectedSection) || HasDialog)
+            return;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Name = "LayoutResetDialog",
+            Title = "表示レイアウトをリセット",
+            Content = "表示レイアウトを初期状態に戻しますか？",
+            PrimaryButtonText = "リセット",
+            CloseButtonText = "キャンセル",
+            DefaultButton = ContentDialogButton.Close
+        };
+        layoutResetDialog = dialog;
+        try
+        {
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary &&
+                ReferenceEquals(layoutResetDialog, dialog) && !ViewModel.Context.IsDisposed && !ViewModel.Context.IsSuspended)
+                settings.Reset();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            LayoutError?.Invoke("表示レイアウトをリセットできませんでした。");
+        }
+        finally
+        {
+            if (ReferenceEquals(layoutResetDialog, dialog))
+                layoutResetDialog = null;
+        }
+    }
+
+    private void CloseLayoutReset()
+    {
+        var dialog = layoutResetDialog;
+        layoutResetDialog = null;
+        dialog?.Hide();
+    }
+
     public bool SuspendForAuthentication()
     {
+        CloseLayoutReset();
         if (ViewModel.Context.IsSuspended)
         {
             CancelRecoveryRead();
@@ -205,6 +251,9 @@ public sealed partial class ManagementPage : Page
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     public void Release()
     {
+        CloseLayoutReset();
+        LayoutSettings = null;
+        LayoutError = null;
         if (ViewModel is not null)
         {
             ViewModel.PropertyChanged -= ModelChanged;

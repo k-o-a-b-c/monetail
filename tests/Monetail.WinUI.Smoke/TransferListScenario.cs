@@ -55,11 +55,12 @@ public partial class App
         Check(transfers.Count == 1 && Find<TextBlock>(root, "TransferEmpty").Visibility == Visibility.Visible, "振替0件は中央表示し追加要求しない");
         Check(((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)owner.SelectedItem).Id is null && ((Monetail.Windows.Presentation.Workspace.RecordFilterChoice)payment.SelectedItem).Id is null, "共通の支払者は全員・支払方法は全件で初期化");
         Check(Find<Button>(root, "TransferRegisterPlaceholder").IsEnabled && !All(root).OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "BalanceRegisterPlaceholder").IsEnabled, "振替の登録入口は有効・残高の未実装入口は無効");
-        root.UpdateLayout();
+        // ホストの作業領域によっては初期サイズから最低1行の制限が働く。両比率を適用できる寸法で測る。
+        await ResizeLayoutHost(root, 1024, 720);
         var content = Find<Grid>(root, "RecordContent"); var cards = content.Children.OfType<Border>().ToArray();
-        var receiptCard = cards.Single(b => Grid.GetRow(b) == 1); var transferCard = cards.Single(b => Grid.GetRow(b) == 2 && Grid.GetColumn(b) == 0);
-        var balanceCard = cards.Single(b => Grid.GetRow(b) == 2 && Grid.GetColumn(b) == 1);
-        Check(Grid.GetColumnSpan(receiptCard) == 2 && Math.Abs(receiptCard.ActualHeight / transferCard.ActualHeight - 1.5) < 0.02 && Math.Abs(transferCard.ActualWidth / balanceCard.ActualWidth - 2) < 0.02,
+        var receiptCard = cards.Single(b => Grid.GetRow(b) == 0); var transferCard = cards.Single(b => Grid.GetRow(b) == 2 && Grid.GetColumn(b) == 0);
+        var balanceCard = cards.Single(b => Grid.GetRow(b) == 2 && Grid.GetColumn(b) == 2);
+        Check(Grid.GetColumnSpan(receiptCard) == 3 && Math.Abs(receiptCard.ActualHeight / transferCard.ActualHeight - 1.5) < 0.02 && Math.Abs(transferCard.ActualWidth / balanceCard.ActualWidth - 2) < 0.02,
             $"記録ホームは全幅上段60%・下段40%、振替2/3と残高1/3: receipt={receiptCard.ActualWidth}x{receiptCard.ActualHeight}, transfer={transferCard.ActualWidth}x{transferCard.ActualHeight}, balance={balanceCard.ActualWidth}x{balanceCard.ActualHeight}");
         await Settle(); Check(filter.ScrollableWidth > 0 && Find<StackPanel>(root, "RecordFilterRow").Orientation == Orientation.Horizontal, "キーワード追加後も全共通フィルターを1行に配置し、幅不足は横スクロールで操作する");
         window!.AppWindow.ResizeClient(new SizeInt32(760, 620)); await Settle();
