@@ -22,18 +22,19 @@ public sealed partial class RecordHomeViewModel
         Transfers.ReadCompleted += TransferReadCompleted;
     }
 
-    private void BeginTransferRefresh(bool deleted)
+    private void BeginWriteRefresh(bool receiptWritten, bool deleted)
     {
         ClearChangedWriteRefresh();
         var receipt = Search.Receipts.Query();
-        var readReceipt = receipt != Receipts.Conditions || Receipts.NeedsResume;
-        // 同じ条件では、直前の書込に伴う一覧の失敗も、実際に取得成功するまでは残す。
-        var receiptState = writeRefresh?.Receipt ?? ReadState.Unrelated;
-        if (readReceipt && receiptState == ReadState.Unrelated)
-            receiptState = ReadState.Pending;
-        var transferState = writeRefresh?.Transfer == ReadState.Failed ? ReadState.Failed : ReadState.Pending;
-        SetWriteRefresh(new(receipt, Search.TransferQuery(), deleted, receiptState, transferState));
+        var transfer = Search.TransferQuery();
+        SetWriteRefresh(new(receipt, transfer, deleted,
+            NextRead(writeRefresh?.Receipt, receiptWritten || receipt != Receipts.Conditions || Receipts.NeedsResume),
+            NextRead(writeRefresh?.Transfer, !receiptWritten || transfer != Transfers.Conditions || Transfers.NeedsResume)));
     }
+
+    // 同じ条件では、直前の書込に伴う一覧の失敗も、実際に取得成功するまでは残す。
+    private static ReadState NextRead(ReadState? current, bool required) =>
+        current is ReadState.Failed or ReadState.Pending ? current.Value : required ? ReadState.Pending : ReadState.Unrelated;
 
     private void ClearChangedWriteRefresh()
     {

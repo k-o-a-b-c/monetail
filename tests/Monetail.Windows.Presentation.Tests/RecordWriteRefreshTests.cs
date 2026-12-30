@@ -1,3 +1,4 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
@@ -146,6 +147,44 @@ public sealed class RecordWriteRefreshTests
             Assert.Null(home.WriteNotice);
         }
         Assert.Equal(3, transferReads);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task CrossTypeWritesKeepTheOtherListsFailureUntilItsOwnRetry(bool firstReceipt, bool delete)
+    {
+        var search = new RecordSearchState(new(2026, 11, 10));
+        var receipts = ReceiptListViewModelTests.Rows(0, 2);
+        var transfers = TransferListViewModelTests.Rows(0, 2);
+        var receiptReads = 0;
+        var transferReads = 0;
+        using var home = new RecordHomeViewModel(search,
+            new((_, _) => ++receiptReads == 2 && firstReceipt ? throw new ApiConnectionException()
+                : Task.FromResult(new ReceiptListInfo(receipts, null)), search, _ => ""),
+            new((_, _) => ++transferReads == 2 && !firstReceipt ? throw new ApiConnectionException()
+                : Task.FromResult(new TransferListInfo(transfers, null)), search, _ => ""));
+        var r = receipts[1];
+        var t = transfers[1];
+        Task SaveReceipt() => home.ShowSavedReceiptAsync(r.ReceiptId, new(r.TransactionAt, r.ShopName, r.ShopLocation,
+            r.PaymentMethodId, TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, [], false), new([], []));
+        Task SaveTransfer() => home.ShowSavedTransferAsync(t.TransferId, new(t.TransactionAt, t.Name,
+            t.FromPaymentMethodId, t.ToPaymentMethodId, t.Amount, t.Memo), new([], []));
+        await home.StartAsync();
+        await (firstReceipt ? SaveReceipt() : SaveTransfer());
+        Assert.Equal("保存しました。一覧を更新できませんでした", home.WriteNotice);
+        await (firstReceipt ? delete ? home.ShowDeletedTransferAsync() : SaveTransfer()
+                           : delete ? home.ShowDeletedReceiptAsync() : SaveReceipt());
+
+        Assert.Equal(delete ? "削除しました。一覧を更新できませんでした" : "保存しました。一覧を更新できませんでした", home.WriteNotice);
+        Assert.Equal((2, 2), (receiptReads, transferReads));
+        await (firstReceipt ? home.Receipts.RetryAsync() : home.Transfers.RetryAsync());
+        Assert.Equal(firstReceipt ? (3, 2) : (2, 3), (receiptReads, transferReads));
+        Assert.Null(home.WriteNotice);
+        Assert.Equal(delete && !firstReceipt ? (Guid?)null : r.ReceiptId, home.Receipts.SelectedReceiptId);
+        Assert.Equal(delete && firstReceipt ? (Guid?)null : t.TransferId, home.Transfers.SelectedTransferId);
     }
 
     [Theory]
