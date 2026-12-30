@@ -226,8 +226,15 @@ public partial class App
         await Wait(() => error.Visibility == Visibility.Visible && error.ActualHeight > 0);
         Check(editor.Draft.From.PaymentMethodId == masters.ActiveId && editor.Draft.To.PaymentMethodId == masters.ActiveId &&
             error.Text == "振替元と振替先は異なる支払方法を選択してください。" && errors.All(e => ReferenceEquals(e, error) || e.Visibility == Visibility.Collapsed), "同一支払方法は選択を保持し、専用の振替先エラーだけを表示");
-        var errorTop = error.TransformToVisual(root).TransformPoint(new(0, 0)).Y;
-        Check(errorTop >= to.TransformToVisual(root).TransformPoint(new(0, to.ActualHeight)).Y && errorTop < amount.TransformToVisual(root).TransformPoint(new(0, 0)).Y, "同一支払方法のエラーを振替先の直下・金額より前に配置");
+        // Visibilityの通知時には、折り畳む前のActualHeightが残る。共通の親で再配置して各欄の実座標を確認する。
+        var panel = (StackPanel)error.Parent;
+        panel.UpdateLayout();
+        var toBottom = to.TransformToVisual(panel).TransformPoint(new(0, to.ActualHeight)).Y;
+        var errorTop = error.TransformToVisual(panel).TransformPoint(new(0, 0)).Y;
+        var errorBottom = error.TransformToVisual(panel).TransformPoint(new(0, error.ActualHeight)).Y;
+        var amountTop = amount.TransformToVisual(panel).TransformPoint(new(0, 0)).Y;
+        Check(to.ActualHeight > 0 && errorTop >= toBottom && errorBottom > errorTop && errorBottom <= amountTop,
+            $"同一支払方法のエラーを振替先の直下・金額より前に配置: toBottom={toBottom}, error=[{errorTop},{errorBottom}], amountTop={amountTop}, panelHeight={panel.ActualHeight}");
         await FocusTransferControl(amount);
         await PressReceiptKey(0x0D, 0x11);
         await Settle();
