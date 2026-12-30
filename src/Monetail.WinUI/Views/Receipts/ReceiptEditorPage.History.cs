@@ -74,11 +74,14 @@ public sealed partial class ReceiptEditorPage
 
     private void UpdateHistoryReadOnly(bool readOnly)
     {
+        if (readOnly)
+            CloseHistoryInputs();
+        // 退避中は入力を受け付けない。ネイティブの編集中状態の変更は再表示後に行う。
+        if (ViewModel?.AwaitingLogin == true)
+            return;
         foreach (var box in HistoryBoxes)
             if (HistoryTextBox(box) is { } input && input.IsReadOnly != readOnly)
                 input.IsReadOnly = readOnly;
-        if (readOnly)
-            CloseHistoryInputs();
     }
 
     private void CloseHistoryInputs()
@@ -187,6 +190,9 @@ public sealed partial class ReceiptEditorPage
         {
             if (debounce)
                 await Task.Delay(250, request.Token);
+            else
+                // 標準GotFocusの処理中に即時401が返っても、同じスタックから画面を切り替えない。
+                await Task.Yield();
             if (!Current())
                 return;
             var items = await model.SearchHistoryAsync(kind, text, request.Token);
