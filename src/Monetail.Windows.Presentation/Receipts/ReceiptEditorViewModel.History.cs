@@ -14,6 +14,7 @@ public sealed partial class ReceiptEditorViewModel
     private bool shopDirty, locationManual, retryAutofill, historyPermissionFailed;
     private PeoplePermissions? historyPermissions;
     private CancellationTokenSource? suggestionsRead, autofillRead;
+    private Task<bool>? autofillTask;
     private ReceiptSuggestionKind? searching;
     private Guid? itemCategory;
     private readonly Dictionary<ReceiptSuggestionKind, (ReceiptSuggestionQuery Query, string[] Names)> historyCache = [];
@@ -68,6 +69,7 @@ public sealed partial class ReceiptEditorViewModel
         if (autofillRead is not { } previous)
             return;
         autofillRead = null;
+        autofillTask = null;
         retryAutofill = true;
         previous.Cancel();
     }
@@ -131,13 +133,23 @@ public sealed partial class ReceiptEditorViewModel
         return [];
     }
 
-    public void ConfirmShopForSave(string raw)
+    // 初回の保存・更新・流用だけが呼ぶ。通常の確定で進行中の補完も、適用完了まで待つ。
+    public async Task<bool> ConfirmShopForSaveAsync(string raw, CancellationToken token)
     {
-        if (IsReadOnly)
-            throw new ReceiptInputException("shopName", "現在保存できません。");
-        CancelAutofill();
-        if (CommitShop(raw))
-            retryAutofill = true;
+        if (Context is not { } context)
+            return false;
+        var api = context.Api;
+        var permissions = Permissions;
+        var version = RecoveryVersion;
+        var applying = ConfirmShop(raw, explicitConfirmation: false, context, token);
+        var shop = confirmedShop;
+        try
+        {
+            return await applying.WaitAsync(token) && !token.IsCancellationRequested && !context.WindowToken.IsCancellationRequested &&
+                ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api) && Permissions == permissions &&
+                RecoveryVersion == version && !IsReadOnly && !IsDialogOpen && !shopDirty && confirmedShop == shop;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
     }
 
     // 旧店の自動値は同期的に取り除く。明細・科目・日付や手動設定は変更しない。
@@ -175,67 +187,92 @@ public sealed partial class ReceiptEditorViewModel
         return true;
     }
 
-    public async Task ConfirmShopAsync(string value, bool explicitConfirmation, CancellationToken token)
+    public Task ConfirmShopAsync(string value, bool explicitConfirmation, CancellationToken token)
     {
-        if (IsReadOnly || IsDialogOpen || token.IsCancellationRequested || Context is not { } context)
-            return;
-        bool changed;
-        try
-        {
-            changed = CommitShop(value);
-        }
+        if (Context is not { } context)
+            return Task.CompletedTask;
+        try { return ConfirmShop(value, explicitConfirmation, context, token); }
         catch (ReceiptInputException error)
         {
             AutofillError = error.Message;
-            return;
+            return Task.CompletedTask;
         }
-        if (!changed && (!explicitConfirmation || !retryAutofill || autofillRead is not null))
-            return;
-        var permissions = Permissions;
-        if (!ReferenceEquals(Context, context) || IsReadOnly || confirmedShop is not { Length: > 0 } shop || permissions?.CurrentRole is null)
-            return;
+    }
+
+    private Task<bool> ConfirmShop(string raw, bool explicitConfirmation, RecordEditorContext context, CancellationToken token)
+    {
+        if (IsReadOnly || IsDialogOpen || context.WindowToken.IsCancellationRequested || token.IsCancellationRequested)
+            return Task.FromResult(false);
+        var changed = CommitShop(raw);
+        if (confirmedShop is not { Length: > 0 } shop || Permissions is not { CurrentRole: not null } permissions ||
+            !ReferenceEquals(Context, context) || shopDirty || IsReadOnly)
+            return Task.FromResult(false);
+        if (!changed && autofillTask is { } pending)
+            return pending;
+        if (!changed && !(explicitConfirmation && retryAutofill))
+            return Task.FromResult(true);
+
         retryAutofill = false;
         AutofillError = null;
         if (!ParentInput.CanAutofillTaxInclusion && !ParentInput.CanAutofillTaxRounding &&
             (permissions.MyPersonId is null || locationManual && !ParentInput.CanAutofillPayment))
-            return;
-        var api = context.Api;
-        using var read = CancellationTokenSource.CreateLinkedTokenSource(context.WindowToken, token);
+            return Task.FromResult(true);
+        var read = CancellationTokenSource.CreateLinkedTokenSource(context.WindowToken, token);
         autofillRead = read;
-        bool Current() => ReferenceEquals(autofillRead, read) && !read.IsCancellationRequested && ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api);
+        var task = ReadAutofillAsync(context, shop, permissions, read);
+        if (ReferenceEquals(autofillRead, read))
+            autofillTask = task;
+        return task;
+    }
+
+    private async Task<bool> ReadAutofillAsync(RecordEditorContext context, string shop, PeoplePermissions permissions, CancellationTokenSource read)
+    {
+        var api = context.Api;
+        bool Current() => ReferenceEquals(autofillRead, read) && !read.IsCancellationRequested && ReferenceEquals(Context, context) &&
+            ReferenceEquals(context.Api, api) && !IsReadOnly && Permissions == permissions && shop == confirmedShop && !shopDirty;
         try
         {
             var result = await api.GetReceiptAutofillAsync(context.LedgerId, new(shop), read.Token);
-            if (!Current() || IsReadOnly || Permissions != permissions || shop != confirmedShop || shopDirty)
-                return;
-            if (!locationManual && permissions.MyPersonId.HasValue)
-                Editor.Header.ShopLocation = result.ShopLocation;
-            var (people, methods, _, _) = Masters;
-            var method = methods?.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == result.PaymentMethodId && p.OwnerPersonId == permissions.MyPersonId);
-            var owner = people?.People.FirstOrDefault(p => p.PersonId == method?.OwnerPersonId);
-            ParentInput.TryAutofillPayment(ConfirmedDate is DateOnly day && method is not null && owner is not null &&
-                EligiblePayment(day, method, owner, permissions) ? method.PaymentMethodId : null);
-            ParentInput.TryAutofillTaxInclusion(result.TaxInclusionMode);
-            ParentInput.TryAutofillTaxRounding(result.TaxRoundingMode);
+            if (!Current())
+                return false;
+            ApplyAutofill(result, permissions);
             HistoryApplied?.Invoke();
+            return true;
         }
         catch (Exception error) when (HistoryFailure(error))
         {
-            if (Current())
-            {
-                retryAutofill = true;
-                AutofillError = HistoryMessage(error, autofill: true);
-                await HandleHistoryFailureAsync(error);
-            }
+            if (!ReferenceEquals(autofillRead, read) || read.IsCancellationRequested || !ReferenceEquals(Context, context) ||
+                !ReferenceEquals(context.Api, api))
+                return false;
+            retryAutofill = true;
+            AutofillError = HistoryMessage(error, autofill: true);
+            await HandleHistoryFailureAsync(error);
+            return error is not (AuthenticationRejectedException or AuthenticationContextChangedException or OperationCanceledException or
+                ReceiptRequestException { StatusCode: HttpStatusCode.NotFound }) && Current();
         }
         finally
         {
             if (ReferenceEquals(autofillRead, read))
             {
                 autofillRead = null;
+                autofillTask = null;
                 retryAutofill |= read.IsCancellationRequested;
             }
+            read.Dispose();
         }
+    }
+
+    private void ApplyAutofill(ReceiptAutofillInfo result, PeoplePermissions permissions)
+    {
+        if (!locationManual && permissions.MyPersonId.HasValue)
+            Editor.Header.ShopLocation = result.ShopLocation;
+        var (people, methods, _, _) = Masters;
+        var method = methods?.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == result.PaymentMethodId && p.OwnerPersonId == permissions.MyPersonId);
+        var owner = people?.People.FirstOrDefault(p => p.PersonId == method?.OwnerPersonId);
+        ParentInput.TryAutofillPayment(ConfirmedDate is DateOnly day && method is not null && owner is not null &&
+            EligiblePayment(day, method, owner, permissions) ? method.PaymentMethodId : null);
+        ParentInput.TryAutofillTaxInclusion(result.TaxInclusionMode);
+        ParentInput.TryAutofillTaxRounding(result.TaxRoundingMode);
     }
 
     private static bool HistoryFailure(Exception error) => error is ReceiptRequestException or LedgerRequestException or

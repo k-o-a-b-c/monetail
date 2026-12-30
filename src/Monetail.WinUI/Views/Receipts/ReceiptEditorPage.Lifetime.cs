@@ -79,6 +79,7 @@ public sealed partial class ReceiptEditorPage
             return false;
         if (ViewModel is not { } model)
             return true;
+        CancelShopSave();
         Synchronize();
         var version = model.RecoveryVersion;
         leaving = true;
@@ -149,6 +150,7 @@ public sealed partial class ReceiptEditorPage
         CloseHistoryInputs();
         if (position is { } saved)
             saved.Retained = true;
+        CancelShopSave();
         SuppressCompletion(true);
         ViewModel?.SuspendForAuthentication();
         confirmation?.Hide();
@@ -254,6 +256,7 @@ public sealed partial class ReceiptEditorPage
         cancelRecoveryCaretScroll = null;
         if (ViewModel is not { } model)
             return;
+        CancelShopSave();
         CloseHistoryInputs();
         ViewModel = null;
         ModelChanged(model, null);

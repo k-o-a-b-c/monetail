@@ -50,6 +50,28 @@ public sealed class ReceiptEditorWriteTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ChangedStoreForUpdateOrReuseKeepsSavedPaymentAndTaxButUsesNewLocation(bool reuse)
+    {
+        using var f = new ManagementTestContext(_ => ManagementTestContext.Json(new
+        {
+            paymentMethodId = Guid.NewGuid(), shopLocation = "新所在地", taxInclusionMode = "Inclusive", taxRoundingMode = "HalfUp"
+        }), person: Person);
+        var model = Edit(f);
+        Assert.True(await model.ConfirmShopForSaveAsync("保存店", default));
+        Assert.Empty(f.Requests);
+        Assert.True(await model.ConfirmShopForSaveAsync("新店", default));
+        var prepared = model.PrepareSave(reuse);
+        Assert.Equal(reuse ? ReceiptSaveKind.ReuseRegistration : ReceiptSaveKind.Update, prepared.Kind);
+        Assert.Equal("新所在地", prepared.Snapshot.ShopLocation);
+        Assert.Equal(Payment, prepared.Snapshot.PaymentMethodId);
+        Assert.Equal(TaxInclusionMode.Exclusive, prepared.Snapshot.TaxInclusionMode);
+        Assert.Equal(TaxRoundingMode.Floor, prepared.Snapshot.TaxRoundingMode);
+        Assert.EndsWith("/receipts/autofill", Assert.Single(f.Requests).Path);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task UnknownWriteReplaysOriginalIdentityEvenIfOwnerOrMappingChanges(bool delete)
     {
         var calls = 0;

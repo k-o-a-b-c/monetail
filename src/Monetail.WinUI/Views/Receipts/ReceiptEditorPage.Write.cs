@@ -27,9 +27,49 @@ public sealed partial class ReceiptEditorPage
         _ => Task.CompletedTask
     };
 
+    // 保存を押した時点の操作を、補完応答後の別画面や別の入力に持ち越さない。
+    private CancellationTokenSource? savingShop;
+
+    private void CancelShopSave()
+    {
+        if (savingShop is not { } save)
+            return;
+        save.Cancel();
+        IsEnabled = true;
+        savingShop = null;
+    }
+
+    private async Task<bool> ConfirmShopBeforeWriteAsync(ReceiptEditorViewModel model)
+    {
+        using var save = new CancellationTokenSource();
+        savingShop = save;
+        Action? forgetPosition = null;
+        try
+        {
+            var confirmation = model.ConfirmShopForSaveAsync(HistoryText(ReceiptShopName), save.Token);
+            if (!confirmation.IsCompleted && !save.IsCancellationRequested)
+            {
+                // 読取中だけ編集を止める。401の場合は無効化前の欄・選択・スクロールを復元する。
+                forgetPosition = RememberProvisionalPosition();
+                IsEnabled = false;
+            }
+            return await confirmation && !save.IsCancellationRequested && ReferenceEquals(ViewModel, model) &&
+                !model.AwaitingLogin && !model.IsReadOnly;
+        }
+        finally
+        {
+            if (ReferenceEquals(savingShop, save))
+            {
+                IsEnabled = true;
+                savingShop = null;
+            }
+            forgetPosition?.Invoke();
+        }
+    }
+
     private async Task<bool> SaveReceiptAsync(bool reuse)
     {
-        if (HasDialog || receiptEditorKeyboard.IsComposing || ViewModel is not { Context: { } context, IsReadOnly: false, IsTransitioning: false } model)
+        if (savingShop is not null || HasDialog || receiptEditorKeyboard.IsComposing || ViewModel is not { Context: { } context, IsReadOnly: false, IsTransitioning: false } model)
             return false;
         var dayOk = ReceiptDate.TryComplete(out var day);
         var timeOk = ReceiptTime.TryComplete(out var time);
@@ -42,7 +82,9 @@ public sealed partial class ReceiptEditorPage
         try
         {
             CloseHistoryInputs();
-            model.ConfirmShopForSave(HistoryText(ReceiptShopName));
+            if (!await ConfirmShopBeforeWriteAsync(model))
+                return false;
+            // 補完で支払方法・税設定・正式額が変わり得る。保存内容は適用後にだけ確定する。
             var prepared = model.PrepareSave(reuse);
             var warnings = new List<string>();
             if (reuse)

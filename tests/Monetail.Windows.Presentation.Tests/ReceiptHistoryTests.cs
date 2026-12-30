@@ -69,12 +69,15 @@ public sealed partial class RecordEditorLifecycleTests
         var calls = 0;
         f.DelayHistory = _ => { calls++; return gate.Task; };
         var work = model.ConfirmShopAsync("店舗", true, default);
-        await model.ConfirmShopAsync("店舗", true, default);
+        var same = model.ConfirmShopAsync("店舗", true, default);
+        var saving = model.ConfirmShopForSaveAsync("店舗", default);
+        Assert.False(saving.IsCompleted);
         model.ParentInput.SelectTaxRounding(TaxRoundingMode.Floor);
         model.MarkLocationManual();
         model.UpdateHeader("2026/05/05", "00:00:00", "店舗", "手入力", "", null, TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, "", null, false);
         gate.SetResult(Autofilled(method));
-        await work;
+        await Task.WhenAll(work, same);
+        Assert.True(await saving);
         Assert.Equal(1, calls);
         Assert.Equal("手入力", model.Editor.Header.ShopLocation);
         Assert.Equal(TaxRoundingMode.Floor, model.Editor.Header.TaxRoundingMode);
@@ -99,6 +102,8 @@ public sealed partial class RecordEditorLifecycleTests
         model.Editor.Header.ShopLocation = erase ? null : "手動所在地";
         model.SelectPayment(f.To);
         await model.ConfirmShopAsync("店", false, default);
+        Assert.True(await model.ConfirmShopForSaveAsync("店", default));
+        Assert.True(await model.ConfirmShopForSaveAsync("店", default));
         Assert.Equal(1, calls);
         await model.ConfirmShopAsync("店", true, default);
         Assert.Equal(2, calls);
@@ -106,11 +111,12 @@ public sealed partial class RecordEditorLifecycleTests
         Assert.Equal(erase ? null : "手動所在地", model.Editor.Header.ShopLocation);
         Assert.Equal(f.To, model.Editor.Header.PaymentMethodId);
         // 別店の確定は手動所在地をクリアするが、手動支払方法を保護する。
-        model.ConfirmShopForSave("次店");
+        f.DelayHistory = _ => { calls++; return Task.FromResult(Fixture.Json(new ReceiptAutofillInfo(null, null, null, null))); };
+        Assert.True(await model.ConfirmShopForSaveAsync("次店", default));
         Assert.Null(model.Editor.Header.ShopLocation);
         Assert.Equal(f.To, model.Editor.Header.PaymentMethodId);
         Assert.Equal(TaxInclusionMode.Inclusive, model.Editor.Header.TaxInclusionMode);
-        Assert.Equal(2, calls);
+        Assert.Equal(3, calls);
     }
 
     [Theory]
@@ -125,6 +131,7 @@ public sealed partial class RecordEditorLifecycleTests
         var gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         f.DelayHistory = _ => gate.Task;
         var work = model.ConfirmShopAsync("前店", true, default);
+        var saving = model.ConfirmShopForSaveAsync("前店", default);
         if (reason == "edit")
             model.ShopTextEdited();
         if (reason == "account")
@@ -135,12 +142,72 @@ public sealed partial class RecordEditorLifecycleTests
         if (reason == "close")
             model.Discard();
         if (reason == "save")
-            model.ConfirmShopForSave("次店");
+        {
+            f.DelayHistory = _ => Task.FromResult(Fixture.Json(new ReceiptAutofillInfo(null, null, null, null)));
+            Assert.True(await model.ConfirmShopForSaveAsync("次店", default));
+        }
         gate.SetResult(Autofilled(f.From, "古い値"));
         await work;
+        Assert.False(await saving);
         Assert.Null(model.Editor.Header.ShopLocation);
         Assert.Null(model.Editor.Header.PaymentMethodId);
         Assert.Equal(TaxInclusionMode.Inclusive, model.Editor.Header.TaxInclusionMode);
+        Assert.Empty(f.Writes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImmediateSaveCommitsNewShopOnceAndUsesOnlyItsValues(bool failure)
+    {
+        using var f = new Fixture();
+        var model = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
+        f.DelayHistory = _ => Task.FromResult(Autofilled(f.From, "旧所在地"));
+        await model.ConfirmShopAsync("旧店", true, default);
+        model.ParentInput.SelectTaxInclusion(TaxInclusionMode.Inclusive);
+        model.SelectPayment(f.To);
+        model.Editor.AddCategory(f.Category);
+        model.Editor.Draft!.Name = "明細";
+        model.Editor.Draft.UnitPrice = 100;
+        model.Editor.ApplyDraft();
+        model.LoadDetailInput();
+        var gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new List<Uri>();
+        f.DelayHistory = r => { calls.Add(r.RequestUri!); return gate.Task; };
+        model.ShopTextEdited();
+        var saving = model.ConfirmShopForSaveAsync(" 新店 ", default);
+        Assert.False(saving.IsCompleted);
+        Assert.Null(model.Editor.Header.ShopLocation);
+        gate.SetResult(failure ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) : Autofilled(f.From, "新所在地"));
+        Assert.True(await saving);
+        Assert.True(await model.ConfirmShopForSaveAsync("新店", default));
+        Assert.Contains("shopName=新店", Uri.UnescapeDataString(Assert.Single(calls).Query));
+        var snapshot = model.PrepareSave(false).Snapshot;
+        Assert.Equal("新店", snapshot.ShopName);
+        Assert.Equal(failure ? null : "新所在地", snapshot.ShopLocation);
+        Assert.Equal(f.To, snapshot.PaymentMethodId);
+        Assert.Equal(TaxInclusionMode.Inclusive, snapshot.TaxInclusionMode);
+        Assert.Equal(failure ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp, snapshot.TaxRoundingMode);
+        Assert.Equal(failure, model.AutofillError is not null);
+        Assert.Empty(f.Writes);
+    }
+
+    [Fact]
+    public async Task CancelledSaveStopsWaitingButDoesNotCancelAnotherConfirmationsAutofill()
+    {
+        using var f = new Fixture();
+        var model = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
+        var gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.DelayHistory = _ => gate.Task;
+        var work = model.ConfirmShopAsync("店", true, default);
+        using var cancel = new CancellationTokenSource();
+        var waiting = model.ConfirmShopForSaveAsync("店", cancel.Token);
+        cancel.Cancel();
+        Assert.False(await waiting);
+        Assert.False(work.IsCompleted);
+        gate.SetResult(Autofilled(f.From));
+        await work;
+        Assert.Equal("所在地", model.Editor.Header.ShopLocation);
         Assert.Empty(f.Writes);
     }
 
@@ -193,7 +260,7 @@ public sealed partial class RecordEditorLifecycleTests
         f.ReceiptRead = path => path.EndsWith("/autofill") ? ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound) : null;
         f.PermissionStatus = HttpStatusCode.ServiceUnavailable;
         var before = f.Reads.Count;
-        await model.ConfirmShopAsync("保持する店", true, default);
+        Assert.False(await model.ConfirmShopForSaveAsync("保持する店", default));
         Assert.True(model.IsReadOnly);
         Assert.True(model.ShowRetryMasters);
         Assert.Equal("保持する店", model.Editor.Header.ShopName);
@@ -213,7 +280,7 @@ public sealed partial class RecordEditorLifecycleTests
         var model = await ReceiptEditorViewModel.OpenAsync(f.Context, null, default);
         model.AuthenticationRequired += model.SuspendForAuthentication;
         f.ReceiptRead = path => path.EndsWith("/autofill") ? new(HttpStatusCode.Unauthorized) : null;
-        await model.ConfirmShopAsync("保持", true, default);
+        Assert.False(await model.ConfirmShopForSaveAsync("保持", default));
         Assert.True(model.AwaitingLogin);
         Assert.Equal("保持", model.Editor.Header.ShopName);
         Assert.Empty(f.Writes);

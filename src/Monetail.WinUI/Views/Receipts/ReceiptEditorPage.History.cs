@@ -123,7 +123,7 @@ public sealed partial class ReceiptEditorPage
         notice.Visibility = ShowHistoryError(error);
     }
 
-    private bool CanEditHistory => !ReadOnly && !rendering && !restoringReceiptFocus && !HasDialog && !leaving;
+    private bool CanEditHistory => savingShop is null && !ReadOnly && !rendering && !restoringReceiptFocus && !HasDialog && !leaving;
 
     private bool CanReadHistory(AutoSuggestBox box) =>
         CanEditHistory && box.IsEnabled && !receiptEditorKeyboard.IsComposing && HasHistoryFocus(box);
