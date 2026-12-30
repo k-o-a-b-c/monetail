@@ -73,10 +73,7 @@ public partial class App
 
     // WinUIのPopupは別HWNDにも置かれる。標準UIAクライアントで物理画面上の候補を同定する。
     // アプリ自身のUIスレッドでデスクトップUIAを呼び出さない。
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern nint WindowFromPoint(ReceiptScreenPoint point);
-
-    private static async Task<(int X, int Y, string Hit)> ReceiptCandidateScreenPointAsync(string value, ReceiptScreenPoint rootPoint)
+    private static async Task<(int X, int Y)> ReceiptCandidateScreenPointAsync(string value, ReceiptScreenPoint rootPoint)
     {
         const string script = """
             $ErrorActionPreference = 'Stop'
@@ -89,11 +86,9 @@ public partial class App
                 [System.Windows.Automation.TreeScope]::Children, $pidCondition)
             $point = [System.Windows.Point]::new([int]$env:MONETAIL_SMOKE_X, [int]$env:MONETAIL_SMOKE_Y)
             $source = 'xaml'
-            $matches = @()
             foreach ($root in $roots) {
                 foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)) {
                     $cur = $item.Current
-                    $matches += "$($cur.ControlType.ProgrammaticName):off=$($cur.IsOffscreen):bounds=$($cur.BoundingRectangle)"
                     if ($cur.IsOffscreen) { continue }
                     $candidate = [System.Windows.Point]::new(0, 0)
                     if ($item.TryGetClickablePoint([ref]$candidate)) {
@@ -105,10 +100,7 @@ public partial class App
                 if ($source -eq 'UIA') { break }
             }
             $point = [System.Windows.Point]::new([Math]::Round($point.X), [Math]::Round($point.Y))
-            $hit = [System.Windows.Automation.AutomationElement]::FromPoint($point)
-            $cur = $hit.Current
             Write-Output ("{0} {1}" -f [int]$point.X, [int]$point.Y)
-            Write-Output "source=$source roots=$($roots.Count) matches=[$($matches -join ';')] hit=$($cur.ControlType.ProgrammaticName):$($cur.AutomationId) pid=$($cur.ProcessId) hwnd=$($cur.NativeWindowHandle) bounds=$($cur.BoundingRectangle)"
             """;
         var start = new System.Diagnostics.ProcessStartInfo("powershell.exe")
         {
@@ -128,9 +120,8 @@ public partial class App
         await probe.WaitForExitAsync();
         if (probe.ExitCode != 0)
             throw new InvalidOperationException("候補行の実座標を取得できません: " + await failure);
-        var result = (await output).Trim().Split('\n');
-        var coordinates = result[0].Trim().Split(' ');
-        return (int.Parse(coordinates[0]), int.Parse(coordinates[1]), result[^1].Trim());
+        var coordinates = (await output).Trim().Split(' ');
+        return (int.Parse(coordinates[0]), int.Parse(coordinates[1]));
     }
 
     private async Task ClickReceiptCandidate(FrameworkElement root, string value)
@@ -157,10 +148,8 @@ public partial class App
             if (!ClientToScreen(handle, ref rootPoint)) throw new System.ComponentModel.Win32Exception();
             var point = await ReceiptCandidateScreenPointAsync(value, rootPoint);
             var area = DisplayArea.GetFromWindowId(window!.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-            var actualHandle = WindowFromPoint(new ReceiptScreenPoint { X = point.X, Y = point.Y });
             var geometry = $"scale={scale} root={root.XamlRoot.Size} rowCenter={center} xamlScreen={rootPoint.X},{rootPoint.Y} " +
-                $"aim={point.X},{point.Y} work={area.X},{area.Y},{area.Width},{area.Height} hwnd={handle} foreground={GetForegroundWindow()} hitHwnd={actualHandle} {point.Hit}";
-            TraceInvocation($"history click: sameXamlPoint={point.X == rootPoint.X && point.Y == rootPoint.Y} {geometry}");
+                $"aim={point.X},{point.Y} work={area.X},{area.Y},{area.Width},{area.Height}";
             MoveTransferMouse(point.X, point.Y);
             // UIAの公開する子ツリーと実入力のルートは同一とは限らない。候補行への実移動をクリックの前提にする。
             try { await WaitForHistory(() => hovered); }
