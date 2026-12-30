@@ -1,4 +1,3 @@
-using Monetail.Domain.Masters;
 using Monetail.Domain.Ledgers;
 using Monetail.Domain.Text;
 using System.Globalization;
@@ -20,7 +19,7 @@ public enum TransferNoticeLevel
 // Windowに残る認証・マスタ再取得・ダイアログのコンテキスト。書込状態は含めない。
 public readonly record struct TransferEditorAvailability(bool RecoveryBlocked, bool MastersFailed, bool MastersLoading,
     bool DialogOpen, bool HasAccount);
-public sealed record TransferPaymentChoice(Guid Id, string Name);
+public sealed record TransferPaymentChoice(Guid Id, string Name, bool CanSelect = true);
 /// <summary>入力の正本はEditor/Draft。書込状態・表示・検証とWindowへの操作要求を担当する。</summary>
 public sealed partial class TransferEditorViewModel(
     TransferEditorState editor,
@@ -109,9 +108,6 @@ public sealed partial class TransferEditorViewModel(
     [ObservableProperty] private string noticeMessage = "";
     [ObservableProperty] private TransferNoticeLevel noticeLevel;
     [ObservableProperty] private bool noticeOpen;
-    [ObservableProperty] private string validationMessage = "";
-    public string ToError => !Editor.IsReadOnly && Editor.Draft.From.PaymentMethodId is Guid from && Editor.Draft.To.PaymentMethodId == from
-        ? "振替元と振替先は異なる支払方法を選択してください。" : "";
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task BackAsync() => RequestAsync(TransferEditorAction.Back);
     [RelayCommand(CanExecute = nameof(CanSave), AllowConcurrentExecutions = true)]
@@ -130,6 +126,8 @@ public sealed partial class TransferEditorViewModel(
     public Task<TransferSuggestionsInfo> SuggestAsync(TransferSuggestionQuery query, CancellationToken token) => suggest(query, token);
     public bool TryApplyAutofill(TransferAutofillContext request, TransferAutofillInfo result)
     {
+        if (Editor.Draft.UnresolvedDateText is not null || Editor.Draft.TransactionDate is null)
+            return false;
         if ((result.FromPaymentMethodId is Guid from && !IsPaymentAvailable(from)) ||
             (result.ToPaymentMethodId is Guid to && !IsPaymentAvailable(to)))
             result = new(null, null);
@@ -213,8 +211,9 @@ public sealed partial class TransferEditorViewModel(
             ? clock : (TimeOnly?)null;
         Editor.Draft.SetDate(date, date is null ? dateText : null);
         Editor.Draft.SetTime(time, time is null ? timeText : null);
-        Editor.Draft.SetAmount(int.TryParse(amountText, NumberStyles.None, CultureInfo.InvariantCulture, out var amount) && amount > 0 ? amount : null,
-            amountText.Length == 0 || amount > 0 ? null : amountText);
+        var validAmount = int.TryParse(amountText, NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var amount) && amount > 0 &&
+            (amountText.All(char.IsAsciiDigit) || amountText == amount.ToString("N0", CultureInfo.InvariantCulture));
+        Editor.Draft.SetAmount(validAmount ? amount : null, validAmount || amountText.Length == 0 ? null : amountText);
         Editor.Draft.Memo = memoText is "" ? null : memoText;
         Refresh();
     }
@@ -236,16 +235,13 @@ public sealed partial class TransferEditorViewModel(
             .OrderBy(p => order.GetValueOrDefault(p.OwnerPersonId, int.MaxValue))
             .Select(p => new TransferPaymentChoice(p.PaymentMethodId, paymentName(p.PaymentMethodId))).ToArray();
         TransferPaymentChoice[] IncludeSelection(Guid? selected) => selected is Guid id && choices.All(c => c.Id != id)
-            ? [.. choices, new(id, paymentName(id))] : choices;
+            ? [.. choices, new(id, paymentName(id) + (PaymentError(id).Length == 0 ? "" : "（要再選択）"), false)] : choices;
         return (IncludeSelection(Editor.Draft.From.PaymentMethodId), IncludeSelection(Editor.Draft.To.PaymentMethodId));
     }
     private bool IsPaymentAvailable(Guid id) =>
         Editor.Draft.UnresolvedDateText is null && Editor.Draft.TransactionDate is DateOnly day &&
         people is not null && methods is not null &&
-        TransferEditorRules.CanUse(Permissions, methods, id) &&
-        methods.PaymentMethods.FirstOrDefault(payment => payment.PaymentMethodId == id) is { } payment &&
-        people.People.Any(person => person.PersonId == payment.OwnerPersonId &&
-            PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (person.ValidFrom, person.ValidTo)));
+        TransferEditorRules.PaymentError(id, day, people, methods, Permissions) is null;
 
     public TransferSavePreparation PrepareSave(bool reuse)
     {
@@ -270,11 +266,10 @@ public sealed partial class TransferEditorViewModel(
             FromName = Editor.Draft.From.PaymentMethodId is Guid from ? paymentName(from) : "";
             ToName = Editor.Draft.To.PaymentMethodId is Guid to ? paymentName(to) : "";
         }
-        ValidationMessage = ValidateDisplay();
         if (Editor.IsReadOnly && !NoticeOpen)
             ShowNotice("この振替は読み取り専用です。", TransferNoticeLevel.Information);
         foreach (var name in new[] { nameof(Name), nameof(Title), nameof(SaveText), nameof(BackText), nameof(IsFrozen), nameof(IsSending), nameof(ShowSave),
-            nameof(ShowExistingActions), nameof(ShowRetryWrite), nameof(ShowRetryMasters), nameof(ShowLoadLatest), nameof(ToError),
+            nameof(ShowExistingActions), nameof(ShowRetryWrite), nameof(ShowRetryMasters), nameof(ShowLoadLatest), nameof(DateError), nameof(TimeError), nameof(NameError), nameof(FromError), nameof(ToError), nameof(AmountError), nameof(MemoError),
             nameof(PendingRequest), nameof(PendingSnapshot), nameof(IsUnknown), nameof(IsStopped), nameof(RetryAfterLogin),
             nameof(IsPreparingSave), nameof(IsReloadingConflict), nameof(CanReloadConflict), nameof(HasUnknownWrite), nameof(CanRetryPendingWrite) })
             OnPropertyChanged(name);
@@ -285,29 +280,23 @@ public sealed partial class TransferEditorViewModel(
         RetryMastersCommand.NotifyCanExecuteChanged();
         LoadLatestCommand.NotifyCanExecuteChanged();
     }
-    private string ValidateDisplay()
+    public string DateError => !Editor.IsReadOnly && Editor.Draft.UnresolvedDateText is not null ? "有効な日付を入力してください。" : "";
+    public string TimeError => !Editor.IsReadOnly && Editor.Draft.UnresolvedTimeText is not null ? "有効な時刻を入力してください。" : "";
+    public string NameError => !Editor.IsReadOnly && !SavedText.TryNormalize(Editor.Draft.Name, required: true, out _)
+        ? "振替名は空白のみを避け、必須・100文字以内で入力してください。" : "";
+    public string FromError => Editor.IsReadOnly ? "" : PaymentError(Editor.Draft.From.PaymentMethodId);
+    public string ToError => Editor.IsReadOnly ? "" : Editor.Draft.From.PaymentMethodId is Guid from && Editor.Draft.To.PaymentMethodId == from
+        ? "振替元と振替先は異なる支払方法を選択してください。" : PaymentError(Editor.Draft.To.PaymentMethodId);
+    public string AmountError => Editor.IsReadOnly ? "" : Editor.Draft.UnresolvedAmountText is not null || Editor.Draft.Amount is null
+        ? "金額は1〜2,147,483,647の整数で入力してください。" : "";
+    public string MemoError => Editor.IsReadOnly ? "" : Editor.Draft.Memo is { } memo && !SavedText.TryNormalize(memo, required: false, out _)
+        ? "メモは100文字以内で入力してください。" : "";
+    private string PaymentError(Guid? selected)
     {
-        var draft = Editor.Draft;
-        var errorText = "";
-        if (!Editor.IsReadOnly && draft.TransactionAt is DateTime at && draft.From.PaymentMethodId is Guid from &&
-            draft.To.PaymentMethodId is Guid to && people is not null && methods is not null)
-            try
-            {
-                TransferEditorRules.Validate(new(at, draft.Name, from, to, draft.Amount ?? 1, draft.Memo), people, methods, Permissions);
-            }
-            catch (TransferInputException error)
-            {
-                errorText = error.Message;
-            }
-        if (!IsFrozen && errorText.Length == 0)
-        {
-            if (draft.Name.Length > 0 && !SavedText.TryNormalize(draft.Name, required: true, out _))
-                return "振替名は空白のみを避け、100文字以内で入力してください。";
-            if (draft.UnresolvedAmountText is not null)
-                return "金額は1〜2,147,483,647の整数で入力してください。";
-            if (draft.Memo is { } memo && !SavedText.TryNormalize(memo, required: false, out _))
-                return "メモは100文字以内で入力してください。";
-        }
-        return errorText;
+        if (selected is not Guid id)
+            return "支払方法を選択してください。";
+        if (people is null || methods is null || Editor.Draft.UnresolvedDateText is not null || Editor.Draft.TransactionDate is not DateOnly day || Permissions is null)
+            return "";
+        return TransferEditorRules.PaymentError(id, day, people, methods, Permissions) is { } error ? "要再選択：" + error : "";
     }
 }

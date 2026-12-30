@@ -139,10 +139,10 @@ public sealed partial class TransferEditorPage : Page
             return;
         var state = model.Editor;
         transferRendering = true;
-        TransferDate.Text = DateTimeInput.FormatDate(state.Draft.TransactionDate);
-        TransferTime.Text = DateTimeInput.FormatTime(state.Draft.TransactionTime);
+        TransferDate.Text = state.Draft.UnresolvedDateText ?? DateTimeInput.FormatDate(state.Draft.TransactionDate);
+        TransferTime.Text = state.Draft.UnresolvedTimeText ?? DateTimeInput.FormatTime(state.Draft.TransactionTime);
         TransferName.Text = state.Draft.Name;
-        TransferAmount.Text = state.Draft.Amount?.ToString(CultureInfo.InvariantCulture) ?? "";
+        TransferAmount.Text = state.Draft.UnresolvedAmountText ?? state.Draft.Amount?.ToString("N0", CultureInfo.InvariantCulture) ?? "";
         TransferMemo.Text = state.Draft.Memo ?? "";
         model.NoticeOpen = false;
         transferRendering = false;
@@ -156,8 +156,9 @@ public sealed partial class TransferEditorPage : Page
     }
     private void CompleteInput()
     {
-        TransferDate.Complete();
-        TransferTime.Complete();
+        TransferDate.TryComplete(out _);
+        TransferTime.TryComplete(out _);
+        TransferDate.Description = TransferTime.Description = null;
         SynchronizeInput();
     }
     private void RefreshChoices()
@@ -194,12 +195,15 @@ public sealed partial class TransferEditorPage : Page
     private void TransferPaymentChanged(object sender, SelectionChangedEventArgs args)
     {
         if (transferRendering || TransferFrozen || transferEditor is not { } state ||
-            (sender as ComboBox)?.SelectedItem is not TransferPaymentChoice { Id: var id })
+            (sender as ComboBox)?.SelectedItem is not TransferPaymentChoice { Id: var id, CanSelect: true })
             return;
         if (ReferenceEquals(sender, TransferFrom))
             state.SelectFrom(id);
         else
             state.SelectTo(id);
+        // 旧不適合値は、その値を選択中のときだけ保持表示する。
+        if (((ComboBox)sender).Items.OfType<TransferPaymentChoice>().Any(choice => !choice.CanSelect && choice.Id != id))
+            RefreshChoices();
         RefreshPresentation();
         if (ReferenceEquals(sender, TransferFrom))
             _ = ViewModel!.ConfirmAutofillAsync(confirmName: false);
@@ -503,11 +507,36 @@ public sealed partial class TransferEditorPage : Page
     }
     private void TransferDateConfirmed(object sender, RoutedEventArgs args)
     {
+        TransferDate.Description = null;
         if (!TransferFrozen)
         {
             SynchronizeInput();
             RefreshChoices();
             RefreshPresentation();
         }
+    }
+    private void TransferTimeConfirmed(object sender, RoutedEventArgs args)
+    {
+        TransferTime.Description = null;
+        SynchronizeInput();
+    }
+    private void TransferAmountFocused(object sender, RoutedEventArgs args)
+    {
+        if (!TransferFrozen && !transferRestoringRecoveryView)
+            FormatTransferAmount("D");
+    }
+    private void TransferAmountLostFocus(object sender, RoutedEventArgs args)
+    {
+        if (!TransferFrozen && !transferRestoringRecoveryView)
+            FormatTransferAmount("N0");
+    }
+    private void FormatTransferAmount(string format)
+    {
+        if (transferRendering)
+            return;
+        // TextChangedの遅延中に直前の未確定入力を上書きしない。
+        SynchronizeInput();
+        if (transferEditor?.Draft is { UnresolvedAmountText: null, Amount: int amount })
+            TransferAmount.Text = amount.ToString(format, CultureInfo.InvariantCulture);
     }
 }

@@ -69,11 +69,11 @@ public sealed partial class TransferEditorViewModel
         SuggestionError = "";
         var read = CancellationTokenSource.CreateLinkedTokenSource(context.WindowToken);
         autofillRead = read;
-        AutofillChanged?.Invoke();
         var task = ReadAsync();
-        // 即時応答で既に終了したタスクを後から登録しない。
+        // 表示反映から再入場しても同じ要求を待てるよう、通知より先に登録する。
         if (ReferenceEquals(autofillRead, read))
             pendingAutofill = task;
+        AutofillChanged?.Invoke();
         return task;
 
         async Task<bool> ReadAsync()
@@ -90,8 +90,7 @@ public sealed partial class TransferEditorViewModel
                 var result = await autofill(new(request.Name, request.FromPaymentMethodId), read.Token);
                 if (!Current() || IsFrozen || Permissions != permissions)
                     return false;
-                if (Editor.Draft.TransactionDate is not null && Editor.Draft.UnresolvedDateText is null &&
-                    TryApplyAutofill(request, result))
+                if (TryApplyAutofill(request, result))
                 {
                     SuggestionError = "";
                     AutofillChanged?.Invoke();

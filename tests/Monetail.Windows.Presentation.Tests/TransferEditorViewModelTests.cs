@@ -81,7 +81,9 @@ public sealed class TransferEditorViewModelTests
         Assert.Equal(saved.TransferId, state.TransferId);
         Assert.Equal(saved.Revision, state.Revision);
         Assert.False(model.CanSave);
-        Assert.Contains("整数", model.ValidationMessage);
+        Assert.Contains("整数", model.AmountError);
+        Assert.NotEmpty(model.DateError);
+        Assert.NotEmpty(model.TimeError);
         Assert.Throws<TransferInputException>(() => model.PrepareSave(false));
         Assert.Equal("1x", state.Draft.UnresolvedAmountText);
     }
@@ -116,6 +118,8 @@ public sealed class TransferEditorViewModelTests
         var choices = model.PaymentChoices()!.Value;
         Assert.Equal(new[] { From, To }, choices.From.Select(p => p.Id));
         Assert.Equal(new[] { From, To, Outside }, choices.To.Select(p => p.Id));
+        Assert.False(choices.To.Single(c => c.Id == Outside).CanSelect);
+        Assert.Contains("要再選択", model.ToError);
         Assert.Equal(Outside, state.Draft.To.PaymentMethodId);
         var context = model.Context!;
         context.Api.Masters.ConfirmPermissions(context.Api.Masters.Capture(), context.LedgerId, new(LedgerRole.Editor, Owner), default);
@@ -125,6 +129,23 @@ public sealed class TransferEditorViewModelTests
         Assert.Empty(model.PaymentChoices()!.Value.From);
         Assert.Equal(Outside, Assert.Single(model.PaymentChoices()!.Value.To).Id);
     }
+    [Theory]
+    [InlineData("1,000", 1000)]
+    [InlineData("1000", 1000)]
+    [InlineData("1,,000", null)]
+    [InlineData("0", null)]
+    [InlineData("2147483648", null)]
+    public void AmountFormattingAcceptsOnlyPositivePlainOrCanonicalGroupedIntegers(string text, int? expected)
+    {
+        var model = Create(TransferEditorState.Edit(Saved()));
+        model.UpdateMasters(People(), Methods());
+        model.UpdateInput("2026/11/19", "12:34:56", text, "");
+        Assert.Equal(expected, model.Editor.Draft.Amount);
+        Assert.Equal(expected is null ? text : null, model.Editor.Draft.UnresolvedAmountText);
+        Assert.Equal(expected is null, model.AmountError.Length != 0);
+        Assert.Equal(expected is not null, model.CanSave);
+    }
+
     [Fact]
     public void RefreshAndMasterFailureDoNotRewriteInputsOrTheirSelectionSources()
     {
