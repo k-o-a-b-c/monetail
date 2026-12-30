@@ -38,13 +38,19 @@ public sealed partial class MonetailApiClient
             return new ReceiptListInfo(page.Receipts.Select(row => row with { Memo = ReceiptMemoValue.Normalize(row.Memo) }).ToArray(), page.NextCursor);
         }, token);
     public Task<ReceiptInfo> GetReceiptAsync(Guid ledgerId, Guid receiptId, CancellationToken token = default) =>
-        Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
-        {
-            ReceiptQueries.Id(receiptId, "receiptId");
-            var receipt = await GetReceiptDataAsync<ReceiptInfo>($"{ReceiptPath(ledgerId)}/receipts/{receiptId:D}",
-                access, cancellation, ResponseSizeFailure.FixedResponse);
-            return ValidateReceipt(receipt, receiptId);
-        }, token);
+        Session.ExecuteAuthenticatedAsync((access, ct) => ReadReceiptDetailAsync(ledgerId, receiptId, access, ct), token);
+
+    public Task<ReceiptInfo> ReloadReceiptAsync(Guid ledgerId, Guid receiptId, CancellationToken token, Action<HttpStatusCode> onDenial) =>
+        ExecuteMasterAsync(ledgerId, (access, ct) => ReadReceiptDetailAsync(ledgerId, receiptId, access, ct),
+            null, token, onDenial: onDenial);
+
+    private async Task<ReceiptInfo> ReadReceiptDetailAsync(Guid ledgerId, Guid receiptId, string access, CancellationToken token)
+    {
+        ReceiptQueries.Id(receiptId, "receiptId");
+        var receipt = await GetReceiptDataAsync<ReceiptInfo>($"{ReceiptPath(ledgerId)}/receipts/{receiptId:D}",
+            access, token, ResponseSizeFailure.FixedResponse);
+        return ValidateReceipt(receipt, receiptId);
+    }
     private static ReceiptInfo ValidateReceipt(ReceiptInfo receipt, Guid receiptId)
     {
         if (receipt.ReceiptId != receiptId || receipt.Groups is null || receipt.Groups.Any(g => g is null || g.Details is null) ||

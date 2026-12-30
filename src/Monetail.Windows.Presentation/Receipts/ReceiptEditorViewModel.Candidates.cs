@@ -88,7 +88,7 @@ public sealed partial class ReceiptEditorViewModel
             yield return (id, m.People is not null && ConfirmedDate.HasValue ? "人物名未取得（要再選択）" : "人物名未取得");
     }
 
-    // 全体書込を接続する前も、既存のPrepareSave入口で反映済みの全科目・全明細を検証する。
+    // PrepareSaveの入口で反映済みの全科目・全明細を検証する。
     private void ValidateReferences(ReceiptSnapshot snapshot)
     {
         if (ConfirmedDate is not DateOnly day || day != DateOnly.FromDateTime(snapshot.TransactionAt))
@@ -100,16 +100,18 @@ public sealed partial class ReceiptEditorViewModel
         var method = payments.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == snapshot.PaymentMethodId);
         if (method is null || !persons.TryGetValue(method.OwnerPersonId, out var owner) || !EligiblePayment(day, method, owner, permissions))
             throw new ReceiptInputException("paymentMethodId", "支払方法を選び直してください。");
-        var active = categories.Categories.Where(c => ValidityPeriod.Contains(day, c.ValidFrom, c.ValidTo)).Select(c => c.CategoryId).ToHashSet();
+        var active = categories.Categories.Where(c => ValidityPeriod.Contains(day, c.ValidFrom, c.ValidTo)).ToDictionary(c => c.CategoryId);
         var rates = ReceiptTaxRates.TaxedOn(day, TaxHistory.Rates);
         for (var i = 0; i < snapshot.Groups.Count; i++)
         {
             var group = snapshot.Groups[i];
-            if (!active.Contains(group.CategoryId))
+            if (!active.TryGetValue(group.CategoryId, out var category))
                 throw new ReceiptInputException($"groups[{i}].categoryId", "取引日に適用できない科目を修正してください。");
             for (var j = 0; j < group.Details.Count; j++)
             {
                 var detail = group.Details[j];
+                if (!ReceiptExpenseType.IsAllowed(category.IncomeExpense, detail.ExpenseType))
+                    throw new ReceiptInputException($"groups[{i}].details[{j}].expenseType", "科目の収支区分に合う費用区分を選択してください。");
                 if (!ReceiptTaxRates.IsAllowed(detail.TaxRate, rates))
                     throw new ReceiptInputException($"groups[{i}].details[{j}].taxRate", "税率を選び直してください。");
                 for (var k = 0; k < detail.PersonIds.Count; k++)

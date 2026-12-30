@@ -10,6 +10,7 @@ public sealed class ReceiptEditorState
 {
     public Guid? ReceiptId { get; }
     public Guid? Revision { get; }
+    public DateOnly? SavedTransactionDate => ReceiptId is not null && baselineHeader.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : null;
     public Guid? SavedPaymentMethodId => ReceiptId is null ? null : baselineHeader.PaymentMethodId;
     public ReceiptHeaderDraft Header { get; }
     private readonly List<ReceiptEditGroup> groups = [];
@@ -66,14 +67,14 @@ public sealed class ReceiptEditorState
     {
         CheckTarget(transition);
         if (HasUnappliedChanges) { PendingTransition = transition; return false; }
-        Execute(transition, false); return true;
+        Execute(transition); return true;
     }
     public void ResolveTransition(ReceiptDraftChoice choice)
     {
         if (!Enum.IsDefined(choice)) throw new ArgumentOutOfRangeException(nameof(choice));
         var target = PendingTransition ?? throw new InvalidOperationException("保留中の切替がありません。");
         if (choice == ReceiptDraftChoice.Stay) { PendingTransition = null; return; }
-        try { Execute(target, choice == ReceiptDraftChoice.ApplyAndMove); }
+        try { Execute(target); }
         finally { PendingTransition = null; }
     }
     private void CheckTarget(ReceiptEditTransition target)
@@ -89,11 +90,10 @@ public sealed class ReceiptEditorState
                 throw new ReceiptInputException("detailId", "選択中の科目の明細を指定してください。");
         }
     }
-    private void Execute(ReceiptEditTransition target, bool apply)
+    private void Execute(ReceiptEditTransition target)
     {
         CheckTarget(target);
-        var prepared = apply ? PrepareDetail() : null;
-        var people = prepared?.PersonIds.ToArray() ?? Draft?.PersonIds.ToArray() ?? rememberedPeople;
+        var people = Draft?.PersonIds.ToArray() ?? rememberedPeople;
         ReceiptEditGroup? group = target.Kind switch {
             ReceiptTransitionKind.AddGroup => new(baselineGroups.GetValueOrDefault(target.CategoryId!.Value)?.Id, target.CategoryId!.Value, null, []),
             ReceiptTransitionKind.RemoveGroup => null,
@@ -102,7 +102,6 @@ public sealed class ReceiptEditorState
         var row = target.Kind == ReceiptTransitionKind.SelectDetail ? group!.Rows.Single(d => d.Key == target.DetailKey) : null;
         // 次の初期値取得も先に済ませ、失敗時に元明細を更新しない。
         var next = row is not null ? row.Stored.Copy() : group is not null ? NewDraft(group.CategoryId, people) : null;
-        if (prepared is not null) CommitDetail(prepared);
         if (target.Kind == ReceiptTransitionKind.AddGroup) groups.Add(group!);
         if (target.Kind == ReceiptTransitionKind.RemoveGroup) groups.RemoveAll(g => g.Key == target.GroupKey);
         rememberedPeople = people.ToArray(); SelectedGroupKey = group?.Key; SelectedDetailKey = row?.Key; SetDraft(next);

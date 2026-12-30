@@ -14,7 +14,11 @@ public sealed partial class ReceiptEditorViewModel
     }
     // 認証待ち等による一時的な入力禁止とは区別し、閲覧として開いた保存値は再検証しない。
     private bool viewingSavedReceipt;
-    public static async Task<ReceiptEditorViewModel> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token)
+    public static Task<ReceiptEditorViewModel> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token) =>
+        OpenAsync(context, id, token, null);
+
+    private static async Task<ReceiptEditorViewModel> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token,
+        Action<System.Net.HttpStatusCode>? onDenial)
     {
         var initial = new ReceiptHeaderDraft
         {
@@ -25,7 +29,9 @@ public sealed partial class ReceiptEditorViewModel
             TaxRoundingMode = TaxRoundingMode.Floor
         };
         var ledger = context.LedgerId;
-        var info = id is Guid receiptId ? await context.Api.GetReceiptAsync(ledger, receiptId, token) : null;
+        var info = id is not Guid receiptId ? null : onDenial is null
+            ? await context.Api.GetReceiptAsync(ledger, receiptId, token)
+            : await context.Api.ReloadReceiptAsync(ledger, receiptId, token, onDenial);
         var taxes = await context.Api.LoadReceiptMastersAsync(ledger, token);
         token.ThrowIfCancellationRequested();
         ReceiptEditorViewModel? model = null;

@@ -196,8 +196,15 @@ public sealed partial class MainWindow
     private void StopEditorAuthentication() => NavigateToLogin("ログインを継続できません。入力を保持しています。もう一度ログインしてください。");
     private async Task BackFromReceiptEditorAsync()
     {
-        if (await LeaveReceiptEditorAsync() && !IsRecordPageVisible)
-            NavigateWorkspace(WorkspaceScreen.HomePage);
+        var missing = ReceiptPage?.ViewModel?.IsMissing == true;
+        if (!await LeaveReceiptEditorAsync() || IsRecordPageVisible)
+            return;
+        NavigateWorkspace(WorkspaceScreen.HomePage);
+        if (missing && recordHome is { } home)
+        {
+            home.ReceiptOpening = new("レシートが削除されたか、アクセスできなくなりました。", false, false);
+            await home.Receipts.StartAsync(home.Search.Receipts.Query(), lifetime.Token);
+        }
     }
     private async Task<bool> LeaveReceiptEditorAsync()
     {

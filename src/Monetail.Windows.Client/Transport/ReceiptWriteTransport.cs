@@ -22,6 +22,14 @@ public sealed partial class MonetailApiClient
     public Task DeleteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, CancellationToken token = default) =>
         WriteReceiptAsync(ledgerId, request, ReceiptWriteOperation.Delete, token);
 
+    public Task<Guid?> WriteReceiptAsync(ReceiptWriteRequest request, CancellationToken token, Action<HttpStatusCode> onDenial)
+    {
+        if (request.Body is { } body)
+            CheckRequestSize(body, static () => new ReceiptRequestException(HttpStatusCode.RequestEntityTooLarge, null, null));
+        return ExecuteMasterAsync(request.LedgerId, (access, ct) => SendReceiptWriteAsync(access, request, ct),
+            null, token, write: true, onDenial: onDenial);
+    }
+
     private Task<Guid?> WriteReceiptAsync(Guid ledgerId, ReceiptWriteRequest request, ReceiptWriteOperation operation, CancellationToken token)
     {
         request.CheckTarget(ledgerId, operation);
