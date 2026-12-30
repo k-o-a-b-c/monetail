@@ -79,6 +79,7 @@ public sealed partial class TransferEditorViewModel
         async Task<bool> ReadAsync()
         {
             var api = context.Api;
+            var applied = false;
             bool Current() => ReferenceEquals(autofillRead, read) && !read.IsCancellationRequested &&
                 ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api);
             try
@@ -92,6 +93,7 @@ public sealed partial class TransferEditorViewModel
                     return false;
                 if (TryApplyAutofill(request, result))
                 {
+                    applied = true;
                     SuggestionError = "";
                     AutofillChanged?.Invoke();
                 }
@@ -134,6 +136,9 @@ public sealed partial class TransferEditorViewModel
                 {
                     autofillRead = null;
                     pendingAutofill = null;
+                    // 確認ダイアログ・未確定日付などで捨てた応答は、成功済み条件ではない。
+                    if (!applied && !autofillFailed)
+                        autofillScope = null;
                 }
                 read.Dispose();
             }

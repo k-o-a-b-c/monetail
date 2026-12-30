@@ -58,6 +58,39 @@ public sealed class TransferSaveAutofillTests
         Assert.Equal(card, model.PrepareSave(false).Snapshot.ToPaymentMethodId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscardedResponseDoesNotSuppressTheNextExplicitConfirmation(bool invalidDate)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<TransferAutofillInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var model = Create((_, _) =>
+        {
+            if (++calls != 1)
+                return Task.FromResult(new TransferAutofillInfo(cash, card));
+            started.SetResult();
+            return response.Task;
+        });
+        model.Editor.SelectFrom(cash);
+        var first = model.ConfirmAutofillAsync(true);
+        await started.Task;
+        if (invalidDate)
+            model.Editor.Draft.SetDate(null, "未確定");
+        else
+            model.SetDialogOpen(true);
+        response.SetResult(new(cash, bank));
+        await first;
+        Assert.Null(model.Editor.Draft.To.PaymentMethodId);
+        model.SetDialogOpen(false);
+        model.Editor.Draft.SetDate(day);
+        Assert.Equal(1, calls);
+        Assert.True(await model.ConfirmAutofillAsync(true, explicitRetry: true));
+        Assert.Equal(2, calls);
+        Assert.Equal(card, model.Editor.Draft.To.PaymentMethodId);
+    }
+
     [Fact]
     public async Task FullyManualBeforeConfirmationSkipsTheRequest()
     {
