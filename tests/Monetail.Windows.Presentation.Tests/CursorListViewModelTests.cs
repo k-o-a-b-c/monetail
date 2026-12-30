@@ -11,7 +11,7 @@ public sealed class CursorListViewModelTests
     {
         private bool started;
         protected override bool HasQuery => started;
-        protected override string? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row == id.ToString());
+        protected override Guid RowId(string row) => Guid.ParseExact(row.PadLeft(32, '0'), "N");
         public override string ErrorText => "取得失敗";
         public Task StartAsync()
         {
@@ -57,6 +57,30 @@ public sealed class CursorListViewModelTests
         Assert.Equal(4, calls);
         await model.ObserveViewportAsync(379, true, true);
         Assert.Equal(5, calls);
+    }
+
+    [Fact]
+    public async Task DuplicateOnlyPagesUseSuccessfulFillBudgetRatherThanNumberOfRows()
+    {
+        var cursors = new List<string?>();
+        using var model = new ListModel((cursor, _) =>
+        {
+            cursors.Add(cursor);
+            return Task.FromResult(new CursorPage<string>(Page(0).Rows, $"cursor-{cursors.Count}"));
+        });
+        await model.StartAsync();
+        await model.ObserveViewportAsync(99, false, false);
+        Assert.Equal(1, model.AutomaticFillCount);
+        Assert.False(model.CanContinue);
+        await model.ObserveViewportAsync(99, false, false);
+        Assert.Equal(2, model.AutomaticFillCount);
+        Assert.True(model.CanContinue);
+        Assert.Equal(100, model.Rows.Count);
+        await model.ObserveViewportAsync(99, false, false);
+        await model.ContinueAsync();
+        Assert.Equal(new string?[] { null, "cursor-1", "cursor-2", "cursor-3" }, cursors);
+        Assert.Equal(2, model.AutomaticFillCount);
+        Assert.Equal(100, model.Rows.Count);
     }
 
     [Fact]

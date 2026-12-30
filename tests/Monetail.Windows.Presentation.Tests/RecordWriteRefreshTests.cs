@@ -1,0 +1,121 @@
+using Monetail.Windows.Authentication;
+using Monetail.Windows.Client.Ledgers;
+using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Workspace;
+using Xunit;
+
+namespace Monetail.Windows.Presentation.Tests;
+
+public sealed class RecordWriteRefreshTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteNoticeStaysUntilReadSucceedsOrAppliedConditionsChange(bool change)
+    {
+        var transferReads = 0;
+        var receiptReads = 0;
+        var rows = TransferListViewModelTests.Rows(0, 2);
+        var retry = new TaskCompletionSource<TransferListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var search = new RecordSearchState(new(2026, 11, 1));
+        using var home = new RecordHomeViewModel(search, new((_, _) =>
+        {
+            receiptReads++;
+            return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 2), null));
+        }, search, _ => "現金"), new((_, _) => ++transferReads switch
+        {
+            2 => Task.FromException<TransferListInfo>(new ApiConnectionException(new HttpRequestException("非表示の接続情報"))),
+            3 => retry.Task,
+            _ => Task.FromResult(new TransferListInfo(rows, null))
+        }, search, _ => "銀行"));
+        await home.StartAsync();
+        var selectedReceipt = home.Receipts.SelectedItem = home.Receipts.Rows[1];
+        home.Transfers.SelectedItem = home.Transfers.Rows[0];
+
+        await home.ShowDeletedTransferAsync();
+        Assert.Equal("削除しました。一覧を更新できませんでした", home.WriteNotice);
+        Assert.Equal("サーバーと通信できませんでした。", home.Transfers.ErrorText);
+        Assert.Same(selectedReceipt, home.Receipts.SelectedItem);
+        home.Keyword = "未確定";
+        var recovering = home.Transfers.RetryAsync();
+        Assert.True(home.Transfers.IsLoading);
+        Assert.NotNull(home.WriteNotice);
+        if (change)
+        {
+            await home.ApplyKeywordCommand.ExecuteAsync(null);
+            Assert.Null(home.WriteNotice);
+            Assert.Equal(2, receiptReads);
+            retry.SetException(new HttpRequestException());
+        }
+        else
+        {
+            Assert.Equal(1, receiptReads);
+            retry.SetResult(new(rows, null));
+        }
+        await recovering;
+        Assert.Null(home.WriteNotice);
+        Assert.Null(home.Transfers.Failure);
+        Assert.Null(home.Transfers.SelectedItem);
+        Assert.Equal(change ? 4 : 3, transferReads);
+        if (!change)
+            Assert.Same(selectedReceipt, home.Receipts.SelectedItem);
+    }
+
+    [Fact]
+    public async Task SameConditionSearchDuringRetryStillShowsTheSavedRowAndIgnoresTheLateRead()
+    {
+        var rows = TransferListViewModelTests.Rows(0, 2);
+        var saved = rows[1];
+        var calls = 0;
+        var late = new TaskCompletionSource<TransferListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var search = new RecordSearchState(new(2026, 11, 1));
+        using var home = new RecordHomeViewModel(search, new((_, _) => Task.FromResult(new ReceiptListInfo([], null)), search, _ => ""),
+            new((_, _) => ++calls switch
+            {
+                2 => Task.FromException<TransferListInfo>(new ApiConnectionException()),
+                3 => late.Task,
+                _ => Task.FromResult(new TransferListInfo(rows, null))
+            }, search, _ => ""));
+        await home.StartAsync();
+        await home.ShowSavedTransferAsync(saved.TransferId, new(saved.TransactionAt, saved.Name,
+            saved.FromPaymentMethodId, saved.ToPaymentMethodId, saved.Amount, saved.Memo), new([], []));
+        Assert.Equal("保存しました。一覧を更新できませんでした", home.WriteNotice);
+        var retry = home.Transfers.RetryAsync();
+        var showSavedRow = false;
+        home.Transfers.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(home.Transfers.SelectedItem) && home.Transfers.SelectedTransferId == saved.TransferId)
+                showSavedRow = home.Transfers.IsFindingSaved;
+        };
+        await home.ApplyKeywordCommand.ExecuteAsync(null);
+        Assert.True(showSavedRow);
+        Assert.Null(home.WriteNotice);
+        late.SetException(new HttpRequestException());
+        await retry;
+        Assert.Equal(4, calls);
+        Assert.Equal(saved.TransferId, home.Transfers.SelectedTransferId);
+        Assert.Null(home.WriteNotice);
+        Assert.Null(home.Transfers.Failure);
+    }
+
+    [Theory]
+    [InlineData("timeout", "通信がタイムアウトしました。")]
+    [InlineData("network", "サーバーと通信できませんでした。")]
+    [InlineData("invalid", "サーバーから正常な応答を取得できませんでした。")]
+    public async Task ReadFailuresExposeOnlySafeReasonsOnBothLists(string kind, string reason)
+    {
+        var cause = kind switch
+        {
+            "timeout" => new ApiConnectionException(new TaskCanceledException("非表示")),
+            "network" => new ApiConnectionException(new IOException("非表示")),
+            _ => new ApiConnectionException()
+        };
+        var search = new RecordSearchState(new(2026, 11, 1));
+        using var home = new RecordHomeViewModel(search, new((_, _) => throw cause, search, _ => ""),
+            new((_, _) => throw cause, search, _ => ""));
+        await home.StartAsync();
+        Assert.Equal(reason, home.Receipts.ErrorText);
+        Assert.Equal(reason, home.Transfers.ErrorText);
+        Assert.Null(home.WriteNotice);
+    }
+}

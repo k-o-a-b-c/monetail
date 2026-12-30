@@ -25,7 +25,8 @@ public sealed partial class MonetailApiClient
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
             var bytes = await GetTransferBytesAsync($"{TransferPath(ledgerId)}/transfers?{query.Query}", access, cancellation,
-                ResponseSizeFailure.SearchResult, cursorSent: query.Cursor is not null);
+                ResponseSizeFailure.SearchResult, cursorSent: query.Cursor is not null,
+                connectionFailure: error => new ApiConnectionException(error));
             var page = TransferJson.ReadRecord<TransferPagePayload>(bytes);
             if (page.Transfers is null || page.Transfers.Any(row => row is null) ||
                 page.Transfers.Select(row => row.TransferId).Distinct().Count() != page.Transfers.Length ||
@@ -47,11 +48,12 @@ public sealed partial class MonetailApiClient
         return ValidateTransfer(TransferJson.ReadRecord<TransferInfo>(bytes), transferId);
     }
 
-    private Task<byte[]> GetTransferBytesAsync(string path, string access, CancellationToken token, ResponseSizeFailure sizeFailure, bool cursorSent = false, bool acceptsForbidden = false) =>
+    private Task<byte[]> GetTransferBytesAsync(string path, string access, CancellationToken token, ResponseSizeFailure sizeFailure, bool cursorSent = false, bool acceptsForbidden = false,
+        Func<Exception, Exception>? connectionFailure = null) =>
         SendResponseAsync(HttpMethod.Get, path, access, token, (content, ct) => ReadBusinessResponseAsync(content, ct, sizeFailure),
             recordBoundaryFailure: ReadTransferFailure, requestFailure: (status, code, field) => new TransferRequestException(status, code, field),
             successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
-            cursorSent: cursorSent, acceptsForbidden: acceptsForbidden);
+            cursorSent: cursorSent, acceptsForbidden: acceptsForbidden, connectionFailure: connectionFailure);
 
     public Task<TransferSuggestionsInfo> GetTransferSuggestionsAsync(Guid ledgerId, TransferSuggestionQuery query, CancellationToken token = default) =>
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>

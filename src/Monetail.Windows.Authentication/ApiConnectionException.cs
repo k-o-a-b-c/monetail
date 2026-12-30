@@ -8,5 +8,6 @@ public sealed class ApiConnectionException : Exception
 {
     public ResponseSizeFailure SizeFailure { get; init; }
 
-    public ApiConnectionException() : base("サーバーに接続できません。接続先と通信状態を確認してください。") { }
+    public ApiConnectionException() : this(null) { }
+    public ApiConnectionException(Exception? cause) : base("サーバーに接続できません。接続先と通信状態を確認してください。", cause) { }
 }

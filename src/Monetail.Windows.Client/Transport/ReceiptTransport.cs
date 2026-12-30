@@ -29,7 +29,8 @@ public sealed partial class MonetailApiClient
         Session.ExecuteAuthenticatedAsync(async (access, cancellation) =>
         {
             var page = await GetReceiptDataAsync<ReceiptPagePayload>($"{ReceiptPath(ledgerId)}/receipts?{query.Query}",
-                access, cancellation, ResponseSizeFailure.SearchResult, cursorSent: query.Cursor is not null);
+                access, cancellation, ResponseSizeFailure.SearchResult, cursorSent: query.Cursor is not null,
+                connectionFailure: error => new ApiConnectionException(error));
             if (page.Receipts is null || page.Receipts.Any(row => row is null) ||
                 page.Receipts.Select(row => row.ReceiptId).Distinct().Count() != page.Receipts.Length ||
                 (query.Month == "all" ? page.Receipts.Length > 100 : page.NextCursor is not null))
@@ -84,11 +85,12 @@ public sealed partial class MonetailApiClient
             return result;
         }, token);
 
-    private async Task<T> GetReceiptDataAsync<T>(string path, string access, CancellationToken token, ResponseSizeFailure sizeFailure, bool cursorSent = false) where T : class
+    private async Task<T> GetReceiptDataAsync<T>(string path, string access, CancellationToken token, ResponseSizeFailure sizeFailure, bool cursorSent = false,
+        Func<Exception, Exception>? connectionFailure = null) where T : class
     {
         var bytes = await SendResponseAsync(HttpMethod.Get, path, access, token, (content, ct) => ReadBusinessResponseAsync(content, ct, sizeFailure),
             recordBoundaryFailure: ReadReceiptFailure, requestFailure: (status, code, field) => new ReceiptRequestException(status, code, field),
-            successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content), cursorSent: cursorSent);
+            successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content), cursorSent: cursorSent, connectionFailure: connectionFailure);
         return ReceiptJson.Read<T>(bytes);
     }
 

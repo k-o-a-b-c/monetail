@@ -29,10 +29,10 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     {
         get;
     }
-    protected abstract TItem? FindSavedItem(Guid id);
+    protected abstract Guid RowId(TItem row);
     protected Guid? SelectionAfterLoad { get; private set; }
     private bool showSavedSelection;
-    protected Guid? FailedSavedTarget => showSavedSelection && Failure is not null ? SelectionAfterLoad : null;
+    protected Guid? PendingSavedTarget => showSavedSelection ? SelectionAfterLoad : null;
     public bool IsFindingSaved => showSavedSelection && SelectionAfterLoad is not null && IsLoading;
     protected abstract Task<CursorPage<TItem>> LoadPageAsync(string? cursor, CancellationToken token);
     protected abstract ReadFailure ClassifyFailure(Exception error);
@@ -68,7 +68,12 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     {
         get; private set;
     }
-    public bool CanContinue => HasLoaded && !IsLoading && Failure is null && NextCursor is not null && !ViewportFilled && Rows.Count >= 300;
+    private HashSet<Guid>? shownIds;
+    private bool appendedNoRows;
+    public bool CanContinue => HasLoaded && !IsLoading && Failure is null && NextCursor is not null &&
+        (ViewportFilled ? appendedNoRows : AutomaticFillCount >= 2);
+    internal bool NeedsResume => !IsLoading && Failure is null && HasQuery && (interruptedRead is not null || !HasLoaded);
+    internal event Action<bool>? ReadCompleted;
     public bool CanRetry => Failure is not null && !IsLoading;
     public bool IsEmpty => HasLoaded && Rows.Count == 0 && Failure is null && !IsLoading;
     private CancellationTokenSource? cancellation;
@@ -94,6 +99,8 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     }
     protected void ClearRows()
     {
+        shownIds = null;
+        appendedNoRows = false;
         rows.Clear();
         SelectedItem = default;
     }
@@ -131,7 +138,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
             if (lastVisible >= 0 && Rows.Count - 1 - lastVisible <= 20)
                 await ReadAsync(true, token);
         }
-        else if (!filled && AutomaticFillCount < 2 && Rows.Count < 300)
+        else if (!filled && AutomaticFillCount < 2)
             await ReadAsync(true, token, automaticFill: true);
     }
     [RelayCommand(CanExecute = nameof(CanContinue))]
@@ -144,20 +151,21 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
         if (IsLoading)
             return Task.CompletedTask;
         suspended = false;
-        if (Failure is not null || !HasQuery)
+        if (!NeedsResume)
             return Task.CompletedTask;
         if (interruptedRead is { } pending)
         {
             interruptedRead = null;
             return ReadAsync(pending.Append, token, pending.AutomaticFill);
         }
-        return !HasLoaded ? ReadAsync(false, token) : Task.CompletedTask;
+        return ReadAsync(false, token);
     }
     protected async Task ReadAsync(bool append, CancellationToken token, bool automaticFill = false)
     {
         if (suspended || IsLoading || !HasQuery || append && NextCursor is null)
             return;
         var epoch = generation;
+        bool? outcome = null;
         cancellation?.Dispose();
         cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         var ct = cancellation.Token;
@@ -179,15 +187,23 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
                     // 復帰した補充も成功時に一度だけ数え、カーソル復旧の先頭ページは数えない。
                     if (automaticFill && append)
                         AutomaticFillCount++;
+                    var previousCount = rows.Count;
+                    if (append)
+                        shownIds ??= rows.Select(RowId).ToHashSet();
                     foreach (var row in page.Rows)
-                        rows.Add(row);
+                    {
+                        if (!append || shownIds!.Add(RowId(row)))
+                            rows.Add(row);
+                    }
+                    appendedNoRows = append && rows.Count == previousCount;
                     NextCursor = page.NextCursor;
                     HasLoaded = true;
                     if (SelectionAfterLoad is Guid id)
                     {
-                        SelectedItem = FindSavedItem(id);
+                        SelectedItem = rows.FirstOrDefault(row => RowId(row) == id);
                         SelectionAfterLoad = null;
                     }
+                    outcome = true;
                     return;
                 }
                 catch (Exception error) when (ClassifyFailure(error) != ReadFailure.Unhandled)
@@ -198,6 +214,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
                     if (failure == ReadFailure.Failure)
                     {
                         Failure = error;
+                        outcome = false;
                         return;
                     }
                     ClearRows();
@@ -207,6 +224,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
                     if (recoveredCursor || cursor is null)
                     {
                         Failure = error;
+                        outcome = false;
                         return;
                     }
                     recoveredCursor = true;
@@ -225,6 +243,8 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
             {
                 IsLoading = false;
                 activeRead = null;
+                if (outcome is bool succeeded)
+                    ReadCompleted?.Invoke(succeeded);
                 NotifyState();
             }
         }

@@ -43,7 +43,7 @@ public sealed class ReceiptListViewModelTests
     }
 
     [Theory]
-    [InlineData(ResponseSizeFailure.None, "レシートを取得できませんでした")]
+    [InlineData(ResponseSizeFailure.None, "サーバーから正常な応答を取得できませんでした。")]
     [InlineData(ResponseSizeFailure.SearchResult, "取得データ量が上限を超えています。検索条件を絞り込んでください。")]
     public async Task OnlyAnOversizedSearchResultSuggestsNarrowingTheSearch(ResponseSizeFailure sizeFailure, string expected)
     {

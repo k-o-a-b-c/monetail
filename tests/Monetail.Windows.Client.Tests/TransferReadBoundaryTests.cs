@@ -12,6 +12,26 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class TransfersClientTests
 {
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ListGetPreservesTheReadFailureCauseWithoutChangingItsExceptionContract(bool receipts, bool timeout)
+    {
+        Exception cause = timeout ? new TaskCanceledException() : new HttpRequestException();
+        using var f = new Fixture(_ => throw cause);
+        var failure = await Assert.ThrowsAsync<ApiConnectionException>(async () =>
+        {
+            if (receipts)
+                await f.Api.ListReceiptsAsync(Ledger, new("all"));
+            else
+                await f.Api.ListTransfersAsync(Ledger, new("all"));
+        });
+        Assert.True(timeout ? failure.InnerException is OperationCanceledException : failure.InnerException is HttpRequestException);
+        Assert.Single(f.Requests);
+    }
+
+    [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(100)]
     public async Task TransferListsKeepBoundaryCountsAndApiArrayOrder(int count)
     {

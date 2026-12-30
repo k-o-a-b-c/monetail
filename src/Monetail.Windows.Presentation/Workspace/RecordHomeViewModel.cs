@@ -36,6 +36,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         Search = search;
         Receipts = receipts;
         Transfers = transfers;
+        ObserveWriteRefresh();
     }
 
     public RecordHomeViewModel(Guid ledgerId, DateOnly today,
@@ -57,6 +58,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
             var current = await GetMastersAsync(wait.Token);
             return await current.ListTransfersAsync(ledgerId, query, wait.Token);
         }, Search, id => client?.PaymentName(ledgerId, id) ?? "支払方法名未取得");
+        ObserveWriteRefresh();
         MastersChanged(ledgerId);
     }
 
@@ -160,6 +162,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         if (disposed || token.IsCancellationRequested)
             return Task.CompletedTask;
+        ClearChangedWriteRefresh();
         var receiptQuery = Search.Receipts.Query();
         // 同じ条件での明示検索だけは、両一覧を先頭から読み、結果内にある選択IDを維持する。
         var repeat = search && receiptQuery == Receipts.Conditions && Search.TransferQuery() == Transfers.Conditions;
@@ -179,6 +182,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         var previousTransfer = Transfers.Conditions;
+        SetWriteRefresh(null);
         Search.ApplySavedReceipt(saved, methods);
         RefreshCachedChoices();
         var nextTransfer = Search.TransferQuery();
@@ -193,6 +197,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         Search.ApplySavedTransfer(saved, methods);
         RefreshCachedChoices();
+        BeginTransferRefresh(deleted: false);
         var transfer = Transfers.ShowSavedAsync(savedId, token);
         return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
     }
@@ -201,6 +206,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         RefreshCachedChoices();
+        BeginTransferRefresh(deleted: true);
         var transfer = Transfers.ShowDeletedAsync(token);
         return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
     }
@@ -266,6 +272,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public void RefreshSearch()
     {
+        ClearChangedWriteRefresh();
         foreach (var name in new[]
         {
             nameof(MonthText),
@@ -349,6 +356,9 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         if (disposed)
             return;
         disposed = true;
+        Receipts.ReadCompleted -= ReceiptReadCompleted;
+        Transfers.ReadCompleted -= TransferReadCompleted;
+        SetWriteRefresh(null);
         Receipts.Dispose();
         Transfers.Dispose();
         RetryReceiptRequested = null;
