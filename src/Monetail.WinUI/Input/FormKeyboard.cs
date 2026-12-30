@@ -20,6 +20,9 @@ internal sealed class FormKeyboard
     public FormKeyboard(FrameworkElement root, Button? saveButton, Func<Task>? save, params TextBox[] inputs)
         : this(root, () => saveButton is { IsEnabled: true, Visibility: Visibility.Visible }, save, inputs) { }
 
+    public static FormKeyboard ForPage(FrameworkElement page, Func<bool> canSave, Func<Task> save, params TextBox[] inputs) =>
+        new(page, canSave, save, inputs);
+
     public static FormKeyboard ForDialog(ContentDialog dialog, Func<Task> save, params TextBox[] inputs) =>
         new(dialog, () => dialog.IsPrimaryButtonEnabled, save, inputs);
 

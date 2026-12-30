@@ -26,7 +26,6 @@ public sealed partial class ReceiptEditorPage : Page
         base.OnNavigatedTo(args);
         ViewModel = (ReceiptEditorViewModel)args.Parameter;
         ModelChanged(null, ViewModel);
-        ViewModel.ConfirmationRequested += ConfirmAsync;
         Populate();
     }
     protected override void OnNavigatedFrom(NavigationEventArgs args)
@@ -37,13 +36,25 @@ public sealed partial class ReceiptEditorPage : Page
     private void ModelChanged(ReceiptEditorViewModel? previous, ReceiptEditorViewModel? current)
     {
         if (previous is not null)
+        {
             previous.PropertyChanged -= ModelPropertyChanged;
+            previous.ConfirmationRequested -= ConfirmAsync;
+            previous.ActionRequested -= RunActionAsync;
+            previous.AuthenticationRequired -= RequireLogin;
+        }
         if (current is not null)
+        {
             current.PropertyChanged += ModelPropertyChanged;
+            current.ConfirmationRequested += ConfirmAsync;
+            current.ActionRequested += RunActionAsync;
+            current.AuthenticationRequired += RequireLogin;
+        }
         Bindings.Update();
     }
     private void ModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(ReceiptEditorViewModel.IsReadOnly) && ReferenceEquals(sender, ViewModel))
+            UpdateEditingControls();
         if (args.PropertyName != nameof(ReceiptEditorViewModel.DetailInput) || !ReferenceEquals(sender, ViewModel) || ViewModel is not { } model)
             return;
         var groupChanged = (ReceiptCategories.SelectedItem as ReceiptCategoryRow)?.Key != model.Editor.SelectedGroupKey;
@@ -73,7 +84,7 @@ public sealed partial class ReceiptEditorPage : Page
         InitializeComponent();
         foreach (var input in new[] { ReceiptShopName, ReceiptShopLocation, ReceiptMemo, ReceiptCategoryMemo, ReceiptItemName, ReceiptItemMemo })
             SingleLineTextPaste.Attach(input);
-        receiptEditorKeyboard = new FormKeyboard(this, null, null, TextInputs);
+        receiptEditorKeyboard = FormKeyboard.ForPage(this, () => ViewModel is { IsReadOnly: false, IsTransitioning: false } && !HasDialog, () => SaveReceiptAsync(false), TextInputs);
         ReceiptDate.IsCancellationTarget = ReceiptTime.IsCancellationTarget = element =>
         {
             for (; element is not null; element = VisualTreeHelper.GetParent(element))
@@ -158,15 +169,21 @@ public sealed partial class ReceiptEditorPage : Page
     private void RefreshRecovery()
     {
         ViewModel?.Refresh();
-        var readOnly = ViewModel?.IsReadOnly == true;
+        UpdateEditingControls();
+        RenderReceiptDetailList();
+    }
+    private void UpdateEditingControls()
+    {
+        var readOnly = ViewModel?.IsReadOnly != false;
         foreach (var text in TextInputs)
             text.IsReadOnly = readOnly;
-        foreach (var choice in new Control[] { ReceiptProvisional, ReceiptEditorPayment, ReceiptUnit, ReceiptTaxIncluded, ReceiptTaxExcluded, ReceiptTaxFloor, ReceiptTaxHalfUp, ReceiptCategoryChoice, ReceiptItemTax, ReceiptItemExpense, ReceiptItemOccurrence })
+        foreach (var choice in new Control[] { ReceiptProvisional, ReceiptEditorPayment, ReceiptUnit, ReceiptTaxIncluded, ReceiptTaxExcluded, ReceiptTaxFloor, ReceiptTaxHalfUp, ReceiptCategoryChoice })
             choice.IsEnabled = !readOnly;
+        foreach (var choice in new[] { ReceiptItemTax, ReceiptItemExpense, ReceiptItemOccurrence })
+            choice.IsEnabled = !readOnly && ViewModel?.DetailInput is not null;
         foreach (var box in ReceiptDetailPeople.Children.OfType<CheckBox>())
             box.IsEnabled = !readOnly;
         UpdateReceiptCategoryActions();
-        RenderReceiptDetailList();
     }
     private void SuppressCompletion(bool suppress) => ReceiptDate.SuppressCompletion = ReceiptTime.SuppressCompletion = suppress;
     private void Clear()
@@ -184,6 +201,8 @@ public sealed partial class ReceiptEditorPage : Page
         finally { rendering = false; }
     }
     private static string? Choice(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;
+    private string BackText(bool missing) => missing ? "一覧に戻る" : "← 戻る";
+    private Visibility ShowNew(bool isNew, bool showSave) => Show(isNew && showSave);
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private void ReceiptParentTextChanged(object sender, TextChangedEventArgs args) => SynchronizeParent();
     private void ReceiptParentChoiceChanged(object sender, SelectionChangedEventArgs args) => SynchronizeParent();

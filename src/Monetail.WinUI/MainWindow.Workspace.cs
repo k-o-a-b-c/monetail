@@ -66,6 +66,11 @@ public sealed partial class MainWindow
             case WorkspaceScreen.ReceiptEditor:
                 WorkspaceHost.Navigate(typeof(Monetail.WinUI.Views.Receipts.ReceiptEditorPage), parameter);
                 ReceiptPage!.IsCancellationTarget = IsEditorLeaveTarget;
+                ReceiptPage.ReturnRequested += BackFromReceiptEditorAsync;
+                ReceiptPage.RetryMastersRequested += RetryReceiptMastersAsync;
+                ReceiptPage.CategoryUnavailable += ReportReceiptCategoryErrorAsync;
+                ReceiptPage.AuthenticationRequired += StopEditorAuthentication;
+                ReceiptPage.Saved += ReceiptSavedAsync;
                 break;
             case WorkspaceScreen.TransferEditor:
                 WorkspaceHost.Navigate(typeof(Monetail.WinUI.Views.Transfers.TransferEditorPage), parameter);

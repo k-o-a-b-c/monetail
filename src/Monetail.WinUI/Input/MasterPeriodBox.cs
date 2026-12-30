@@ -8,30 +8,7 @@ namespace Monetail.WinUI.Input;
 /// <summary>マスタの任意期間。解釈できない文字列を空欄として送信しない。</summary>
 public sealed class MasterPeriodBox : DateInputBox
 {
-    private bool composing;
-
-    public MasterPeriodBox()
-    {
-        TextCompositionStarted += (_, _) => composing = true;
-        TextCompositionEnded += (_, _) => composing = false;
-    }
-
-    protected override void CompleteOnBlur()
-    {
-        if (!composing) TryComplete(out _);
-    }
-
-    private bool TryComplete(out DateOnly? value)
-    {
-        if (!DateTimeInput.TryNormalizeDate(Text, AllowEmpty, DateOnly.FromDateTime(DateTime.Today), out value))
-        {
-            Description = "有効な日付を入力してください。";
-            return false;
-        }
-        Description = null;
-        Text = DateTimeInput.FormatDate(value);
-        return true;
-    }
+    public MasterPeriodBox() => PreserveInvalidInput = true;
 
     internal static bool TryCompletePeriod(MasterPeriodBox from, MasterPeriodBox to, out DateOnly? start, out DateOnly? end)
     {
