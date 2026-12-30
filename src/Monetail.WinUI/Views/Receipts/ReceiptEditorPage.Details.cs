@@ -245,7 +245,10 @@ public sealed partial class ReceiptEditorPage
     {
         if (ReadOnly || rendering || ViewModel?.DetailInput is not { } input)
             return;
-        input.Values.Name = ReceiptItemName.Text;
+        var name = HistoryText(ReceiptItemName);
+        if ((input.Values.Name ?? "") != name)
+            editedHistory = ReceiptItemName;
+        input.Values.Name = name;
         input.UnitPrice = ReceiptItemPrice.Text;
         input.Quantity = ReceiptItemQuantity.Text;
         input.DiscountAmount = ReceiptItemDiscount.Text;

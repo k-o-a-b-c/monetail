@@ -176,7 +176,16 @@ public sealed partial class ReceiptEditorPage : Page
     {
         if (rendering || ViewModel is not { IsReadOnly: false } model)
             return;
-        var changed = model.UpdateHeader(ReceiptDate.Text, ReceiptTime.Text, ReceiptShopName.Text, ReceiptShopLocation.Text, ReceiptMemo.Text,
+        var shop = HistoryText(ReceiptShopName);
+        var location = HistoryText(ReceiptShopLocation);
+        if (shop != model.Editor.Header.ShopName)
+            model.ShopTextEdited();
+        if (location != (model.Editor.Header.ShopLocation ?? ""))
+        {
+            editedHistory = ReceiptShopLocation;
+            model.MarkLocationManual();
+        }
+        var changed = model.UpdateHeader(ReceiptDate.Text, ReceiptTime.Text, shop, location, ReceiptMemo.Text,
             (ReceiptEditorPayment.SelectedItem as ReceiptPaymentChoice)?.Id,
             ReceiptTaxIncluded.IsChecked == true ? TaxInclusionMode.Inclusive : ReceiptTaxExcluded.IsChecked == true ? TaxInclusionMode.Exclusive : null,
             ReceiptTaxFloor.IsChecked == true ? TaxRoundingMode.Floor : ReceiptTaxHalfUp.IsChecked == true ? TaxRoundingMode.HalfUp : null,

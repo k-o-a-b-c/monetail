@@ -19,7 +19,6 @@ public sealed partial class ReceiptEditorPage
     {
         foreach (var box in HistoryBoxes)
         {
-            box.TextChanged += HistoryTextChanged;
             box.QuerySubmitted += HistorySubmitted;
             box.PreviewKeyDown += HistoryKeyDown;
             box.GotFocus += HistoryGotFocus;
@@ -30,6 +29,8 @@ public sealed partial class ReceiptEditorPage
 
     private static TextBox? HistoryTextBox(AutoSuggestBox box) => Visuals(box).OfType<TextBox>().FirstOrDefault();
 
+    private static string HistoryText(AutoSuggestBox box) => HistoryTextBox(box)?.Text ?? box.Text;
+
     private void ObserveHistoryTextBox(object sender, RoutedEventArgs args)
     {
         var box = (AutoSuggestBox)sender;
@@ -39,6 +40,12 @@ public sealed partial class ReceiptEditorPage
         input.IsReadOnly = ReadOnly;
         receiptEditorKeyboard.ObserveInput(input);
         SingleLineTextPaste.Attach(input);
+        // 外側AutoSuggestBoxの遅延通知を待たず、標準の編集欄とモデルの差を反映する。
+        input.TextChanged += (_, _) =>
+        {
+            if (SyncChangedHistoryInput(box) && CanReadHistory(box))
+                _ = SearchHistoryAsync(box, debounce: true);
+        };
         input.TextCompositionStarted += (_, _) =>
         {
             DismissHistory(box);
@@ -134,18 +141,16 @@ public sealed partial class ReceiptEditorPage
             _ = SearchHistoryAsync((AutoSuggestBox)sender, debounce: false);
     }
 
-    private void HistoryTextChanged(AutoSuggestBox box, AutoSuggestBoxTextChangedEventArgs args)
+    private bool SyncChangedHistoryInput(AutoSuggestBox box)
     {
-        if (!CanEditHistory || args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
-            return;
-        editedHistory = box;
-        if (box == ReceiptShopName)
-            ViewModel!.ShopTextEdited();
-        else if (box == ReceiptShopLocation)
-            ViewModel!.MarkLocationManual();
+        if (!CanEditHistory || ViewModel is not { } model)
+            return false;
+        var stored = box == ReceiptShopName ? model.Editor.Header.ShopName :
+            box == ReceiptShopLocation ? model.Editor.Header.ShopLocation : model.DetailInput?.Values.Name;
+        if (HistoryText(box) == (stored ?? ""))
+            return false;
         SyncHistoryInput(box);
-        if (CanReadHistory(box))
-            _ = SearchHistoryAsync(box, debounce: true);
+        return true;
     }
 
     private void SyncHistoryInput(AutoSuggestBox box)
@@ -163,12 +168,12 @@ public sealed partial class ReceiptEditorPage
         if (searchingBox is { } previous && previous != box)
             DismissHistory(previous);
         DismissHistory(box);
-        var text = box.Text;
+        var text = HistoryText(box);
         var kind = HistoryKind(box);
         using var request = new CancellationTokenSource();
         searchingBox = box;
         historySearch = request;
-        bool Current() => !request.IsCancellationRequested && ReferenceEquals(model, ViewModel) && box.Text == text && CanReadHistory(box);
+        bool Current() => !request.IsCancellationRequested && ReferenceEquals(model, ViewModel) && HistoryText(box) == text && CanReadHistory(box);
         try
         {
             if (debounce)
@@ -200,10 +205,11 @@ public sealed partial class ReceiptEditorPage
     {
         var box = (AutoSuggestBox)sender;
         DismissHistory(box);
+        SyncChangedHistoryInput(box);
         // 店名の未確定状態は候補一覧より長く生き、同一本人の認証・権限確認から復帰しても残る。
         var unconfirmed = box == ReceiptShopName ? ViewModel?.HasUnconfirmedShop == true : editedHistory == box;
         if (unconfirmed && CanEditHistory)
-            ConfirmHistoryInput(box, box.Text, explicitConfirmation: false);
+            ConfirmHistoryInput(box, HistoryText(box), explicitConfirmation: false);
     }
 
     private void HistorySubmitted(AutoSuggestBox box, AutoSuggestBoxQuerySubmittedEventArgs args)
@@ -214,19 +220,19 @@ public sealed partial class ReceiptEditorPage
         DismissHistory(box);
         if (selected is not null && box == ReceiptShopLocation)
             ViewModel!.MarkLocationManual();
-        ConfirmHistoryInput(box, selected ?? box.Text, explicitConfirmation: true);
+        ConfirmHistoryInput(box, selected ?? HistoryText(box), explicitConfirmation: true);
         if (selected is null)
             MoveHistoryFocus(previous: false);
     }
 
     private void ConfirmHistoryInput(AutoSuggestBox box, string text, bool explicitConfirmation)
     {
-        editedHistory = null;
         if (SavedText.TryNormalize(text, required: box != ReceiptShopLocation, out var normalized))
             text = normalized ?? "";
         if (box.Text != text)
             box.Text = text;
         SyncHistoryInput(box);
+        editedHistory = null;
         if (box == ReceiptShopName)
             _ = ViewModel!.ConfirmShopAsync(text, explicitConfirmation, CancellationToken.None);
     }
@@ -251,8 +257,12 @@ public sealed partial class ReceiptEditorPage
         else if (args.Key == VirtualKey.Enter && (ReceiptModifier(VirtualKey.Control) || ReceiptModifier(VirtualKey.Menu)))
         {
             args.Handled = true;
-            if (!box.IsSuggestionListOpen && ReceiptModifier(VirtualKey.Control) && ViewModel?.CanSave == true)
-                _ = SaveReceiptAsync(false);
+            if (!box.IsSuggestionListOpen && ReceiptModifier(VirtualKey.Control))
+            {
+                SyncChangedHistoryInput(box);
+                if (ViewModel?.CanSave == true)
+                    _ = SaveReceiptAsync(false);
+            }
         }
         // 通常のEnterと矢印は標準AutoSuggestBoxが処理する。選択移動ではTextを変更しない。
     }

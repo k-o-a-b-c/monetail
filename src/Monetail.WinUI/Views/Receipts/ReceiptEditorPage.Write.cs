@@ -42,7 +42,7 @@ public sealed partial class ReceiptEditorPage
         try
         {
             CloseHistoryInputs();
-            model.ConfirmShopForSave(ReceiptShopName.Text);
+            model.ConfirmShopForSave(HistoryText(ReceiptShopName));
             var prepared = model.PrepareSave(reuse);
             var warnings = new List<string>();
             if (reuse)

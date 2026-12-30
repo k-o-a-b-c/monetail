@@ -86,7 +86,7 @@ public partial class App
             foreach ($root in $roots) {
                 foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)) {
                     if ($item.Current.IsOffscreen -or $item.Current.ControlType -ne [System.Windows.Automation.ControlType]::ListItem) { continue }
-                    $point = [System.Windows.Point]::new()
+                    $point = [System.Windows.Point]::new(0, 0)
                     if (-not $item.TryGetClickablePoint([ref]$point)) {
                         $bounds = $item.Current.BoundingRectangle
                         if ($bounds.IsEmpty) { continue }
@@ -248,5 +248,23 @@ public partial class App
             "品名の候補確定は未反映フォームだけ変え、明細追加・補完・レシート保存をしない");
         await PressReceiptKey(0x0D);
         await WaitForHistory(() => Focused(Find<TextBox>(root, "ReceiptItemPrice")));
+
+        // モデルや外側AutoSuggestBoxの遅延TextChangedを待たずに連続入力する。
+        await FocusTransferControl(shopInput);
+        shopInput.SelectAll();
+        var delivered = false;
+        void Observed(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs _) => delivered |= sender.Text == "7";
+        shop.TextChanged += Observed;
+        try
+        {
+            SendReceiptKey(0x37);
+            SendReceiptKey(0x09);
+            await WaitForHistory(() => Focused(locationInput) && delivered && editor.Header.ShopName == "7" && fills.Contains("7") &&
+                searches.Any(q => q["kind"] == "shopLocation" && q.GetValueOrDefault("shopName") == "7"));
+            Check(fills.Count(s => s == "7") == 1 && !ReceiptView.ViewModel!.HasUnconfirmedShop &&
+                !searches.Any(q => q["kind"] == "shopName" && q.GetValueOrDefault("q") == "7"),
+                "文字入力直後のTabで店名を一度だけ確定・補完。遅着通知で未確定に戻らず、離れた店名の候補も検索しない");
+        }
+        finally { shop.TextChanged -= Observed; }
     }
 }

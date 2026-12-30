@@ -125,7 +125,7 @@ public partial class App
 
             await Confirm("再試行店");
             await WaitForHistory(() => autofillError.Visibility == Visibility.Visible && !string.IsNullOrEmpty(autofillError.Text));
-            await PasteSavedInput(location, "再取得でも保護", "再取得でも保護");
+            await EnterReceiptHistoryText(root, "ReceiptShopLocation", "再取得でも保護");
             await FocusTransferControl(memo);
             Check(fills.Count(n => n == "再試行店") == 1 && editor.Header.ShopLocation == "再取得でも保護",
                 "補完失敗は旧自動値を復活させず、手動入力中の自動再試行もしない");
