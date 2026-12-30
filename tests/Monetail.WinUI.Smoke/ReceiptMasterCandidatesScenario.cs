@@ -73,7 +73,29 @@ public partial class App
         {
             pay.SelectedItem = pay.Items.OfType<ReceiptPaymentChoice>().Single(p => p.Id == active);
             choices.SelectedItem = choices.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == category);
-            await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
+            var add = Find<Button>(root, "ReceiptCategoryAdd");
+            var model = ReceiptView.ViewModel!;
+            var validDate = day.Text;
+            async Task EditDate(string raw, DateOnly? expected)
+            {
+                day.Text = raw;
+                await Wait(() => model.ConfirmedDate == expected);
+            }
+            await EditDate("入力途中", null);
+            Check((choices.SelectedItem as ReceiptPaymentChoice)?.Id == category &&
+                Ids(choices).SequenceEqual(new Guid?[] { category }) && !add.IsEnabled && !model.CanAddCategory(category),
+                "取引日の入力途中は追加予定の科目だけを保持し、以前の日付では追加できない");
+            await EditDate(validDate, today);
+            Check((choices.SelectedItem as ReceiptPaymentChoice)?.Id == category && add.IsEnabled,
+                "有効な取引日に戻すと選び直さずに追加できる");
+            await EditDate("", null);
+            var outside = today.AddDays(-1);
+            await EditDate(outside.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture), outside);
+            Check(choices.SelectedItem is null && !Ids(choices).Contains(category) && !add.IsEnabled && editor.Groups.Count == 0,
+                "確定した取引日で期間外の追加予定科目を候補に戻さず、自動追加や代替選択をしない");
+            await EditDate(validDate, today);
+            choices.SelectedItem = choices.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == category);
+            await InvokeAsync(() => add);
         }
         else
         {

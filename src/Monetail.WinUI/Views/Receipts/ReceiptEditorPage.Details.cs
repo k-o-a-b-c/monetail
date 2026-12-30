@@ -43,10 +43,13 @@ public sealed partial class ReceiptEditorPage
     }
     private void RefreshCategoryChoices(ReceiptEditorViewModel model)
     {
-        var selected = (ReceiptCategoryChoice.SelectedItem as ReceiptPaymentChoice)?.Id;
-        var choices = model.CategoryChoices();
+        var selected = ReceiptCategoryChoice.SelectedItem as ReceiptPaymentChoice;
+        // 取引日の入力中は新たな候補を出さず、追加予定の選択だけを保持する。
+        ReceiptPaymentChoice[] choices = model.ConfirmedDate is null && selected is not null
+            ? [selected]
+            : model.CategoryChoices();
         ReceiptCategoryChoice.ItemsSource = choices;
-        ReceiptCategoryChoice.SelectedItem = choices.FirstOrDefault(c => c.Id == selected);
+        ReceiptCategoryChoice.SelectedItem = choices.FirstOrDefault(c => c.Id == selected?.Id);
     }
     private void RenderReceiptGroups()
     {
