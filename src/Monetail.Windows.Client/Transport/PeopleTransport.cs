@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Authentication;
 using System.Globalization;
@@ -97,7 +98,7 @@ public sealed partial class MonetailApiClient
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom");
         var to = ReadPersonDate(json, "validTo");
-        if (from > to) throw new ApiConnectionException();
+        if (!ValidityPeriod.IsOrdered(from, to)) throw new ApiConnectionException();
         return new(ReadUuidProperty(json, "personId"), name, from, to, ReadUuidProperty(json, "revision"));
     }
 

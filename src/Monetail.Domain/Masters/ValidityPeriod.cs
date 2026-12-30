@@ -5,7 +5,7 @@ public readonly record struct ValidityPeriod
 {
     public ValidityPeriod(DateOnly? from, DateOnly? to)
     {
-        if (from > to)
+        if (!IsOrdered(from, to))
             throw new ArgumentException("有効終了日は有効開始日以降を指定してください。", nameof(to));
 
         From = from;
@@ -14,6 +14,9 @@ public readonly record struct ValidityPeriod
 
     public DateOnly? From { get; }
     public DateOnly? To { get; }
+
+    /// <summary>両端が指定されたときだけ、終了日が開始日より前でないことを確かめる。</summary>
+    public static bool IsOrdered(DateOnly? from, DateOnly? to) => !(from > to);
 
     public bool Contains(DateOnly day) => Contains(day, From, To);
 

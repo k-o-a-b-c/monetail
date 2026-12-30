@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Domain.Text;
 using Monetail.Windows.Client.Transport;
 
@@ -29,7 +30,7 @@ public sealed record PaymentMethodInput
     }
     internal static void CheckPeriod(DateOnly? from, DateOnly? to)
     {
-        if (from > to) throw new PaymentMethodInputException("validTo", "有効開始日は有効終了日以前の日付にしてください。");
+        if (!ValidityPeriod.IsOrdered(from, to)) throw new PaymentMethodInputException("validTo", "有効開始日は有効終了日以前の日付にしてください。");
     }
     internal static void CheckId(Guid id, string field)
     {

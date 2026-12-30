@@ -140,7 +140,7 @@ public sealed partial class LedgerManagementService
         LedgerPayload.SavedName(value, "人物名は100文字以内で入力してください。", emptyError: "人物名を入力してください。");
     private static void Period(DateOnly? from, DateOnly? to)
     {
-        if (from > to) throw LedgerPayload.Bad("有効開始日は有効終了日以前の日付にしてください。", "validTo");
+        if (!ValidityPeriod.IsOrdered(from, to)) throw LedgerPayload.Bad("有効開始日は有効終了日以前の日付にしてください。", "validTo");
     }
     private async Task UniqueNameAsync(Guid id, Guid? personId, string name, CancellationToken token)
     {

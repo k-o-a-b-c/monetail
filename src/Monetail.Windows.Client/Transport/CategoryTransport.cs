@@ -115,7 +115,7 @@ public sealed partial class MonetailApiClient
             !TryReadEnum<IncomeExpenseKind>(String(json, "incomeExpense"), out var incomeExpense) || !TaxCategoryCodes.IsKnown(String(json, "taxCategoryCode")))
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");
-        if (from > to) throw new ApiConnectionException();
+        if (!ValidityPeriod.IsOrdered(from, to)) throw new ApiConnectionException();
         return new(ReadUuidProperty(json, "categoryId"), name, incomeExpense, String(json, "taxCategoryCode")!,
             from, to, ReadUuidProperty(json, "revision"));
     }

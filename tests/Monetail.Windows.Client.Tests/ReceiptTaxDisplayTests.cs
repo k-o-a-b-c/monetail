@@ -11,7 +11,7 @@ namespace Monetail.Windows.Client.Tests;
 public sealed partial class ReceiptEditorStateTests
 {
     private static readonly DateOnly TaxDay = new(2026, 11, 10);
-    private static TaxRatesInfo History(params TaxRateInfo[] rows) => new(rows);
+    private static TaxRatesInfo History(params TaxRatePeriod[] rows) => new(rows);
     [Fact]
     public void TaxCandidatesAndDefaultsDistinguishEmptyNullZeroAndMissingPeriods()
     {
@@ -19,7 +19,7 @@ public sealed partial class ReceiptEditorStateTests
         Assert.Equal(new[] { ReceiptTaxSelection.Exempt }, ReceiptTaxRules.Candidates(empty, TaxDay));
         Assert.Equal(ReceiptTaxSelection.Exempt, ReceiptTaxRules.Initial(empty, "Exempt", TaxDay));
         Assert.False(ReceiptTaxRules.Initial(empty, "Standard", TaxDay).IsSelected);
-        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, null), new("ReducedFood", TaxDay, null, 0), new("ReducedNewspaper", TaxDay, null, 0));
+        var history = History(new TaxRatePeriod("Standard", TaxDay, TaxDay, null), new("ReducedFood", TaxDay, null, 0), new("ReducedNewspaper", TaxDay, null, 0));
         Assert.Equal(ReceiptTaxSelection.Exempt, ReceiptTaxRules.Initial(history, "Standard", TaxDay));
         Assert.Equal(ReceiptTaxSelection.Taxed(0), ReceiptTaxRules.Initial(history, "ReducedFood", TaxDay));
         Assert.Equal(new[] { ReceiptTaxSelection.Exempt, ReceiptTaxSelection.Taxed(0) }, ReceiptTaxRules.Candidates(history, TaxDay));
@@ -29,7 +29,7 @@ public sealed partial class ReceiptEditorStateTests
     [Fact]
     public void TaxRulesUseInclusiveDatesDistinctNumericOrderAndNeverAnotherDaysRate()
     {
-        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 10), new("ReducedFood", TaxDay, null, 8.00m),
+        var history = History(new TaxRatePeriod("Standard", TaxDay, TaxDay, 10), new("ReducedFood", TaxDay, null, 8.00m),
             new("ReducedNewspaper", TaxDay, null, 8), new("Standard", TaxDay.AddDays(1), null, 1));
         Assert.Equal(new[] { ReceiptTaxSelection.Exempt, ReceiptTaxSelection.Taxed(8), ReceiptTaxSelection.Taxed(10) }, ReceiptTaxRules.Candidates(history, TaxDay));
         Assert.Equal(ReceiptTaxValidity.NeedsReselection, ReceiptTaxRules.Check(history, TaxDay.AddDays(1), ReceiptTaxSelection.Taxed(10)));
@@ -40,7 +40,7 @@ public sealed partial class ReceiptEditorStateTests
     [Fact]
     public void TaxRulesDistinguishUnavailableHistoryFromNonTaxableAndZero()
     {
-        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 0));
+        var history = History(new TaxRatePeriod("Standard", TaxDay, TaxDay, 0));
         Assert.Equal(new[] { ReceiptTaxSelection.Exempt }, ReceiptTaxRules.Candidates(history, null));
         Assert.False(ReceiptTaxRules.Initial(history, "Standard", null).IsSelected);
         Assert.Equal(ReceiptTaxValidity.Unselected, ReceiptTaxRules.Check(null, null, ReceiptTaxSelection.Unselected));
@@ -54,7 +54,7 @@ public sealed partial class ReceiptEditorStateTests
     public void FormalDisplayIgnoresUnappliedDraftButPreparingASaveRejectsIt()
     {
         var editor = New(); editor.AddCategory(Category); Fill(editor); editor.ApplyDraft();
-        var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10));
+        var history = History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 10));
         var before = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true); Assert.NotNull(before.Amounts);
         editor.Draft!.Name = "未反映"; editor.Draft.UnitPrice = int.MaxValue;
         var snapshot = JsonSerializer.Serialize(editor.Groups); var draft = editor.Draft; var key = editor.SelectedGroupKey;
@@ -133,7 +133,7 @@ public sealed partial class ReceiptEditorStateTests
     {
         var saved = Saved() with { ShopName = " " };
         var editor = ReceiptEditorState.Edit(saved, Defaults);
-        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 0), new("ReducedFood", TaxDay, TaxDay, 8));
+        var history = History(new TaxRatePeriod("Standard", TaxDay, TaxDay, 0), new("ReducedFood", TaxDay, TaxDay, 8));
         var result = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true, viewingSavedReceipt: true);
         Assert.Equal(207, result.Amounts!.TotalAmount);
         Assert.Equal("shopName", ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true).Field);
@@ -178,7 +178,7 @@ public sealed partial class ReceiptEditorStateTests
     public void FormalAmountsUseSharedRulesForSignedAmountsAndRounding(int inclusion, string rounding, int total)
     {
         var editor = AppliedTaxes((5, 10), (-1, 10)); editor.Header.TaxInclusionMode = (TaxInclusionMode)inclusion; editor.Header.TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
-        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10)), TaxDay, true);
+        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 10)), TaxDay, true);
         Assert.Equal(total, result.Amounts!.TotalAmount);
         Assert.Equal(2, result.Details.Count); Assert.Single(result.Groups);
     }
@@ -187,7 +187,7 @@ public sealed partial class ReceiptEditorStateTests
     {
         var editor = AppliedTaxes((19, 10)); editor.Header.TaxRoundingMode = TaxRoundingMode.Floor;
         editor.AddCategory(OtherCategory); Fill(editor); editor.Draft!.Tax = ReceiptTaxSelection.Taxed(10); editor.Draft.ExpenseType = ExpenseType.Excluded; editor.Draft.UnitPrice = 19; editor.ApplyDraft();
-        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10)), TaxDay, true);
+        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 10)), TaxDay, true);
         Assert.Equal(41, result.Amounts!.TotalAmount); Assert.Equal(40, result.Groups.Values.Sum()); Assert.Equal(40, result.Details.Values.Sum());
     }
     [Theory]
@@ -197,7 +197,7 @@ public sealed partial class ReceiptEditorStateTests
         var rate = kind == "decimal-overflow" ? decimal.MaxValue : 10m;
         var editor = kind == "empty" ? New() : AppliedTaxes((int.MaxValue, rate));
         if (kind == "empty") editor.AddCategory(Category);
-        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRateInfo("Standard", DateOnly.MinValue, null, rate)), TaxDay, kind != "header");
+        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, rate)), TaxDay, kind != "header");
         Assert.Null(result.Amounts); Assert.Empty(result.Groups); Assert.Empty(result.Details); Assert.NotEmpty(result.Message!);
     }
     [Fact]
@@ -205,7 +205,7 @@ public sealed partial class ReceiptEditorStateTests
     {
         var editor = AppliedTaxes((100, 10), (10, null), (10, 0));
         editor.SelectDetail(editor.Groups[0].Details[0].Key); editor.ReuseSelectedDetail();
-        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 10), new("ReducedFood", TaxDay, TaxDay, 0));
+        var history = History(new TaxRatePeriod("Standard", TaxDay, TaxDay, 10), new("ReducedFood", TaxDay, TaxDay, 0));
         var before = JsonSerializer.Serialize(editor.Groups); var draft = editor.Draft; var draftRate = draft!.Tax; var selected = editor.SelectedGroupKey;
         var mismatch = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay.AddDays(1), true);
         Assert.Null(mismatch.Amounts); Assert.Equal(2, mismatch.Taxes.Values.Count(v => v == ReceiptTaxValidity.NeedsReselection));
@@ -217,7 +217,7 @@ public sealed partial class ReceiptEditorStateTests
     [Fact]
     public void NormalNextDraftUsesCategoryDefaultButReuseKeepsTheActualRate()
     {
-        var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10));
+        var history = History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 10));
         var editor = ReceiptEditorState.Create(Header(), (_, date) => new(IncomeExpenseKind.Expense, ReceiptTaxRules.Initial(history, "Standard", DateOnly.FromDateTime(date!.Value))));
         editor.AddCategory(Category); Assert.Equal(ReceiptTaxSelection.Taxed(10), editor.Draft!.Tax);
         Fill(editor); editor.Draft.Tax = ReceiptTaxSelection.Exempt; editor.ApplyDraft();
@@ -231,7 +231,7 @@ public sealed partial class ReceiptEditorStateTests
         var saved = Saved(); var editor = ReceiptEditorState.Edit(saved, Defaults);
         editor.SelectGroup(editor.Groups[0].Key); editor.SelectDetail(editor.Groups[0].Details[0].Key);
         var before = JsonSerializer.Serialize(editor.PrepareSave(ReceiptSaveKind.Update)); var groupKey = editor.SelectedGroupKey; var detailKey = editor.SelectedDetailKey; var draft = editor.Draft;
-        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 0), new("ReducedFood", DateOnly.MinValue, null, 8)), TaxDay, true);
+        var result = ReceiptCalculationDisplay.Evaluate(editor, History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 0), new("ReducedFood", DateOnly.MinValue, null, 8)), TaxDay, true);
         Assert.NotNull(result.Amounts); Assert.False(editor.NeedsLeaveConfirmation); Assert.Equal(saved.ReceiptId, editor.ReceiptId); Assert.Equal(saved.Revision, editor.Revision);
         Assert.Equal(before, JsonSerializer.Serialize(editor.PrepareSave(ReceiptSaveKind.Update))); Assert.Equal(groupKey, editor.SelectedGroupKey); Assert.Equal(detailKey, editor.SelectedDetailKey); Assert.Same(draft, editor.Draft);
     }
@@ -239,7 +239,7 @@ public sealed partial class ReceiptEditorStateTests
     public void ApplyingAnotherQuantityKeepsTheEnteredLineDiscount()
     {
         var editor = AppliedTaxes((200, null));
-        var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10));
+        var history = History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 10));
         editor.SelectDetail(editor.Groups[0].Details[0].Key);
         editor.Draft!.DiscountAmount = 100;
         editor.Draft.Quantity = 3;
@@ -260,7 +260,7 @@ public sealed partial class ReceiptEditorStateTests
     {
         var editor = AppliedTaxes((1503, 10), (19, 8), (1, null), (2, 0)); editor.Header.TaxRoundingMode = rounding == "floor" ? TaxRoundingMode.Floor : TaxRoundingMode.HalfUp;
         editor.SelectDetail(editor.Groups[0].Details[0].Key); editor.Draft!.DiscountAmount = 3; editor.Draft.Quantity = 2; editor.Draft.DiscountRate = 1.1m; editor.ApplyDraft();
-        var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10), new("ReducedFood", DateOnly.MinValue, null, 8), new("ReducedNewspaper", DateOnly.MinValue, null, 0));
+        var history = History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 10), new("ReducedFood", DateOnly.MinValue, null, 8), new("ReducedNewspaper", DateOnly.MinValue, null, 0));
         var result = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true);
         Assert.Equal(total, result.Amounts!.TotalAmount); Assert.Equal(4, result.Amounts.TaxSubtotals.Count);
     }
@@ -269,7 +269,7 @@ public sealed partial class ReceiptEditorStateTests
     public void SharedCalculationDoesNotRequirePaymentSelectionOrPerformSaveAndDoesNotCorrectEmptyGroups()
     {
         var editor = New(); editor.Header.PaymentMethodId = null; editor.AddCategory(Category); Fill(editor); editor.ApplyDraft();
-        var history = History(new TaxRateInfo("Standard", DateOnly.MinValue, null, 10));
+        var history = History(new TaxRatePeriod("Standard", DateOnly.MinValue, null, 10));
         Assert.NotNull(ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true).Amounts); Assert.Null(editor.Header.PaymentMethodId);
         editor.AddCategory(OtherCategory);
         var result = ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true);

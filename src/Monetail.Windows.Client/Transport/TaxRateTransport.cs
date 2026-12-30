@@ -1,4 +1,3 @@
-using Monetail.Domain.Masters;
 using Monetail.Windows.Authentication;
 using System.Collections.ObjectModel;
 using System.Net;
@@ -7,18 +6,14 @@ using Monetail.Windows.Client.Ledgers;
 
 namespace Monetail.Windows.Client.Transport;
 
-public sealed record TaxRateInfo(string TaxCategoryCode, DateOnly ValidFrom, DateOnly? ValidTo, decimal? Rate)
-{
-    public bool IsValidOn(DateOnly date) => ValidityPeriod.Contains(date, ValidFrom, ValidTo);
-}
-
 /// <summary>全期間を保持する不変の読取結果。候補化・初期値の選択は呼出側の明示操作で行う。</summary>
 public sealed class TaxRatesInfo
 {
-    public ReadOnlyCollection<TaxRateInfo> Rates { get; }
-    public TaxRatesInfo(IEnumerable<TaxRateInfo> rates) => Rates = Array.AsReadOnly(rates.ToArray());
+    public ReadOnlyCollection<TaxRatePeriod> Rates { get; }
+    public TaxRatesInfo(IEnumerable<TaxRatePeriod> rates) => Rates = Array.AsReadOnly(rates.ToArray());
 }
-internal sealed record TaxRatesPayload(TaxRateInfo[] Rates);
+internal sealed record TaxRatesPayload(TaxRateRowPayload[] Rates);
+internal sealed record TaxRateRowPayload(string TaxCategoryCode, DateOnly ValidFrom, DateOnly? ValidTo, decimal? Rate);
 
 public sealed class TaxRateRequestException(HttpStatusCode status, string? code, string? field)
     : DefiniteApiResponseException("税率履歴を取得できませんでした。")
@@ -47,9 +42,14 @@ public sealed partial class MonetailApiClient
 
         var bytes = await ReadBusinessResponseAsync(content, token);
         var result = ReceiptJson.Read<TaxRatesPayload>(bytes);
-        if (result.Rates is null || result.Rates.Any(row => row is null ||
-            !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate)))
+        if (result.Rates is null)
             throw new ApiConnectionException();
-        return new(result.Rates);
+
+        return new(result.Rates.Select(row =>
+        {
+            if (row is null || !ReceiptTaxRates.IsValidHistoryRow(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate))
+                throw new ApiConnectionException();
+            return new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate);
+        }));
     }
 }
