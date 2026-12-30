@@ -26,7 +26,6 @@
     "Monetail.Api.Tests.LedgerRateLimitTests",
     "Monetail.Api.Tests.PasskeySettingsTests",
     "Monetail.Api.Tests.PaymentMethodApiTests",
-    "Monetail.Api.Tests.ReceiptValidationTests",
     "Monetail.Api.Tests.TransferAutofillApiTests",
     "Monetail.Api.Tests.TransferCreateApiTests",
     "Monetail.Api.Tests.WebAdminAccountTests"
@@ -40,7 +39,6 @@
     "Monetail.Api.Tests.LedgerInvitationPageTests",
     "Monetail.Api.Tests.PasskeyEnrollmentTests",
     "Monetail.Api.Tests.PasskeyManagementTests",
-    "Monetail.Api.Tests.ReceiptCalculationTests",
     "Monetail.Api.Tests.ReceiptListApiTests",
     "Monetail.Api.Tests.ReceiptParityTests",
     "Monetail.Api.Tests.ReceiptSchemaTests",

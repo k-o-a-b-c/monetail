@@ -2,13 +2,10 @@ using Monetail.Domain.Masters;
 using Monetail.Domain.Receipts;
 using System.Globalization;
 using System.Text.Json;
-using Monetail.Api.Features.Monetail.Ledgers;
-using Monetail.Api.Features.Monetail.Receipts;
 using Xunit;
-using ReceiptCalculator = Monetail.Domain.Receipts.ReceiptCalculator;
-using static Monetail.Api.Tests.ReceiptCalculationTestData;
+using static Monetail.Domain.Tests.ReceiptCalculationTestData;
 
-namespace Monetail.Api.Tests;
+namespace Monetail.Domain.Tests;
 
 public sealed class ReceiptValidationTests
 {
@@ -20,12 +17,6 @@ public sealed class ReceiptValidationTests
     }
 
     [Theory]
-    [InlineData("transactionAt", "2026-02-30T12:00:00")]
-    [InlineData("transactionAt", "2026-11-10T12:00")]
-    [InlineData("transactionAt", "2026-11-10T12:00:00Z")]
-    [InlineData("transactionAt", "2026-11-10T12:00:00+09:00")]
-    [InlineData("transactionAt", "2026-11-10T12:00:00.1")]
-    [InlineData("transactionAt", "0000-01-01T00:00:00")]
     [InlineData("transactionAt", null)]
     [InlineData("shopName", "")]
     [InlineData("shopName", null)]
@@ -41,7 +32,8 @@ public sealed class ReceiptValidationTests
         var input = Input(Group(Detail(100)));
         input = field switch
         {
-            "transactionAt" => input with { TransactionAt = ReadTransactionAt(value!) }, "shopName" => input with { ShopName = value! },
+            "transactionAt" => input with { TransactionAt = null },
+            "shopName" => input with { ShopName = value! },
             "taxInclusionMode" => input with { TaxInclusionMode = (TaxInclusionMode)int.Parse(value!, CultureInfo.InvariantCulture) },
             "taxRoundingMode" => input with { TaxRoundingMode = (TaxRoundingMode)int.Parse(value!, CultureInfo.InvariantCulture) },
             "recurrenceInterval" => input with { RecurrenceInterval = long.Parse(value!, CultureInfo.InvariantCulture), RecurrenceUnit = RecurrenceUnit.Month },
@@ -63,19 +55,6 @@ public sealed class ReceiptValidationTests
     [InlineData("displayOrder", "2147483648")]
     [InlineData("discountRate", "-0.1")]
     [InlineData("discountRate", "100.01")]
-    [InlineData("discountRate", "NaN")]
-    [InlineData("discountRate", "")]
-    [InlineData("discountRate", "1,0")]
-    [InlineData("discountRate", "1e1")]
-    [InlineData("discountRate", "0.00000000000000000000000000001")]
-    [InlineData("discountRate", "1.00000000000000000000000000001")]
-    [InlineData("discountRate", null)]
-    [InlineData("taxRate", "Infinity")]
-    [InlineData("taxRate", "NaN")]
-    [InlineData("taxRate", "10x")]
-    [InlineData("taxRate", "1e1")]
-    [InlineData("taxRate", "79228162514264337593543950336")]
-    [InlineData("taxRate", "0.00000000000000000000000000001")]
     [InlineData("expenseType", "unknown")]
     [InlineData("occurrenceType", "unknown")]
     [InlineData("name", null)]
@@ -88,18 +67,25 @@ public sealed class ReceiptValidationTests
             "quantity" => detail with { Quantity = long.Parse(value!, CultureInfo.InvariantCulture) },
             "discountAmount" => detail with { DiscountAmount = long.Parse(value!, CultureInfo.InvariantCulture) },
             "displayOrder" => detail with { DisplayOrder = long.Parse(value!, CultureInfo.InvariantCulture) },
-            "discountRate" => detail with { DiscountRate = ReadDecimal(value!) }, "taxRate" => detail with { TaxRate = ReadDecimal(value), InvalidTaxRate = value is not null && ReadDecimal(value) is null },
+            "discountRate" => detail with { DiscountRate = decimal.Parse(value!, CultureInfo.InvariantCulture) },
             "expenseType" => detail with { ExpenseType = (ExpenseType)(-1) }, "occurrenceType" => detail with { OccurrenceType = (OccurrenceType)(-1) },
             _ => detail with { Name = value! }
         };
         Reject(Input(Group(detail)), "groups[0].details[0]." + field);
     }
 
+    [Fact]
+    public void TypedSubsecondTimestampIsRejected()
+    {
+        var input = Input(Group(Detail(100)));
+        Reject(input with { TransactionAt = input.TransactionAt!.Value.AddTicks(1) }, "transactionAt");
+    }
+
     [Theory]
     [InlineData("0001-01-01T00:00:00")]
     [InlineData("2024-02-29T23:59:59")]
     [InlineData("9999-12-31T23:59:59")]
-    public void LocalSecondPrecisionDateLimitsAreAccepted(string at) => Assert.Equal(110, ReceiptCalculator.Calculate(Input(Group(Detail(100))) with { TransactionAt = ReadTransactionAt(at) }).TotalAmount);
+    public void LocalSecondPrecisionDateLimitsAreAccepted(string at) => Assert.Equal(110, ReceiptCalculator.Calculate(Input(Group(Detail(100))) with { TransactionAt = DateTime.ParseExact(at, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) }).TotalAmount);
 
     [Theory]
     [InlineData("shopName")]
@@ -174,7 +160,7 @@ public sealed class ReceiptValidationTests
     [InlineData("2026-10-01T00:00:00", false)]
     public void TaxHistoryPeriodBoundariesAreInclusiveAndUseTransactionDay(string at, bool valid)
     {
-        var input = Input(Group(Detail(100))) with { TransactionAt = ReadTransactionAt(at) };
+        var input = Input(Group(Detail(100))) with { TransactionAt = DateTime.ParseExact(at, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) };
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 4, 1), new(2026, 9, 30), 10m)] };
         if (valid) Assert.Equal(110, CalculateWithMasters(input, masters).TotalAmount);
         else Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, masters)).Field);
@@ -185,16 +171,16 @@ public sealed class ReceiptValidationTests
     {
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [] };
         Assert.Equal(100, CalculateWithMasters(Input(Group(Detail(100, null))), masters).TotalAmount);
-        Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(Input(Group(Detail(100, "0"))), masters));
+        Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(Input(Group(Detail(100, 0m))), masters));
         Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(Input(Group(Detail(100))), masters));
         masters = masters with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 0m)] };
-        Assert.Equal(100, CalculateWithMasters(Input(Group(Detail(100, "0"))), masters).TotalAmount);
+        Assert.Equal(100, CalculateWithMasters(Input(Group(Detail(100, 0m))), masters).TotalAmount);
     }
 
     [Fact]
     public void GapsBetweenHistoriesDoNotUseThePreviousOrNextRate()
     {
-        var input = Input(Group(Detail(100))) with { TransactionAt = ReadTransactionAt("2026-02-15T12:00:00") };
+        var input = Input(Group(Detail(100))) with { TransactionAt = new DateTime(2026, 2, 15, 12, 0, 0) };
         var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [
             new("Standard", new(2026, 1, 1), new(2026, 1, 31), 10m), new("Standard", new(2026, 3, 1), null, 10m)] };
         Assert.Equal("groups[0].details[0].taxRate", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, masters)).Field);
@@ -203,7 +189,7 @@ public sealed class ReceiptValidationTests
     [Fact]
     public void QuantityDisplayOrderAndSignedDiscountLimitsAreAccepted()
     {
-        var detail = Detail(int.MaxValue, null) with { DiscountAmount = int.MaxValue, Quantity = int.MaxValue, DisplayOrder = int.MaxValue, DiscountRate = ReadDecimal("100") };
+        var detail = Detail(int.MaxValue, null) with { DiscountAmount = int.MaxValue, Quantity = int.MaxValue, DisplayOrder = int.MaxValue, DiscountRate = 100m };
         Assert.Equal(0, ReceiptCalculator.Calculate(Input(Group(detail))).TotalAmount);
         Assert.Equal(0, ReceiptCalculator.Calculate(Input(Group(detail with { UnitPrice = int.MinValue, DiscountAmount = int.MinValue }))).TotalAmount);
         Assert.Equal(110, ReceiptCalculator.Calculate(Input(Group(Detail(100, null) with { DiscountAmount = -10 }))).TotalAmount);
@@ -217,10 +203,10 @@ public sealed class ReceiptValidationTests
         {
             CultureInfo.CurrentCulture = new("fr-FR");
             var masters = Masters(IncomeExpenseKind.Expense) with { TaxPeriods = [new("Standard", new(2026, 1, 1), null, 8m), new("Standard", new(2026, 1, 1), null, 8.0m)] };
-            var result = CalculateWithMasters(Input(Group(Detail(100, "08.00"), Detail(100, "8.0"))), masters);
+            var result = CalculateWithMasters(Input(Group(Detail(100, 8.00m), Detail(100, 8.0m))), masters);
             Assert.Single(result.TaxSubtotals); Assert.Equal(216, result.TotalAmount);
             // 最小桁のDecimalも入力として受理し、旧版と同じDecimal演算順で計算する。
-            Assert.Equal(1, ReceiptCalculator.Calculate(Input(Group(Detail(1) with { DiscountRate = ReadDecimal("0.0000000000000000000000000001") }))).TotalAmount);
+            Assert.Equal(1, ReceiptCalculator.Calculate(Input(Group(Detail(1) with { DiscountRate = 0.0000000000000000000000000001m }))).TotalAmount);
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }
@@ -243,7 +229,7 @@ public sealed class ReceiptValidationTests
         Assert.Equal("groups[1].details[0].quantity", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(input, masters)).Field);
         Assert.Equal("groups[0].categoryId", Assert.Throws<ReceiptValidationException>(() => CalculateWithMasters(Input(Group(Detail(100))), masters)).Field);
         Reject(input with { TaxRoundingMode = (TaxRoundingMode)(-1) }, "taxRoundingMode");
-        Reject(Input(Group(invalid, Detail(100) with { DiscountRate = ReadDecimal("invalid") })), "groups[0].details[0].quantity");
+        Reject(Input(Group(invalid, Detail(100) with { DiscountRate = 101m })), "groups[0].details[0].quantity");
     }
 
     private static ReceiptMasterData Masters(IncomeExpenseKind kind) => new(new Dictionary<Guid, IncomeExpenseKind> { [Category] = kind }, [new("Standard", new(2026, 1, 1), null, 10m)]);

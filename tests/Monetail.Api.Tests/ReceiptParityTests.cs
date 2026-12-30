@@ -1,7 +1,6 @@
 using Monetail.Domain.Receipts;
 using System.Globalization;
 using System.Text.Json;
-using Monetail.Api.Features.Monetail.Receipts;
 using Xunit;
 using ReceiptCalculator = Monetail.Domain.Receipts.ReceiptCalculator;
 
@@ -43,7 +42,7 @@ public sealed class ReceiptParityTests
                             "item", d.GetProperty("price").GetInt64(),
                             d.GetProperty("quantity").GetInt64(),
                             checked((int)(d.GetProperty("discount").GetInt64() * d.GetProperty("quantity").GetInt64())),
-                            ReceiptPayload.ReadDecimal(d.GetProperty("discountRate").GetString()),
+                            decimal.Parse(d.GetProperty("discountRate").GetString()!, CultureInfo.InvariantCulture),
                             d.GetProperty("taxable").GetBoolean()
                                 ? g.GetProperty("rate").GetDecimal()
                                 : null,

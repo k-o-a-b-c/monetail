@@ -414,7 +414,10 @@ public sealed partial class ReceiptWriteApiTests
     [InlineData("2026-04-01 12:00:00")]
     [InlineData("2026-04-01T12:00:00Z")]
     [InlineData("2026-04-01T12:00:00.1")]
-    public async Task InvalidTransactionTimestampIsRejectedByPostAndPut(string timestamp)
+    [InlineData("2026-11-10T12:00")]
+    [InlineData("2026-11-10T12:00:00+09:00")]
+    [InlineData(null)]
+    public async Task InvalidTransactionTimestampIsRejectedByPostAndPut(string? timestamp)
     {
         await using var f = await RecordApiFixture.Create();
         var input = f.Input();
@@ -430,6 +433,41 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(before, f.Snapshot());
         var updateError = (await f.Call("PUT", update, 400, "/" + id))!;
         Assert.Equal("transactionAt", InvalidInputAssertions.ReadField(updateError));
+        Assert.Equal(before, f.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("discountRate", "NaN")]
+    [InlineData("discountRate", "")]
+    [InlineData("discountRate", "1,0")]
+    [InlineData("discountRate", "1e1")]
+    [InlineData("discountRate", "0.00000000000000000000000000001")]
+    [InlineData("discountRate", "1.00000000000000000000000000001")]
+    [InlineData("discountRate", null)]
+    [InlineData("taxRate", "Infinity")]
+    [InlineData("taxRate", "NaN")]
+    [InlineData("taxRate", "10x")]
+    [InlineData("taxRate", "1e1")]
+    [InlineData("taxRate", "79228162514264337593543950336")]
+    [InlineData("taxRate", "0.00000000000000000000000000001")]
+    public async Task InvalidDecimalWireValuesPrecedeIndividualOwnershipAndRevision(string field, string? value)
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var create = f.Input();
+        var update = f.Update(await f.Get(id));
+        update["revision"] = Guid.NewGuid().ToString("D");
+        f.Role("Editor", f.Owner);
+        var before = f.Snapshot();
+
+        foreach (var input in new[] { create, update })
+        {
+            input["paymentMethodId"] = D(f.OtherPayment);
+            Line(input)[field] = value;
+        }
+        var path = "groups[0].details[0]." + field;
+        Assert.Equal(path, InvalidInputAssertions.ReadField(await f.Call("POST", create, 400)));
+        Assert.Equal(path, InvalidInputAssertions.ReadField(await f.Call("PUT", update, 400, "/" + id)));
         Assert.Equal(before, f.Snapshot());
     }
 
