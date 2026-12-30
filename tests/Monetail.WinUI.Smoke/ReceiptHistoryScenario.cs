@@ -1,3 +1,4 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -72,7 +73,10 @@ public partial class App
 
     // WinUIのPopupは別HWNDにも置かれる。標準UIAクライアントで物理画面上の候補を同定する。
     // アプリ自身のUIスレッドでデスクトップUIAを呼び出さない。
-    private static async Task<(int X, int Y)> ReceiptCandidateScreenPointAsync(string value)
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(ReceiptScreenPoint point);
+
+    private static async Task<(int X, int Y, string Hit)> ReceiptCandidateScreenPointAsync(string value, ReceiptScreenPoint rootPoint)
     {
         const string script = """
             $ErrorActionPreference = 'Stop'
@@ -83,27 +87,28 @@ public partial class App
                 [System.Windows.Automation.AutomationElement]::NameProperty, $env:MONETAIL_SMOKE_VALUE)
             $roots = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
                 [System.Windows.Automation.TreeScope]::Children, $pidCondition)
+            $point = [System.Windows.Point]::new([int]$env:MONETAIL_SMOKE_X, [int]$env:MONETAIL_SMOKE_Y)
+            $source = 'xaml'
+            $matches = @()
             foreach ($root in $roots) {
                 foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)) {
-                    if ($item.Current.IsOffscreen -or $item.Current.ControlType -ne [System.Windows.Automation.ControlType]::ListItem) { continue }
-                    $point = [System.Windows.Point]::new(0, 0)
-                    if (-not $item.TryGetClickablePoint([ref]$point)) {
-                        $bounds = $item.Current.BoundingRectangle
-                        if ($bounds.IsEmpty) { continue }
-                        $point = [System.Windows.Point]::new($bounds.X + $bounds.Width / 2, $bounds.Y + $bounds.Height / 2)
-                    }
-                    $point = [System.Windows.Point]::new([Math]::Round($point.X), [Math]::Round($point.Y))
-                    $hit = [System.Windows.Automation.AutomationElement]::FromPoint($point)
-                    while ($null -ne $hit -and $hit.Current.ProcessId -eq [int]$env:MONETAIL_SMOKE_PID) {
-                        if ([System.Windows.Automation.Automation]::Compare($hit, $item)) {
-                            Write-Output ("{0} {1}" -f [int]$point.X, [int]$point.Y)
-                            exit 0
-                        }
-                        $hit = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit)
+                    $cur = $item.Current
+                    $matches += "$($cur.ControlType.ProgrammaticName):off=$($cur.IsOffscreen):bounds=$($cur.BoundingRectangle)"
+                    if ($cur.IsOffscreen) { continue }
+                    $candidate = [System.Windows.Point]::new(0, 0)
+                    if ($item.TryGetClickablePoint([ref]$candidate)) {
+                        $point = $candidate
+                        $source = 'UIA'
+                        break
                     }
                 }
+                if ($source -eq 'UIA') { break }
             }
-            throw "指定した候補行でUI Automationの物理ヒットテストが成立しません。"
+            $point = [System.Windows.Point]::new([Math]::Round($point.X), [Math]::Round($point.Y))
+            $hit = [System.Windows.Automation.AutomationElement]::FromPoint($point)
+            $cur = $hit.Current
+            Write-Output ("{0} {1}" -f [int]$point.X, [int]$point.Y)
+            Write-Output "source=$source roots=$($roots.Count) matches=[$($matches -join ';')] hit=$($cur.ControlType.ProgrammaticName):$($cur.AutomationId) pid=$($cur.ProcessId) hwnd=$($cur.NativeWindowHandle) bounds=$($cur.BoundingRectangle)"
             """;
         var start = new System.Diagnostics.ProcessStartInfo("powershell.exe")
         {
@@ -115,14 +120,17 @@ public partial class App
         start.ArgumentList.Add(Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)));
         start.Environment["MONETAIL_SMOKE_PID"] = Environment.ProcessId.ToString();
         start.Environment["MONETAIL_SMOKE_VALUE"] = value;
+        start.Environment["MONETAIL_SMOKE_X"] = rootPoint.X.ToString();
+        start.Environment["MONETAIL_SMOKE_Y"] = rootPoint.Y.ToString();
         using var probe = System.Diagnostics.Process.Start(start)!;
         var output = probe.StandardOutput.ReadToEndAsync();
         var failure = probe.StandardError.ReadToEndAsync();
         await probe.WaitForExitAsync();
         if (probe.ExitCode != 0)
             throw new InvalidOperationException("候補行の実座標を取得できません: " + await failure);
-        var coordinates = (await output).Trim().Split(' ');
-        return (int.Parse(coordinates[0]), int.Parse(coordinates[1]));
+        var result = (await output).Trim().Split('\n');
+        var coordinates = result[0].Trim().Split(' ');
+        return (int.Parse(coordinates[0]), int.Parse(coordinates[1]), result[^1].Trim());
     }
 
     private async Task ClickReceiptCandidate(FrameworkElement root, string value)
@@ -131,16 +139,32 @@ public partial class App
         await WaitForHistory(() => ReceiptCandidates(root, value)?.ContainerFromItem(value) is ListViewItem { IsLoaded: true, ActualHeight: > 0 });
         var row = (ListViewItem)ReceiptCandidates(root, value)!.ContainerFromItem(value);
         var box = Find<AutoSuggestBox>(root, "ReceiptShopLocation");
+        var hovered = false;
         var pressed = false;
         var submitted = false;
+        void Moved(object _, PointerRoutedEventArgs __) => hovered = true;
         void Pressed(object _, PointerRoutedEventArgs __) => pressed = true;
         void Submitted(AutoSuggestBox _, AutoSuggestBoxQuerySubmittedEventArgs args) => submitted |= Equals(args.ChosenSuggestion, value);
+        row.AddHandler(UIElement.PointerMovedEvent, (PointerEventHandler)Moved, true);
         row.AddHandler(UIElement.PointerPressedEvent, (PointerEventHandler)Pressed, true);
         box.QuerySubmitted += Submitted;
         try
         {
-            var point = await ReceiptCandidateScreenPointAsync(value);
+            var handle = WinRT.Interop.WindowNative.GetWindowHandle(window!);
+            var scale = root.XamlRoot.RasterizationScale;
+            var center = row.TransformToVisual(root.XamlRoot.Content).TransformPoint(new(row.ActualWidth / 2, row.ActualHeight / 2));
+            var rootPoint = new ReceiptScreenPoint { X = (int)Math.Round(center.X * scale), Y = (int)Math.Round(center.Y * scale) };
+            if (!ClientToScreen(handle, ref rootPoint)) throw new System.ComponentModel.Win32Exception();
+            var point = await ReceiptCandidateScreenPointAsync(value, rootPoint);
+            var area = DisplayArea.GetFromWindowId(window!.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            var actualHandle = WindowFromPoint(new ReceiptScreenPoint { X = point.X, Y = point.Y });
+            var geometry = $"scale={scale} root={root.XamlRoot.Size} rowCenter={center} xamlScreen={rootPoint.X},{rootPoint.Y} " +
+                $"aim={point.X},{point.Y} work={area.X},{area.Y},{area.Width},{area.Height} hwnd={handle} foreground={GetForegroundWindow()} hitHwnd={actualHandle} {point.Hit}";
+            TraceInvocation($"history click: {geometry}");
             MoveTransferMouse(point.X, point.Y);
+            // UIAの公開する子ツリーと実入力のルートは同一とは限らない。候補行への実移動をクリックの前提にする。
+            try { await WaitForHistory(() => hovered); }
+            catch (InvalidOperationException error) { throw new InvalidOperationException($"Candidate pointer did not reach row: {geometry}", error); }
             SendTransferMouse(0x0002);
             SendTransferMouse(0x0004);
             try { await WaitForHistory(() => pressed && submitted); }
@@ -152,6 +176,7 @@ public partial class App
         finally
         {
             box.QuerySubmitted -= Submitted;
+            row.RemoveHandler(UIElement.PointerMovedEvent, (PointerEventHandler)Moved);
             row.RemoveHandler(UIElement.PointerPressedEvent, (PointerEventHandler)Pressed);
         }
     }
@@ -177,6 +202,11 @@ public partial class App
                 value.Contains(query.GetValueOrDefault("q") ?? "", StringComparison.Ordinal) ? [value] : [], false)));
         };
         var root = await OpenSyntheticWindow(fixture);
+        var active = window!;
+        var area = DisplayArea.GetFromWindowId(active.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        active.AppWindow.MoveAndResize(new(area.X, area.Y, Math.Min(1000, area.Width), Math.Min(760, area.Height)));
+        await WaitForHistory(() => active.AppWindow.Position.X == area.X && active.AppWindow.Position.Y == area.Y);
+        await ActivateReceiptInputWindowAsync();
         await StartSyntheticAsync();
         await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
         await WaitForHistory(() => ReceiptEditing is not null && Find<AutoSuggestBox>(root, "ReceiptShopName").IsLoaded);
@@ -201,6 +231,10 @@ public partial class App
         }
         var shopInput = ReceiptHistoryInput(root, shop.Name);
         var locationInput = ReceiptHistoryInput(root, location.Name);
+        location.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.4 });
+        var scroller = Find<ScrollViewer>(root, "ReceiptInputScroller");
+        await WaitForHistory(() => location.TransformToVisual(scroller).TransformPoint(new(0, 0)).Y >= 0 &&
+            location.TransformToVisual(scroller).TransformPoint(new(0, location.ActualHeight)).Y <= scroller.ActualHeight);
         await FocusTransferControl(locationInput);
         await FocusTransferControl(shopInput);
         await WaitForHistory(() => shop.IsSuggestionListOpen && LastQuery("shopName", ""));

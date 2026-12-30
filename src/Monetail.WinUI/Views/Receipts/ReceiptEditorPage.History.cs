@@ -230,7 +230,12 @@ public sealed partial class ReceiptEditorPage
         if (SavedText.TryNormalize(text, required: box != ReceiptShopLocation, out var normalized))
             text = normalized ?? "";
         if (box.Text != text)
-            box.Text = text;
+        {
+            // 確定値を投影したときの入力通知で、次の候補検索を予約しない。
+            rendering = true;
+            try { box.Text = text; }
+            finally { rendering = false; }
+        }
         SyncHistoryInput(box);
         editedHistory = null;
         if (box == ReceiptShopName)
