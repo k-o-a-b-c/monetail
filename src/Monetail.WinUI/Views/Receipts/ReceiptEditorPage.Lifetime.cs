@@ -175,6 +175,11 @@ public sealed partial class ReceiptEditorPage
         var loaded = await load;
         if (!Current())
             return;
+        if (loaded && model.ReturnToListOnMissing && ReturnRequested is { } back)
+        {
+            await back(true);
+            return;
+        }
         if (loaded)
             RefreshMasters();
         RefreshRecovery();

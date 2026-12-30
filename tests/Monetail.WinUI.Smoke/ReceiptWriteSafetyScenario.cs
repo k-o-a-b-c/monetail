@@ -1,6 +1,8 @@
+using System.Net;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.WinUI.Input;
+using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Receipts;
 
 namespace Monetail.WinUI.Smoke;
@@ -132,5 +134,64 @@ public partial class App
         await ConfirmReceipt(root, true);
         await Wait(() => Visible(root, "HomePage") && ReceiptEditing is null);
         Check(rejectedUpdates == 1 && store.Writes.Count == 4, "明示破棄だけが一覧へ戻り、POSTもPUTも再送しない");
+    }
+
+    private async Task CheckReceiptConflictMissing()
+    {
+        foreach (var login in new[] { false, true })
+        {
+            using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+            var server = new ReceiptRecoveryServer(fixture);
+            var detail = fixture.ReceiptsHandler!;
+            var writes = 0;
+            var missingReads = 0;
+            fixture.ReceiptsHandler = (request, token) =>
+            {
+                if (request.Method == HttpMethod.Delete)
+                {
+                    writes++;
+                    return Task.FromResult(RevisionProblem());
+                }
+                if (request.RequestUri!.AbsolutePath.EndsWith("/receipts", StringComparison.Ordinal))
+                    return Task.FromResult(PaymentServer.Json(new ReceiptListInfo(writes == 0
+                        ? [new(server.Id, DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Unspecified), "既存",
+                            null, server.Payments.ActiveId, 100, null, false)] : [], null)));
+                if (writes == 0) return detail(request, token);
+                missingReads++;
+                fixture.LedgerPermissionFailure = login ? HttpStatusCode.Unauthorized : HttpStatusCode.InternalServerError;
+                fixture.RejectAuthentication = login;
+                return Task.FromResult(NotFoundProblem());
+            };
+            var root = await OpenSyntheticWindow(fixture);
+            await StartSyntheticAsync();
+            Find<ListView>(root, "ReceiptList").SelectedIndex = 0;
+            await DoubleClickRecordRow(root, "ReceiptList");
+            await Wait(() => ReceiptEditing?.ReceiptId == server.Id);
+            var memo = Find<TextBox>(root, "ReceiptMemo");
+            memo.Text = "破棄は対象の確認後";
+            await InvokeAsync(() => Find<Button>(root, "ReceiptDeleteButton"));
+            await ConfirmReceipt(root, true);
+            await Wait(() => InvokeTargetReady(Find<Button>(root, "ReceiptLoadLatest")));
+            var reads = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
+            await InvokeAsync(() => Find<Button>(root, "ReceiptLoadLatest"));
+            if (login)
+                await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            else
+                await Wait(() => InvokeTargetReady(Find<Button>(root, "ReceiptMasterRetry")));
+            Check(ReceiptView.ViewModel is { IsMissing: false, IsReadOnly: true } &&
+                memo.Text == "破棄は対象の確認後" && writes == 1 && missingReads == 1,
+                "競合後の詳細404だけでは一覧に戻らず、権限の確認中は元入力を保持する");
+            fixture.LedgerPermissionFailure = null;
+            if (login)
+                await CompleteReceiptLogin(fixture, root, editorRetained: false);
+            else
+                await InvokeAsync(() => Find<Button>(root, "ReceiptMasterRetry"));
+            await Wait(() => Visible(root, "HomePage") && window!.ReceiptHomeReady &&
+                Find<ListView>(root, "ReceiptList").Items.Count == 0 &&
+                Find<TextBlock>(root, "ReceiptOpenMessage").Text.Contains("アクセスできなくなりました"));
+            Check(ReceiptEditing is null && writes == 1 && missingReads == 1 &&
+                fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == reads + 2,
+                "確認GETの再試行・同一本人の再ログイン後も、追加の破棄確認や詳細GET・書込なしで一覧へ戻る");
+        }
     }
 }

@@ -61,6 +61,7 @@ public partial class App
         new("receipt-delete-interrupted-cursor", "record-lists", CheckReceiptDeleteInterruptedCursor),
         new("receipt-editor", "receipt-editor", CheckReceiptEditor),
         new("receipt-writes", "receipt-editor", CheckReceiptWrites),
+        new("receipt-conflict-missing", "receipt-editor", CheckReceiptConflictMissing),
         new("receipt-write-safety", "receipt-editor", CheckReceiptWriteSafety),
         new("receipt-master-candidates", "receipt-editor", CheckReceiptMasterCandidates),
         new("receipt-parent-selection", "receipt-editor", CheckReceiptParentSelection),

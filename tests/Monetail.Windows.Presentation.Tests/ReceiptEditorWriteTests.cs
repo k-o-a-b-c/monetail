@@ -129,6 +129,7 @@ public sealed class ReceiptEditorWriteTests
         Assert.Equal(2, f.PermissionReads);
         Assert.Single(f.Requests);
         Assert.Equal(missing, model.IsMissing);
+        Assert.False(model.ReturnToListOnMissing);
         Assert.Equal(missing, model.IsReadOnly);
         Assert.Null(model.PendingRequest);
     }
@@ -151,6 +152,32 @@ public sealed class ReceiptEditorWriteTests
         Assert.Equal("入力保持", model.Editor.Header.ShopName);
         Assert.Equal(revision, model.Editor.Revision);
         Assert.Equal(new[] { HttpMethod.Put, HttpMethod.Get }, f.Requests.Select(r => r.Method));
+    }
+
+    [Theory]
+    [InlineData("Admin", true)]
+    [InlineData("Viewer", false)]
+    public async Task MissingDetailAfterConflictHonorsTheConfirmedPermissionBeforeLeaving(string role, bool canLeave)
+    {
+        using var f = new ManagementTestContext(r => r.Method == HttpMethod.Delete
+            ? ManagementTestContext.RevisionProblem() : ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound));
+        var model = Edit(f);
+        model.Editor.Header.Memo = "元の入力";
+        model.PrepareDeleteWrite(f.Context.LedgerId);
+        await model.SendPendingAsync();
+        f.FailPermissionCheck = true;
+        Assert.Null(await model.ReloadConflictAsync());
+        Assert.True(model.ShowRetryMasters);
+        Assert.False(model.IsMissing);
+        Assert.False(model.ReturnToListOnMissing);
+        Assert.Equal("元の入力", model.Editor.Header.Memo);
+        f.FailPermissionCheck = false;
+        f.ConfirmedPermissions = new(Enum.Parse<LedgerRole>(role), Person);
+        Assert.True(await model.LoadRecoveryMastersAsync(default));
+        Assert.Equal(canLeave, model.ReturnToListOnMissing);
+        Assert.True(model.IsReadOnly);
+        Assert.Equal(2, f.PermissionReads);
+        Assert.Equal(new[] { HttpMethod.Delete, HttpMethod.Get }, f.Requests.Select(r => r.Method));
     }
 
     [Fact]

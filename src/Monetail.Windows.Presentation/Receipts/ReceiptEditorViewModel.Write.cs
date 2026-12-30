@@ -28,6 +28,7 @@ public sealed partial class ReceiptEditorViewModel
     public bool HasUnknownWrite { get; private set; }
     public bool IsSending { get; private set; }
     public bool IsMissing { get; private set; }
+    public bool ReturnToListOnMissing { get; private set; }
     private bool CanReplay => Permissions?.CurrentRole is LedgerRole.Admin or LedgerRole.Editor;
     private PeoplePermissions? Permissions => Context is { } c ? c.Api.LedgerPermissions(c.LedgerId) : null;
     private bool WriteBlocked => writeStopped || conflict || IsMissing || IsSending || PendingRequest is not null || deniedStatus is not null;
@@ -260,7 +261,7 @@ public sealed partial class ReceiptEditorViewModel
         ShowNotice(reason + (unknown ? " " + WriteCapacity.Unknown : ""));
         return new(Field: error.Field);
     }
-    private void ResolveDenial()
+    private void ResolveDenial(bool fromConflictReload = false)
     {
         var status = deniedStatus;
         if (status is null || Permissions is null)
@@ -273,6 +274,7 @@ public sealed partial class ReceiptEditorViewModel
         {
             ClearPending();
             IsMissing = true;
+            ReturnToListOnMissing = fromConflictReload && !permissionLost && Permissions?.CurrentRole is not null;
             ShowNotice((unknown ? "保存結果を確認できませんでした。" : "") + "レシートが削除されたか、アクセスできなくなりました。");
         }
         else if (unknown && CanReplay)

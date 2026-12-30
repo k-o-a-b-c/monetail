@@ -125,7 +125,7 @@ public sealed partial class ReceiptEditorPage
         {
             if (context.Api.LedgerPermissions(context.LedgerId) is { CurrentRole: null })
                 await RetryMastersAsync();
-            else if (model.IsMissing && ReturnRequested is { } back)
+            else if (model.ReturnToListOnMissing && ReturnRequested is { } back)
                 await back(true); // 入力の破棄は再読込ボタンで明示済み。
             return;
         }

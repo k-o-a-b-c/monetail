@@ -55,13 +55,13 @@ public sealed partial class ReceiptEditorViewModel
                 if (deniedStatus is not null && Permissions is null)
                     recovery.State = RecordEditorRecovery.Phase.Failed;
                 else if (deniedStatus is not null)
-                    ResolveDenial();
+                    ResolveDenial(fromConflictReload: true);
                 else if (error is PeopleRequestException { StatusCode: HttpStatusCode.NotFound } or
                     PaymentMethodRequestException { StatusCode: HttpStatusCode.NotFound } or CategoryRequestException { StatusCode: HttpStatusCode.NotFound } &&
                     Permissions?.CurrentRole is not null)
                 {
                     deniedStatus = HttpStatusCode.NotFound;
-                    ResolveDenial();
+                    ResolveDenial(fromConflictReload: true);
                 }
                 else if (error is ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse })
                     ShowNotice("取得データ量が上限を超えています。入力を保持しています。");

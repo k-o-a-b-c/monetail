@@ -69,6 +69,14 @@ public sealed partial class ReceiptEditorViewModel
                 await api.GetLedgerAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return false;
+            // 詳細404には明示再読込の同意がある。参加・操作権限を確認できたら、消えた対象のマスタは不要。
+            if (conflict && deniedStatus == System.Net.HttpStatusCode.NotFound && !permissionLost &&
+                Permissions is { } permissions && LedgerWriteRules.CanStartPaymentRecord(permissions.CurrentRole, permissions.MyPersonId))
+            {
+                recovery.State = RecordEditorRecovery.Phase.Ready;
+                ResolveDenial(fromConflictReload: true);
+                return true;
+            }
             var taxes = TaxHistory;
             if (fullRecovery)
             {
