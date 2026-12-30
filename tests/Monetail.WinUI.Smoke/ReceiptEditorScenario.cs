@@ -16,7 +16,9 @@ public partial class App
     private static Button ReceiptConfirmationFooter(FrameworkElement root, bool accept)
     {
         var dialog = Find<ContentDialog>(root, "ReceiptConfirmationDialog");
-        return All(dialog).OfType<Button>().OrderByDescending(b => b.IsLoaded).First(b => Equals(b.Content, accept ? dialog.PrimaryButtonText : dialog.CloseButtonText));
+        var label = !accept ? dialog.CloseButtonText : dialog.SecondaryButtonText == "破棄して移動"
+            ? dialog.SecondaryButtonText : dialog.PrimaryButtonText;
+        return All(dialog).OfType<Button>().OrderByDescending(b => b.IsLoaded).First(b => Equals(b.Content, label));
     }
     private async Task ConfirmReceipt(FrameworkElement root, bool accept)
     {

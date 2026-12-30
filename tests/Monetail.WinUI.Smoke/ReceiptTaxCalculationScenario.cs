@@ -141,8 +141,8 @@ public partial class App
             "数量修正後は同じ検証で不要なエラーを消し、未反映判定・選択・フォーカスを保持");
         window.AppWindow.ResizeClient(new SizeInt32(780, 650)); await Settle();
         Check(Find<TextBlock>(root, "ReceiptAccountingTotal").ActualWidth > 0 && Find<ComboBox>(root, "ReceiptItemTax").ActualWidth > 0 &&
-            new[] { "ReceiptRegister", "ReceiptUpdate", "ReceiptReuse" }.All(n => !Find<Button>(root, n).IsEnabled) && writes == 0,
-            "狭幅でも会計合計と税率に到達でき、登録/更新/流用登録は無効で保存APIを呼ばない");
+            Find<Button>(root, "ReceiptRegister").Visibility == Visibility.Visible && writes == 0,
+            "狭幅でも会計合計と税率に到達でき、明細計算やサイズ変更だけでは保存APIを呼ばない");
         await InvokeAsync(() => Find<Button>(root, "ReceiptBack")); await ConfirmReceipt(root, true);
         await Wait(() => ReceiptEditing is null); await window.OpenReceiptEditorAsync(null);
         Check(fixture.TaxRatesRequests == 1 && !ReceiptEditing!.NeedsLeaveConfirmation, "再開時はログイン検証を経たセッション税率キャッシュを再利用し初期表示だけでは未変更");

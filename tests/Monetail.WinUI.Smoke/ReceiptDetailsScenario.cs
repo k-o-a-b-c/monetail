@@ -73,9 +73,6 @@ public partial class App
         Check(editor.SelectedDetailKey == selected && list.SelectedIndex == 1 && price.Text == "途中" && name.Text == "並び替え中", "切替取消で元選択と全入力を保持");
         list.SelectedIndex = 0;
         await ChooseReceiptDetailDraft(root, ContentDialogResult.Primary);
-        Check(editor.SelectedDetailKey == selected && price.Text == "途中" && group.Details[1].Values.Name == "更新A" && Find<TextBlock>(root, "ReceiptDetailError").Visibility == Visibility.Visible, "追加/更新して移動の検証失敗では移動も元行変更もしない");
-        list.SelectedIndex = 0;
-        await ChooseReceiptDetailDraft(root, ContentDialogResult.Secondary);
         await Wait(() => editor.SelectedDetailKey == group.Details[0].Key);
         Check(name.Text == "B" && group.Details[1].Values.Name == "更新A", "破棄して移動は未反映入力だけを破棄し登録済み明細を維持");
         list.SelectedIndex = 0;
@@ -84,7 +81,7 @@ public partial class App
         name.Text = "B更新";
         list.SelectedIndex = 1;
         await ChooseReceiptDetailDraft(root, ContentDialogResult.Primary);
-        Check(group.Details[0].Values.Name == "B更新" && editor.SelectedDetailKey == group.Details[1].Key, "更新して移動は元の行を更新後に選択先へ移動");
+        Check(group.Details[0].Values.Name == "B" && editor.SelectedDetailKey == group.Details[1].Key, "有効な下書きも自動反映せず、元の行を保って指定先へ移動");
         price.Text = "3+";
         Find<TextBox>(root, "ReceiptItemMemo").Text = "流用メモ";
         await InvokeAsync(() => Find<Button>(root, "ReceiptDetailReuse"));
@@ -112,28 +109,27 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
         await ChooseReceiptDetailDraft(root, ContentDialogResult.Primary);
         await Wait(() => editor.Groups.Count == 2);
-        Check(group.Details.Count == 3 && group.Details[2].Values.Name == "切替前" && editor.SelectedGroupKey == editor.Groups[1].Key &&
-            ((ComboBoxItem)Find<ComboBox>(root, "ReceiptItemExpense").SelectedItem).Tag.ToString() == "Excluded" &&
-            Find<StackPanel>(root, "ReceiptDetailPeople").Children.OfType<CheckBox>().First().IsChecked == true, "科目追加は元明細を反映後に移動し収入の初期費用区分を表示");
+        Check(group.Details.Count == 2 && group.Details.All(d => d.Values.Name != "切替前") && editor.SelectedGroupKey == editor.Groups[1].Key &&
+            ((ComboBoxItem)Find<ComboBox>(root, "ReceiptItemExpense").SelectedItem).Tag.ToString() == "Excluded", "科目追加は未反映の明細を破棄し収入の初期費用区分を表示");
         var second = editor.Groups[1];
         name.Text = "削除前";
         price.Text = "途中";
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryRemove"));
-        await ChooseReceiptDetailDraft(root, ContentDialogResult.Secondary);
         await Wait(() => EditorDialog(root, "ReceiptConfirmationDialog")?.Title?.ToString() == "科目を削除");
         await ConfirmReceipt(root, false);
-        Check(editor.Groups.Count == 2 && editor.SelectedGroupKey == second.Key && name.Text == "", "科目削除は下書き解決後に別の削除確認、取消では科目を保持");
+        Check(editor.Groups.Count == 2 && editor.SelectedGroupKey == second.Key && name.Text == "削除前" && price.Text == "途中", "科目削除の確認は一度だけ、取消では科目と未反映の入力を保持");
         ReceiptView.ActivateReceiptCategory(group.Key);
+        await ChooseReceiptDetailDraft(root, ContentDialogResult.Primary);
         await Wait(() => editor.SelectedGroupKey == group.Key);
-        Check(group.Details.Count == 3 && list.Items.Count == 3 && name.Text == "", "科目切替後も他科目の登録済み明細を保持し新規フォームに戻る");
+        Check(group.Details.Count == 2 && list.Items.Count == 2 && name.Text == "", "科目切替後も他科目の登録済み明細を保持し新規フォームに戻る");
         name.Text = "科目切替中";
         price.Text = "途中";
         ReceiptView.ActivateReceiptCategory(second.Key);
         await ChooseReceiptDetailDraft(root, ContentDialogResult.None);
         Check(editor.SelectedGroupKey == group.Key && name.Text == "科目切替中" && price.Text == "途中", "別科目への切替取消も選択/入力を保護");
         ReceiptView.ActivateReceiptCategory(second.Key);
-        await ChooseReceiptDetailDraft(root, ContentDialogResult.Secondary);
-        Check(editor.SelectedGroupKey == second.Key && group.Details.Count == 3 && name.Text == "", "別科目への破棄移動は元科目の登録済み明細を保持");
+        await ChooseReceiptDetailDraft(root, ContentDialogResult.Primary);
+        Check(editor.SelectedGroupKey == second.Key && group.Details.Count == 2 && name.Text == "", "別科目への破棄移動は元科目の登録済み明細を保持");
         ReceiptView.ActivateReceiptCategory(group.Key);
         await Wait(() => editor.SelectedGroupKey == group.Key);
         await CheckReceiptDetailKeyboard(root);
@@ -146,9 +142,12 @@ public partial class App
     {
         await Wait(() => DialogInputReady(EditorDialog(root, "ReceiptConfirmationDialog")));
         var dialog = Find<ContentDialog>(root, "ReceiptConfirmationDialog");
-        string Label() => choice == ContentDialogResult.Primary ? dialog.PrimaryButtonText : choice == ContentDialogResult.Secondary ? dialog.SecondaryButtonText : dialog.CloseButtonText;
+        string Label() => choice == ContentDialogResult.Primary ? dialog.PrimaryButtonText : dialog.CloseButtonText;
         Button Footer() => All(dialog).OfType<Button>().First(b => Equals(b.Content, Label()) && b.IsLoaded && b.ActualWidth > 0);
         await Wait(() => DialogInputReady(dialog) && dialog.Title?.ToString() == "未反映の明細があります" && All(dialog).OfType<Button>().Any(b => Equals(b.Content, Label()) && b.IsLoaded && b.ActualWidth > 0));
+        Check(dialog.PrimaryButtonText == "入力を破棄して移動" && dialog.CloseButtonText == "編集に戻る" &&
+            string.IsNullOrEmpty(dialog.SecondaryButtonText) && dialog.DefaultButton == ContentDialogButton.Close,
+            "未反映の明細は破棄して移動するか編集に戻るだけで、既定は編集に戻る");
         await InvokeAsync(Footer);
         await Wait(() => CurrentReceiptPage?.ViewModel?.IsTransitioning != true || EditorDialog(root, "ReceiptConfirmationDialog") is { } next && !ReferenceEquals(next, dialog));
     }

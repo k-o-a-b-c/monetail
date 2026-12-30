@@ -51,7 +51,7 @@ public partial class App
         await Wait(() => reads.Count == 4 && window!.ReceiptHomeReady);
         Check(reads[^1]["month"] == "all" && reads[^1]["q"] == keyword.Text, "保存前は全期間と入力した店名が確定済み");
 
-        // レシート編集の送信は未接続。保存済みIDを受け取るホームの入口から、実際のGET・ListViewを確認する。
+        // 大量行の位置復元を独立に検証。保存済みIDを受け取るホームの入口から、実際のGET・ListViewを確認する。
         committed = true;
         var id = rows[^1].ReceiptId;
         var before = reads.Count;
