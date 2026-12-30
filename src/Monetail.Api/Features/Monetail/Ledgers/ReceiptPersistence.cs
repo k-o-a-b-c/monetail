@@ -1,7 +1,6 @@
 using Monetail.Domain.Receipts;
 using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
-using ReceiptGroupCategory = Monetail.Domain.Receipts.ReceiptGroupCategory;
 using ParsedReceipt = Monetail.Domain.Receipts.ParsedReceipt;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
@@ -24,7 +23,7 @@ public sealed partial class LedgerManagementService
             }
             var sameCategory = old?.Groups.SingleOrDefault(g => g.CategoryId == group.CategoryId);
             if (sameCategory is not null && sameCategory.Id != group.Id) throw LedgerPayload.Bad("既存の科目グループIDを指定してください。", path + ".groupId");
-            if (storedGroup is not null && !ReceiptGroupCategory.CanKeepGroupId(storedGroup.CategoryId, group.CategoryId))
+            if (storedGroup is not null && storedGroup.CategoryId != group.CategoryId)
                 throw LedgerPayload.Bad("既存の科目グループの科目は変更できません。", path + ".categoryId");
             for (var j = 0; j < group.Details.Length; j++)
             {
