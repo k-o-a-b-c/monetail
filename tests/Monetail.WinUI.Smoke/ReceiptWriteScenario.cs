@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using Monetail.Domain.Text;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,6 +18,7 @@ public partial class App
         internal readonly Dictionary<Guid, JsonObject> Rows = [];
         internal readonly List<(HttpMethod Method, Guid Id, JsonObject Body)> Writes = [];
         internal int ListReads, DetailReads;
+        internal string? LastMonth, LastShopQuery;
         internal bool LoseCreateResponse;
         private readonly Dictionary<Guid, Guid> successfulCreates = [];
         internal ReceiptSummaryInfo[] Summaries() => Rows.Select(pair =>
@@ -36,7 +39,13 @@ public partial class App
             if (request.Method == HttpMethod.Get && list)
             {
                 ListReads++;
-                return PaymentServer.Json(new ReceiptListInfo(Summaries(), null));
+                var query = TransferQueryValues(uri);
+                LastMonth = query["month"];
+                LastShopQuery = query.GetValueOrDefault("q");
+                var matches = Summaries().Where(r => (LastMonth == "all" ||
+                    r.TransactionAt.ToString("yyyy-MM", CultureInfo.InvariantCulture) == LastMonth) &&
+                    SearchText.Contains(r.ShopName, LastShopQuery));
+                return PaymentServer.Json(new ReceiptListInfo(matches.ToArray(), null));
             }
             var id = list ? Guid.Empty : Guid.Parse(uri.Segments[^1]);
             if (request.Method == HttpMethod.Get)
@@ -125,6 +134,10 @@ public partial class App
         await StartSyntheticAsync();
         Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
         await Wait(() => window!.ReceiptHomeReady && window.TransferHomeReady && transferReads == 2);
+        Find<TextBox>(root, "RecordKeyword").Text = " 店";
+        await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch"));
+        await Wait(() => window!.ReceiptHomeReady && transferReads == 3 && server.LastShopQuery == " 店");
+        var beforeSave = transferReads;
         ListView List() => Find<ListView>(root, "ReceiptList");
         InfoBar Notice() => Find<InfoBar>(root, "RecordWriteNotice");
         async Task<Guid> Saved()
@@ -141,6 +154,7 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
         await Wait(() => ReceiptEditing is not null);
         await FillReceiptForWrite(root, master.Payments);
+        Find<TextBox>(root, "ReceiptShopName").Text = " 店 ";
         var name = Find<TextBox>(root, "ReceiptItemName");
         name.Text = "未反映";
         await FocusTransferControl(name);
@@ -155,9 +169,12 @@ public partial class App
         var first = await Saved();
         await Wait(() => Notice().IsOpen && Visible(root, "TransferInitialRetry"));
         var firstGroup = server.Rows[first]["groups"]![0]!;
-        Check(server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Post && transferReads == 3 &&
-            string.IsNullOrEmpty(Find<TextBox>(root, "RecordKeyword").Text) && !Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked.GetValueOrDefault(),
-            "初回登録は1 POST、保存月へ戻って保存行を選ぶ。振替GETだけ失敗しても書込は再送しない");
+        Check(server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Post && transferReads == beforeSave + 1 &&
+            server.Writes[0].Body["shopName"]!.GetValue<string>() == "店" &&
+            List().SelectedItem is ReceiptListItem saved && saved.ReceiptId == first && saved.ShopName == "店" &&
+            server.LastMonth == server.Rows[first]["transactionAt"]!.GetValue<DateTime>().ToString("yyyy-MM", CultureInfo.InvariantCulture) &&
+            string.IsNullOrEmpty(server.LastShopQuery) && string.IsNullOrEmpty(Find<TextBox>(root, "RecordKeyword").Text) && !Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked.GetValueOrDefault(),
+            "「 店 」は1 POSTで「店」として保存し、「 店」の検索条件を解除した月一覧GETで保存行を選択。振替GETの失敗で再送しない");
         await OpenSelected();
         Find<TextBox>(root, "ReceiptShopName").Text = "更新した店名";
         await InvokeAsync(() => Find<Button>(root, "ReceiptUpdate"));
@@ -172,13 +189,13 @@ public partial class App
         Check(update.Method == HttpMethod.Put && update.Id == first && update.Body["revision"] is not null &&
             JsonNode.DeepEquals(firstGroup["groupId"], update.Body["groups"]![0]!["groupId"]) &&
             JsonNode.DeepEquals(firstGroup["details"]![0]!["detailId"], update.Body["groups"]![0]!["details"]![0]!["detailId"]) &&
-            server.Rows.Count == 1 && Notice().IsOpen && Visible(root, "TransferInitialRetry") && transferReads == 3,
+            server.Rows.Count == 1 && Notice().IsOpen && Visible(root, "TransferInitialRetry") && transferReads == beforeSave + 1,
             "Ctrl+Enterの更新は版・子IDを維持し、同じ月で未復旧の振替通知を消さない");
         failTransfer = false;
         var receiptReads = server.ListReads;
         await InvokeAsync(() => Find<Button>(root, "TransferInitialRetry"));
         await Wait(() => !Notice().IsOpen && Visible(root, "TransferEmpty"));
-        Check(transferReads == 4 && server.ListReads == receiptReads && server.Writes.Count == 2 &&
+        Check(transferReads == beforeSave + 2 && server.ListReads == receiptReads && server.Writes.Count == 2 &&
             List().SelectedItem is ReceiptListItem selected && selected.ReceiptId == first,
             "振替だけを1回再取得しレシートの行選択を保持、確定した書込は再送しない");
 
@@ -200,6 +217,6 @@ public partial class App
         await Wait(() => Visible(root, "HomePage") && List().IsLoaded && window!.ReceiptHomeReady && List().Items.Count == 1);
         Check(server.Writes.Count == 4 && server.Writes[3].Method == HttpMethod.Delete && server.Writes[3].Id == reused &&
             JsonNode.DeepEquals(server.Writes[3].Body["revision"], version) && server.Rows.ContainsKey(first) &&
-            List().SelectedItem is null && transferReads == 4, "削除は表示中の版だけを使い、元のレシートを残して未選択で戻る");
+            List().SelectedItem is null && transferReads == beforeSave + 2, "削除は表示中の版だけを使い、元のレシートを残して未選択で戻る");
     }
 }

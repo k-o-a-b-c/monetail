@@ -16,7 +16,6 @@ public readonly record struct ReceiptWriteResult(ReceiptWriteCompletion? Complet
 public sealed partial class ReceiptEditorViewModel
 {
     private readonly WriteCapacity capacity = new();
-    private ReceiptSnapshot? pendingSnapshot;
     private bool conflict;
     private bool writeStopped;
     private HttpStatusCode? deniedStatus;
@@ -108,7 +107,6 @@ public sealed partial class ReceiptEditorViewModel
         PendingRequest = prepared.Kind == ReceiptSaveKind.Update
             ? ReceiptWriteRequest.Update(ledgerId, prepared.ReceiptId!.Value, prepared.Revision!.Value, prepared.Snapshot)
             : ReceiptWriteRequest.Create(ledgerId, prepared.Snapshot);
-        pendingSnapshot = prepared.Snapshot;
         Refresh();
     }
     public void PrepareDeleteWrite(Guid ledgerId)
@@ -116,13 +114,11 @@ public sealed partial class ReceiptEditorViewModel
         if (!CanDelete)
             throw new ReceiptInputException("receipt", "現在このレシートを削除できません。");
         PendingRequest = ReceiptWriteRequest.Delete(ledgerId, Editor.ReceiptId!.Value, Editor.Revision!.Value);
-        pendingSnapshot = null;
         Refresh();
     }
     private void ClearPending()
     {
         PendingRequest = null;
-        pendingSnapshot = null;
         HasUnknownWrite = false;
     }
     public void ShowNotice(string message) => NoticeMessage = message;
@@ -171,7 +167,7 @@ public sealed partial class ReceiptEditorViewModel
             });
             if (!Current())
                 return default;
-            var completed = new ReceiptWriteCompletion(request, pendingSnapshot, id ?? request.ReceiptId);
+            var completed = new ReceiptWriteCompletion(request, request.Snapshot, id ?? request.ReceiptId);
             ClearPending();
             return new(completed);
         }

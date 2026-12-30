@@ -32,6 +32,21 @@ public sealed class ReceiptEditorWriteTests
         return model;
     }
 
+    [Fact]
+    public async Task SuccessfulWriteReturnsTheSerializedShopNameForSearchWithoutChangingTheEditor()
+    {
+        using var f = new ManagementTestContext(_ => new(HttpStatusCode.NoContent));
+        var model = Edit(f);
+        model.Editor.Header.ShopName = " 店  ";
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var result = await model.SendPendingAsync();
+        var saved = Assert.IsType<ReceiptSnapshot>(result.Completion!.Snapshot);
+        using var body = System.Text.Json.JsonDocument.Parse(Assert.Single(f.Requests).Body!);
+        Assert.Equal("店", saved.ShopName);
+        Assert.Equal(body.RootElement.GetProperty("shopName").GetString(), saved.ShopName);
+        Assert.Equal(" 店  ", model.Editor.Header.ShopName);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -146,7 +161,7 @@ public sealed class ReceiptEditorWriteTests
             ? new(HttpStatusCode.BadRequest)
             {
                 Content = JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#master_changed",
-                    status = 400, title = "変更", detail = "参照変更", field }, new("application/problem+json"))
+                    status = 400, title = "変更", detail = "参照変更", field }, mediaType: new("application/problem+json"))
             }
             : ManagementTestContext.Json(new { rates = Array.Empty<object>() }));
         var model = Edit(f);
@@ -208,7 +223,7 @@ public sealed class ReceiptEditorWriteTests
             {
                 type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict",
                 status = 422, title = "要求競合", detail = "確認してください。"
-            }, new("application/problem+json")) },
+            }, mediaType: new("application/problem+json")) },
             503 => ManagementTestContext.StoreUnavailable(),
             _ => new((HttpStatusCode)code)
         });
