@@ -11,10 +11,10 @@ internal static class SmokeScenarioExecution
     internal static SmokeScenario[] Select(SmokeScenario[] catalog, string[] arguments)
     {
         var index = Array.IndexOf(arguments, "--scenario");
-        var transfer = arguments.Contains("--transfer-editor-only");
-        var existing = arguments.Contains("--existing-only");
-        if (arguments.Count(a => a == "--scenario") > 1 || transfer && existing ||
-            index >= 0 && (transfer || existing || arguments.Contains("--list-scenarios")))
+        var suites = new[] { "transfer-editor", "existing", "receipt-editor" }
+            .Where(suite => arguments.Contains($"--{suite}-only")).ToArray();
+        if (arguments.Count(a => a == "--scenario") > 1 || suites.Length > 1 ||
+            index >= 0 && (suites.Length != 0 || arguments.Contains("--list-scenarios")))
             throw new ArgumentException("シナリオ指定とスイート指定は併用できません。");
         if (index >= 0)
         {
@@ -22,7 +22,7 @@ internal static class SmokeScenarioExecution
                 throw new ArgumentException("不正なシナリオ名です。--list-scenariosで確認してください。");
             return catalog.Where(s => s.Name == arguments[index + 1]).ToArray();
         }
-        return catalog.Where(s => !transfer && !existing || s.Suite == (transfer ? "transfer-editor" : "existing")).ToArray();
+        return suites.Length == 0 ? catalog : catalog.Where(s => s.Suite == suites[0]).ToArray();
     }
 
     internal static async Task RunAsync(SmokeScenario scenario, Func<int> checkCount, Action<SmokeScenarioResult> record)

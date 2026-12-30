@@ -5,14 +5,23 @@ namespace Monetail.Windows.Client.Tests;
 
 public sealed class SmokeScenarioExecutionTests
 {
-    private static readonly SmokeScenario[] Catalog = [new("first", "transfer-editor", () => Task.CompletedTask), new("second", "existing", () => Task.CompletedTask)];
+    private static readonly SmokeScenario[] Catalog =
+    [
+        new("first", "transfer-editor", () => Task.CompletedTask),
+        new("connection-flow", "connection-flow", () => Task.CompletedTask),
+        new("third", "existing", () => Task.CompletedTask),
+        new("fourth", "receipt-editor", () => Task.CompletedTask),
+    ];
     [Fact]
     public void DefaultIncludesEveryScenarioInOrderAndLegacySuitesPartitionIt()
     {
         Assert.Equal(Catalog, SmokeScenarioExecution.Select(Catalog, []));
-        Assert.Equal(Catalog.Take(1), SmokeScenarioExecution.Select(Catalog, ["--transfer-editor-only"]));
-        Assert.Equal(Catalog.Skip(1), SmokeScenarioExecution.Select(Catalog, ["--existing-only"]));
-        Assert.Equal(Catalog.Skip(1), SmokeScenarioExecution.Select(Catalog, ["--scenario", "second"]));
+        var fullRun = SmokeScenarioExecution.Select(Catalog, ["--transfer-editor-only"])
+            .Concat(SmokeScenarioExecution.Select(Catalog, ["--scenario", "connection-flow"]))
+            .Concat(SmokeScenarioExecution.Select(Catalog, ["--existing-only"]))
+            .Concat(SmokeScenarioExecution.Select(Catalog, ["--receipt-editor-only"]));
+        Assert.Equal(Catalog, fullRun);
+        Assert.Equal(Catalog[3], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "fourth"])));
     }
     [Theory]
     [InlineData("--scenario")]
@@ -22,6 +31,8 @@ public sealed class SmokeScenarioExecutionTests
     [InlineData("--scenario", "first", "--transfer-editor-only")]
     [InlineData("--scenario", "first", "--list-scenarios")]
     [InlineData("--transfer-editor-only", "--existing-only")]
+    [InlineData("--receipt-editor-only", "--existing-only")]
+    [InlineData("--scenario", "fourth", "--receipt-editor-only")]
     public void InvalidSelectionNeverExecutesAnything(params string[] args) =>
         Assert.Throws<ArgumentException>(() => SmokeScenarioExecution.Select(Catalog, args));
     [Fact]
