@@ -187,6 +187,18 @@ public partial class App
         bool Focused(TextBox input) => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input);
         bool LastQuery(string kind, string input) => searches.LastOrDefault() is { } q &&
             q["kind"] == kind && (q.GetValueOrDefault("q") ?? "") == input;
+        async Task PreviewCandidate(AutoSuggestBox box, TextBox input, string value)
+        {
+            await WaitForHistory(() => Focused(input) && box.IsSuggestionListOpen &&
+                ReceiptCandidates(root, value)?.ContainerFromItem(value) is ListViewItem { IsLoaded: true, ActualHeight: > 0 });
+            SendReceiptKey(0x28); // 開いたPopupを再Activateせず、実際に表示された候補へ↓を1回だけ送る。
+            try { await WaitForHistory(() => Equals(ReceiptCandidates(root, value)?.SelectedItem, value)); }
+            catch (InvalidOperationException error)
+            {
+                throw new InvalidOperationException($"候補の↓選択: field={box.Name}; focus={Focused(input)}; open={box.IsSuggestionListOpen}; " +
+                    $"items={ReceiptCandidates(root, value)?.Items.Count}; reads={searches.Count}; selected={ReceiptCandidates(root, value)?.SelectedIndex}", error);
+            }
+        }
         var shopInput = ReceiptHistoryInput(root, shop.Name);
         var locationInput = ReceiptHistoryInput(root, location.Name);
         await FocusTransferControl(locationInput);
@@ -199,39 +211,48 @@ public partial class App
         await PasteSavedInput(shopInput, "商\r\n店", "商店");
         await WaitForHistory(() => shop.IsSuggestionListOpen && LastQuery("shopName", "商店"));
         var reads = searches.Count;
-        await PressReceiptKey(0x28);
-        await WaitForHistory(() => Equals(ReceiptCandidates(root, shopValue)?.SelectedItem, shopValue));
+        await PreviewCandidate(shop, shopInput, shopValue);
         Check(shop.Text == "商店" && editor.Header.ShopName == "商店" && searches.Count == reads && fills.Count == 0,
             "候補の矢印は元の入力・業務値を変えず再検索・補完もしない");
-        await PressReceiptKey(0x1B);
+        SendReceiptKey(0x1B);
         await WaitForHistory(() => !shop.IsSuggestionListOpen);
         Check(Focused(shopInput) && shop.Text == "商店" && fills.Count == 0, "Escは候補だけ閉じる");
         await FocusTransferControl(locationInput);
         await WaitForHistory(() => fills.SequenceEqual(["商店"]));
         await FocusTransferControl(shopInput);
         await WaitForHistory(() => shop.IsSuggestionListOpen);
-        await PressReceiptKey(0x28);
-        await WaitForHistory(() => Equals(ReceiptCandidates(root, shopValue)?.SelectedItem, shopValue));
-        await PressReceiptKey(0x09);
+        await PreviewCandidate(shop, shopInput, shopValue);
+        SendReceiptKey(0x09);
         await WaitForHistory(() => Focused(locationInput) && !shop.IsSuggestionListOpen);
         Check(shop.Text == "商店" && editor.Header.ShopName == "商店" && fills.Count == 1,
             "選択中のTabでは候補を採用せず、同一店の成功済み補完も繰り返さない");
         await FocusTransferControl(shopInput);
         await WaitForHistory(() => shop.IsSuggestionListOpen);
-        await PressReceiptKey(0x28);
-        await WaitForHistory(() => Equals(ReceiptCandidates(root, shopValue)?.SelectedItem, shopValue));
-        await PressReceiptKey(0x0D);
+        await PreviewCandidate(shop, shopInput, shopValue);
+        SendReceiptKey(0x0D);
         await WaitForHistory(() => !shop.IsSuggestionListOpen && editor.Header.ShopName == shopValue && fills.Count == 2);
         Check(Focused(shopInput) && fills[^1] == shopValue, "Enterの候補確定は元表記で1回だけ補完し、店名に留まる");
-        await PressReceiptKey(0x0D);
+        SendReceiptKey(0x0D);
         await WaitForHistory(() => Focused(locationInput) && location.IsSuggestionListOpen);
         Check(LastQuery("shopLocation", "") && searches[^1]["shopName"] == shopValue && fills.Count == 2,
             "確定後の次のEnterで所在地へ移り、確定店名だけを条件に検索");
-        await ClickReceiptCandidate(root, locationValue);
-        await WaitForHistory(() => !location.IsSuggestionListOpen && editor.Header.ShopLocation == locationValue);
-        Check(Focused(locationInput) && fills.Count == 2, "所在地の実クリックは当欄に留まり、基本情報を補完し直さない");
-        await PressReceiptKey(0x0D);
+        var beforeClick = searches.Count;
+        var clickTextDelivered = false;
+        void ObservedClickText(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+            clickTextDelivered |= args.CheckCurrent() && sender.Text == locationValue;
+        location.TextChanged += ObservedClickText;
+        try
+        {
+            await ClickReceiptCandidate(root, locationValue);
+            await WaitForHistory(() => clickTextDelivered && editor.Header.ShopLocation == locationValue);
+            Check(!location.IsSuggestionListOpen && Focused(locationInput) && searches.Count == beforeClick && fills.Count == 2,
+                "所在地の実クリックは当欄に留まり、標準の遅延通知後も候補を開き直さず再検索・再補完しない");
+        }
+        finally { location.TextChanged -= ObservedClickText; }
+        SendReceiptKey(0x0D);
         await WaitForHistory(() => Find<ComboBox>(root, "ReceiptEditorPayment").FocusState != FocusState.Unfocused);
+        Check(!location.IsSuggestionListOpen && searches.Count == beforeClick && fills.Count == 2,
+            "候補クリック後の次のEnterは欄を進むだけで、同じ所在地の再検索・店名の再補完を送らない");
         Find<ComboBox>(root, "ReceiptCategoryChoice").SelectedIndex = 0;
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
         await WaitForHistory(() => editor.Groups.Count == 1);
@@ -240,13 +261,12 @@ public partial class App
         await WaitForHistory(() => item.IsSuggestionListOpen && LastQuery("itemName", ""));
         Check(searches[^1]["shopName"] == shopValue && Guid.Parse(searches[^1]["categoryId"]) == editor.SelectedGroup!.CategoryId,
             "品名の履歴は確定店名と選択中の科目で絞る");
-        await PressReceiptKey(0x28);
-        await WaitForHistory(() => Equals(ReceiptCandidates(root, itemValue)?.SelectedItem, itemValue));
-        await PressReceiptKey(0x0D);
+        await PreviewCandidate(item, itemInput, itemValue);
+        SendReceiptKey(0x0D);
         await WaitForHistory(() => !item.IsSuggestionListOpen && editor.Draft!.Name == itemValue);
         Check(Focused(itemInput) && editor.SelectedGroup!.Details.Count == 0 && server.Writes == 0 && fills.Count == 2,
             "品名の候補確定は未反映フォームだけ変え、明細追加・補完・レシート保存をしない");
-        await PressReceiptKey(0x0D);
+        SendReceiptKey(0x0D);
         await WaitForHistory(() => Focused(Find<TextBox>(root, "ReceiptItemPrice")));
 
         // モデルや外側AutoSuggestBoxの遅延TextChangedを待たずに連続入力する。
@@ -257,13 +277,15 @@ public partial class App
         shop.TextChanged += Observed;
         try
         {
+            SendReceiptKey(0x20);
             SendReceiptKey(0x37);
+            SendReceiptKey(0x20);
             SendReceiptKey(0x09);
             await WaitForHistory(() => Focused(locationInput) && delivered && editor.Header.ShopName == "7" && fills.Contains("7") &&
                 searches.Any(q => q["kind"] == "shopLocation" && q.GetValueOrDefault("shopName") == "7"));
             Check(fills.Count(s => s == "7") == 1 && !ReceiptView.ViewModel!.HasUnconfirmedShop &&
-                !searches.Any(q => q["kind"] == "shopName" && q.GetValueOrDefault("q") == "7"),
-                "文字入力直後のTabで店名を一度だけ確定・補完。遅着通知で未確定に戻らず、離れた店名の候補も検索しない");
+                !searches.Any(q => q["kind"] == "shopName" && q.GetValueOrDefault("q")?.Trim() == "7"),
+                "前後空白付きの入力直後のTabで店名を正規化し、一度だけ確定・補完。遅着通知で未確定に戻らず、離れた店名の候補も検索しない");
         }
         finally { shop.TextChanged -= Observed; }
     }

@@ -159,12 +159,17 @@ public partial class App
         await FillReceiptForWrite(root, master.Payments);
         await EnterReceiptHistoryText(root, "ReceiptShopName", " 店 ");
         var name = ReceiptHistoryInput(root, "ReceiptItemName");
-        await EnterReceiptHistoryText(root, "ReceiptItemName", "未反映");
+        await ActivateReceiptInputWindowAsync();
         await FocusTransferControl(name);
-        await PressReceiptKey(0x0D, 0x11);
-        await Settle();
-        Check(server.Writes.Count == 0 && !Find<Button>(root, "ReceiptRegister").IsEnabled &&
-            ReceiptEditing!.HasUnappliedChanges && name.Text == "未反映", "未反映明細がある間はCtrl+Enterでも登録せず、生入力を保つ");
+        Check(name.Text == "" && !Find<AutoSuggestBox>(root, "ReceiptItemName").IsSuggestionListOpen &&
+            Find<Button>(root, "ReceiptRegister").IsEnabled, "品名入力直前は明細反映済みで候補は閉じ、全体登録できる");
+        // 実キーを続けて投入し、内部TextBox・外側の遅延通知・モデルのどれも途中で待たない。
+        SendReceiptKey(0x37);
+        SendReceiptKey(0x0D, 0x11);
+        await WaitForHistory(() => ReceiptEditing?.HasUnappliedChanges == true && !Find<Button>(root, "ReceiptRegister").IsEnabled);
+        Check(server.Writes.Count == 0 && name.Text == "7" && ReceiptEditing!.Draft?.Name == "7" &&
+            ReceiptEditing.SelectedGroup!.Details.Single().Values.Name == "品物",
+            "品名入力直後のCtrl+Enterでは登録せず、入力は未反映のまま既存明細を保持");
         await EnterReceiptHistoryText(root, "ReceiptItemName", "");
         await Wait(() => Find<Button>(root, "ReceiptRegister").IsEnabled);
         failTransfer = true;
@@ -184,16 +189,23 @@ public partial class App
         await ConfirmReceipt(root, false);
         Check(server.Writes.Count == 1 && ReceiptEditing!.Header.ShopName == "更新した店名",
             "更新確認を取り消すと要求を送らず編集を保持する");
-        await FocusTransferControl(ReceiptHistoryInput(root, "ReceiptShopName"));
-        await PressReceiptKey(0x0D, 0x11);
+        var shop = ReceiptHistoryInput(root, "ReceiptShopName");
+        await ActivateReceiptInputWindowAsync();
+        await FocusTransferControl(shop);
+        Check(shop.Text == "更新した店名" && !Find<AutoSuggestBox>(root, "ReceiptShopName").IsSuggestionListOpen &&
+            Find<Button>(root, "ReceiptUpdate").IsEnabled, "有効な既存レシートで店名候補が閉じた状態から更新できる");
+        shop.Select(shop.Text.Length, 0);
+        SendReceiptKey(0x37);
+        SendReceiptKey(0x0D, 0x11);
         await ConfirmReceipt(root, true);
         await Saved();
         var update = server.Writes[1];
-        Check(update.Method == HttpMethod.Put && update.Id == first && update.Body["revision"] is not null &&
+        Check(server.Writes.Count == 2 && update.Method == HttpMethod.Put && update.Id == first &&
+            update.Body["shopName"]!.GetValue<string>() == "更新した店名7" && update.Body["revision"] is not null &&
             JsonNode.DeepEquals(firstGroup["groupId"], update.Body["groups"]![0]!["groupId"]) &&
             JsonNode.DeepEquals(firstGroup["details"]![0]!["detailId"], update.Body["groups"]![0]!["details"]![0]!["detailId"]) &&
             server.Rows.Count == 1 && Notice().IsOpen && Visible(root, "TransferInitialRetry") && transferReads == beforeSave + 1,
-            "Ctrl+Enterの更新は版・子IDを維持し、同じ月で未復旧の振替通知を消さない");
+            "店名入力直後のCtrl+Enterは最新文字を含むPUTを1回だけ送り、版・子IDと未復旧の振替通知を維持");
         failTransfer = false;
         var receiptReads = server.ListReads;
         await InvokeAsync(() => Find<Button>(root, "TransferInitialRetry"));
@@ -209,7 +221,7 @@ public partial class App
         var reuse = server.Writes[2];
         Check(reused != first && server.Rows.Count == 2 && reuse.Method == HttpMethod.Post && !reuse.Body.ContainsKey("revision") &&
             reuse.Body["groups"]![0]!["groupId"] is null && reuse.Body["groups"]![0]!["details"]![0]!["detailId"] is null &&
-            reuse.Body["shopName"]!.GetValue<string>() == "更新した店名", "流用登録は無変更でも実行でき、元の版・親子IDを使わない別レシート");
+            reuse.Body["shopName"]!.GetValue<string>() == "更新した店名7", "流用登録は無変更でも実行でき、元の版・親子IDを使わない別レシート");
         await OpenSelected();
         var version = server.Rows[reused]["revision"]!.DeepClone();
         await InvokeAsync(() => Find<Button>(root, "ReceiptDeleteButton"));
