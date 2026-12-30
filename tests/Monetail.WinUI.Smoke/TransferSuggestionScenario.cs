@@ -72,7 +72,8 @@ public partial class App
         async Task<string> PreviewCandidate(string phase)
         {
             await WaitForNameState(phase, () => HasNameFocus() && name.IsSuggestionListOpen && CandidateList() is { } popup &&
-                popup.Items.Cast<string>().SequenceEqual(matches) && matches.Any(label =>
+                popup.Items.Count == matches.Length &&
+                Enumerable.Range(0, matches.Length).All(i => Equals(popup.Items[i], matches[i])) && matches.Any(label =>
                     popup.ContainerFromItem(label) is ListViewItem { IsLoaded: true, ActualHeight: > 0 }));
             var list = CandidateList()!;
             var previous = list.SelectedItem as string;

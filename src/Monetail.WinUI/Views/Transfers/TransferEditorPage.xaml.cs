@@ -201,7 +201,7 @@ public sealed partial class TransferEditorPage : Page
         else
             state.SelectTo(id);
         // 旧不適合値は、その値を選択中のときだけ保持表示する。
-        if (((ComboBox)sender).Items.OfType<TransferPaymentChoice>().Any(choice => !choice.CanSelect && choice.Id != id))
+        if (args.RemovedItems.Count == 1 && args.RemovedItems[0] is TransferPaymentChoice { CanSelect: false })
             RefreshChoices();
         RefreshPresentation();
         if (ReferenceEquals(sender, TransferFrom))
