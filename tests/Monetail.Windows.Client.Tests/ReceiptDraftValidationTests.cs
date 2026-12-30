@@ -15,17 +15,20 @@ public sealed partial class ReceiptEditorStateTests
         var saved = Saved(); var editor = ReceiptEditorState.Edit(saved, Defaults);
         editor.SelectGroup(editor.Groups[0].Key); editor.SelectDetail(editor.Groups[0].Details[0].Key);
         var group = editor.SelectedGroupKey; var detail = editor.SelectedDetailKey; var draft = editor.Draft!;
-        var before = JsonSerializer.Serialize(ReceiptCalculations.FromApplied(editor)); var amounts = ReceiptCalculations.CalculateApplied(editor);
+        var before = JsonSerializer.Serialize(editor.Groups);
+        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 0), new("ReducedFood", TaxDay, TaxDay, 8));
+        string Amounts() => JsonSerializer.Serialize(Assert.IsType<ReceiptAmounts>(ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true).Amounts));
+        var amounts = Amounts();
         draft.Quantity = 0;
         var error = Assert.Throws<ReceiptInputException>(() => editor.ValidateDraft());
         Assert.Equal("detailDraft.quantity", error.Field); Assert.True(editor.HasUnappliedChanges);
         Assert.Same(draft, editor.Draft); Assert.Equal(0, draft.Quantity);
-        Assert.Equal(before, JsonSerializer.Serialize(ReceiptCalculations.FromApplied(editor)));
+        Assert.Equal(before, JsonSerializer.Serialize(editor.Groups));
         draft.Quantity = saved.Groups[0].Details[0].Quantity; editor.ValidateDraft();
         Assert.False(editor.HasUnappliedChanges); Assert.False(editor.HasUnsavedChanges);
         Assert.Equal(group, editor.SelectedGroupKey); Assert.Equal(detail, editor.SelectedDetailKey);
         Assert.Equal(saved.ReceiptId, editor.ReceiptId); Assert.Equal(saved.Revision, editor.Revision);
-        Assert.Equal(JsonSerializer.Serialize(amounts), JsonSerializer.Serialize(ReceiptCalculations.CalculateApplied(editor)));
+        Assert.Equal(amounts, Amounts());
     }
     [Fact]
     public void RawNumericErrorAndTaxMismatchRemainIndependentUntilEachIsCorrected()

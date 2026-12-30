@@ -28,9 +28,8 @@ public static class ReceiptValidation
                 var price = Int32(detail.UnitPrice, path + ".unitPrice");
                 var quantity = ParseQuantity(detail.Quantity, path + ".quantity");
                 var discountAmount = Int32(detail.DiscountAmount, path + ".discountAmount");
-                var discountRate = detail.DiscountRate ?? throw InvalidDecimal(path + ".discountRate");
+                var discountRate = detail.DiscountRate;
                 if (discountRate is < 0m or > 100m) throw Invalid(path + ".discountRate", "値引率は0〜100を指定してください。");
-                if (detail.InvalidTaxRate) throw InvalidDecimal(path + ".taxRate");
                 var taxRate = detail.TaxRate;
                 if (!Enum.IsDefined(detail.ExpenseType)) throw Invalid(path + ".expenseType", "費用区分を指定してください。");
                 if (!Enum.IsDefined(detail.OccurrenceType)) throw Invalid(path + ".occurrenceType", "発生区分を指定してください。");
@@ -84,8 +83,11 @@ public static class ReceiptValidation
         return (int)value;
     }
 
-    private static ReceiptValidationException InvalidDecimal(string field) =>
-        Invalid(field, "正確にDecimalで表現できる数値文字列を指定してください。");
-
     private static ReceiptValidationException Invalid(string field, string message) => new(field, message);
+}
+
+/// <summary>HTTPに依存しない入力エラー。保存APIで既存invalid_inputと配列fieldへ変換する。</summary>
+public sealed class ReceiptValidationException(string field, string message) : Exception(message)
+{
+    public string Field { get; } = field;
 }

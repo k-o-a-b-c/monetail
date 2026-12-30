@@ -13,6 +13,7 @@
 
 | 対象 | 主なテスト・検証 |
 | --- | --- |
+| 共通業務 | [Monetail.Domain.Tests](Monetail.Domain.Tests/)：型付きレシートの入力検証・マスタ照合・金額計算、残高推計。Domain専用CIで実行 |
 | 新API・DB・認証 | [Monetail.Api.Tests](Monetail.Api.Tests/)：実HTTP・隔離SQLite、認証、認可、整合性、再送・競合、構造、CLI |
 | Web画面 | [registration-ui.test.js](Monetail.Api.Tests/registration-ui.test.js)：製品JS、合成DOM・WebAuthn・通信 |
 | Windows Client | [Monetail.Windows.Client.Tests](Monetail.Windows.Client.Tests/)：合成HTTP・一時保存先 |
@@ -175,7 +176,7 @@ $paths = @{
 
 ## 実行方法（リポジトリ直下）
 
-API・Windows Client・Windows Presentation・Windows Storageのテストは、実行ファイル形式のxUnit v3プロジェクトとして構成する。リポジトリ直下の `global.json` は .NET 11 SDKの `dotnet test` に Microsoft Testing Platform v2を指定する。
+Domain・API・Windows Client・Windows Presentation・Windows Storageのテストは、実行ファイル形式のxUnit v3プロジェクトとして構成する。リポジトリ直下の `global.json` は .NET 11 SDKの `dotnet test` に Microsoft Testing Platform v2を指定する。
 
 API・Windows Client・Windows Presentationでは、既存テストの取消条件を維持するため、テストランナーのトークンへの置換を求める `xUnit1051` をプロジェクト単位で無効にする。
 
@@ -183,6 +184,7 @@ API・Windows Client・Windows Presentationでは、既存テストの取消条�
 
 ```sh
 # .NET 11 / LinuxまたはWindows
+dotnet test --project tests/Monetail.Domain.Tests/Monetail.Domain.Tests.csproj --configuration Release
 dotnet test --project tests/Monetail.Api.Tests/Monetail.Api.Tests.csproj --configuration Release
 dotnet test --project tests/Monetail.Windows.Client.Tests/Monetail.Windows.Client.Tests.csproj --configuration Release
 dotnet test --project tests/Monetail.Windows.Presentation.Tests/Monetail.Windows.Presentation.Tests.csproj --configuration Release

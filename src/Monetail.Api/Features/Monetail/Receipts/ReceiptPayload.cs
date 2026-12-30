@@ -71,8 +71,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
                 var rate = ReadDecimal(discountRate) ?? throw Bad(field + ".discountRate");
                 var taxRate = tax is null ? (decimal?)null : ReadDecimal(tax) ?? throw Bad(field + ".taxRate");
                 details.Add(new(detailId, detailMemo, people.ToArray(),
-                    name!, price, quantity, discount, rate, taxRate, expense!, occurrence!, order,
-                    Numeric(discountRate!, rate), tax is null ? null : Numeric(tax, taxRate)));
+                    name!, price, quantity, discount, rate, taxRate, expense!, occurrence!, order));
             }
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
@@ -171,12 +170,12 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             Details = g.Details.Select(d => JsonSerializer.Serialize(new
             {
                 Id = d.Id?.ToString("N"), d.Name, d.DisplayOrder, d.UnitPrice, d.Quantity, d.DiscountAmount,
-                DiscountRate = d.CanonicalDiscountRate, TaxRate = d.CanonicalTaxRate,
+                DiscountRate = CanonicalRate(d.DiscountRate), TaxRate = d.TaxRate is decimal rate ? CanonicalRate(rate) : null,
                 d.ExpenseType, d.OccurrenceType, d.Memo, PersonIds = d.PersonIds.Order().Select(id => id.ToString("N"))
             })).Order(StringComparer.Ordinal)
         })
     });
-    internal static DateTime? ReadTransactionAt(string? value)
+    private static DateTime? ReadTransactionAt(string? value)
     {
         // .NET 11は24:00:00を翌日へ繰り越すため、入力の暦日が変わる表記は受理しない。
         return value is { Length: 19 } && !value.AsSpan(11, 3).SequenceEqual("24:") &&
@@ -184,11 +183,11 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             ? at : null;
     }
 
-    internal static decimal? ReadDecimal(string? value)
+    private static decimal? ReadDecimal(string? value)
     {
         const NumberStyles style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
         if (value is null || !decimal.TryParse(value, style, CultureInfo.InvariantCulture, out var parsed) ||
-            Canonical(value) != Canonical(parsed.ToString("0.############################", CultureInfo.InvariantCulture)))
+            Canonical(value) != Canonical(CanonicalRate(parsed)))
             return null;
         return parsed;
     }
@@ -201,12 +200,10 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
         return (negative && (whole != "0" || fraction.Length > 0) ? "-" : "") + whole + (fraction.Length > 0 ? "." + fraction : "");
     }
 
-    private static string Numeric(string raw, decimal? value) =>
-        value?.ToString("0.############################", CultureInfo.InvariantCulture) ?? "invalid:" + raw;
+    private static string CanonicalRate(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
 }
 
 internal sealed record ReceiptPayloadGroup(Guid? Id, Guid CategoryId, string? Memo, ReceiptPayloadDetail[] Details);
 internal sealed record ReceiptPayloadDetail(Guid? Id, string? Memo, Guid[] PersonIds, string Name, long UnitPrice, long Quantity, long DiscountAmount,
-    decimal DiscountRate, decimal? TaxRate, string ExpenseType, string OccurrenceType, long DisplayOrder,
-    string CanonicalDiscountRate, string? CanonicalTaxRate);
+    decimal DiscountRate, decimal? TaxRate, string ExpenseType, string OccurrenceType, long DisplayOrder);
 public sealed record ReceiptWriteResult(int Status, Guid ReceiptId);
