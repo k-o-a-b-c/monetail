@@ -7,7 +7,6 @@ using Monetail.Domain.Receipts;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
-using Monetail.Windows.Presentation.Receipts;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -18,12 +17,13 @@ public partial class App
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var server = new ReceiptRecoveryServer(fixture);
         var fills = new List<string>();
-        var dirtyAtResponse = false;
-        ReceiptEditorViewModel? model = null;
+        const string pendingName = "7";
+        var pendingQuery = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var expireQuery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var searches = new List<string>();
         var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var old = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.ReceiptHistoryHandler = async (request, _) =>
+        fixture.ReceiptHistoryHandler = async (request, token) =>
         {
             var query = TransferQueryValues(request.RequestUri!);
             if (request.RequestUri!.AbsolutePath.EndsWith("/suggestions", StringComparison.Ordinal))
@@ -32,9 +32,10 @@ public partial class App
                 searches.Add(text);
                 if (text == "候補エラー")
                     return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-                if (text == "認証切れ" && searches.Count(x => x == text) == 1)
+                if (text == pendingName && pendingQuery.TrySetResult(query["kind"]))
                 {
-                    dirtyAtResponse = model!.HasUnconfirmedShop;
+                    // 要求を実際に観測し、未確定の店名にフォーカスがある間にだけ401を返す。
+                    await expireQuery.Task.WaitAsync(token);
                     fixture.RejectAuthentication = true;
                     return new HttpResponseMessage(HttpStatusCode.Unauthorized);
                 }
@@ -54,7 +55,7 @@ public partial class App
         await StartSyntheticAsync();
         await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
         await WaitForHistory(() => ReceiptEditing is not null && Find<AutoSuggestBox>(root, "ReceiptShopName").IsLoaded);
-        model = ReceiptView.ViewModel!;
+        var model = ReceiptView.ViewModel!;
         var editor = model.Editor;
         var shop = ReceiptHistoryInput(root, "ReceiptShopName");
         var location = ReceiptHistoryInput(root, "ReceiptShopLocation");
@@ -142,19 +143,29 @@ public partial class App
                 "同じ店を明示的に再確定したときだけ補完を再試行し、手動所在地を保持する");
             await PasteSavedInput(memo, "認証復帰後も入力を保持", "認証復帰後も入力を保持");
             await WaitForHistory(() => editor.Header.Memo == "認証復帰後も入力を保持");
-            await PasteSavedInput(shop, "認証切れ", "認証切れ");
-            await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
-            Check(dirtyAtResponse && model.HasUnconfirmedShop,
-                $"店名候補の401は店名を確定しない（取得時={dirtyAtResponse}、退避後={model.HasUnconfirmedShop}）");
+            await FocusTransferControl(shop);
             var before = fills.Count;
+            shop.SelectAll();
+            // フォーカス移動後にウィンドウを再Activateせず、標準TextBoxへ実数字キーを送るだけ。
+            SendReceiptKey(0x37);
+            await WaitForHistory(() => pendingQuery.Task.IsCompleted);
+            var kind = await pendingQuery.Task;
+            var focused = ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), shop);
+            Check(kind == "shopName" && focused && shop.Text == pendingName && editor.Header.ShopName == pendingName &&
+                model.HasUnconfirmedShop && fills.Count == before,
+                $"401前の実入力: kind={kind}, q={pendingName}, 欄一致={shop.Text == pendingName}, " +
+                $"モデル一致={editor.Header.ShopName == pendingName}, 未確定={model.HasUnconfirmedShop}, フォーカス={focused}, 補完増分={fills.Count - before}");
+            expireQuery.SetResult();
+            await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            Check(model.HasUnconfirmedShop && fills.Count == before, "候補401による退避は入力中の店名を確定・補完しない");
             var searchesBeforeLogin = searches.Count;
             await CompleteReceiptLogin(fixture, root);
             await WaitForHistory(() => Visible(root, "ReceiptEditorPage") && !ReceiptView.ViewModel!.IsReadOnly &&
                 ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), shop));
             Check(ReferenceEquals(editor, ReceiptEditing), "同一本人で元のレシート編集へ復帰");
             Check(editor.Header.Memo == "認証復帰後も入力を保持", "認証前に入力したメモを保持");
-            Check(shop.Text == "認証切れ" && editor.Header.ShopName == shop.Text && ReceiptView.ViewModel!.HasUnconfirmedShop,
-                $"候補401後の店名保持: 欄一致={shop.Text == "認証切れ"}, モデル一致={editor.Header.ShopName == shop.Text}, 未確定={ReceiptView.ViewModel!.HasUnconfirmedShop}");
+            Check(shop.Text == pendingName && editor.Header.ShopName == shop.Text && ReceiptView.ViewModel!.HasUnconfirmedShop,
+                $"候補401後の店名保持: 欄一致={shop.Text == pendingName}, モデル一致={editor.Header.ShopName == shop.Text}, 未確定={ReceiptView.ViewModel!.HasUnconfirmedShop}");
             Check(editor.Header.ShopLocation == "再取得でも保護" && location.Text == editor.Header.ShopLocation,
                 $"候補401後の手動所在地保持: モデル一致={editor.Header.ShopLocation == "再取得でも保護"}, 欄一致={location.Text == editor.Header.ShopLocation}");
             Check(searches.Count == searchesBeforeLogin, $"フォーカス復帰で候補を再検索しない（増分: {searches.Count - searchesBeforeLogin}）");
@@ -163,8 +174,8 @@ public partial class App
             // 再入力も明示Enterも行わない。復帰した店名欄をTabで離れる通常の確定が1回だけ働く。
             await PressReceiptKey(0x09);
             await WaitForHistory(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), location) &&
-                location.Text == "認証切れ所在地");
-            Check(fills.Count == before + 1 && fills[^1] == "認証切れ" && editor.Header.ShopLocation == location.Text &&
+                location.Text == pendingName + "所在地");
+            Check(fills.Count == before + 1 && fills[^1] == pendingName && editor.Header.ShopLocation == location.Text &&
                 editor.Header.Memo == "認証復帰後も入力を保持" && server.Writes == 0,
                 "認証復帰後の未確定店名はTabだけで1回補完され、新しい店の所在地に置き換わる");
         }
@@ -172,6 +183,7 @@ public partial class App
         {
             delayed.TrySetResult();
             old.TrySetResult();
+            expireQuery.TrySetResult();
         }
     }
 }
