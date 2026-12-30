@@ -22,17 +22,6 @@ public partial class App
     {
         var box = Find<AutoSuggestBox>(root, field);
         var input = ReceiptHistoryInput(root, field);
-        if (text.Length == 0)
-        {
-            await FocusTransferControl(input);
-            input.SelectAll();
-            await PressReceiptKey(0x2E);
-        }
-        else
-        {
-            await PasteSavedInput(input, text, text);
-        }
-
         string? ModelText() => field switch
         {
             "ReceiptShopName" => ReceiptEditing?.Header.ShopName,
@@ -40,12 +29,35 @@ public partial class App
             "ReceiptItemName" => ReceiptView.ViewModel?.DetailInput?.Values.Name,
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
-        try { await Wait(() => input.Text == text && box.Text == text && ModelText() == text); }
+        AutoSuggestionBoxTextChangeReason? lastReason = null;
+        var userEvents = 0;
+        void Observe(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+        {
+            lastReason = args.Reason;
+            if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput && args.CheckCurrent()) userEvents++;
+        }
+        box.TextChanged += Observe;
+        try
+        {
+            if (text.Length == 0)
+            {
+                await FocusTransferControl(input);
+                input.SelectAll();
+                await PressReceiptKey(0x2E);
+            }
+            else
+            {
+                await PasteSavedInput(input, text, text);
+            }
+            await Wait(() => input.Text == text && box.Text == text && ModelText() == text);
+        }
         catch (OperationCanceledException error)
         {
             throw new InvalidOperationException($"レシート実入力が未反映: field={field}; innerMatches={input.Text == text}; " +
-                $"boxMatches={box.Text == text}; modelMatches={ModelText() == text}; readOnly={input.IsReadOnly}", error);
+                $"boxMatches={box.Text == text}; modelMatches={ModelText() == text}; readOnly={input.IsReadOnly}; " +
+                $"reason={lastReason}; userEvents={userEvents}; hasDialog={ReceiptView.HasDialog}", error);
         }
+        finally { box.TextChanged -= Observe; }
     }
 
     private static async Task WaitForHistory(Func<bool> ready, [CallerArgumentExpression(nameof(ready))] string? phase = null)
@@ -66,11 +78,40 @@ public partial class App
         var row = (ListViewItem)ReceiptCandidates(root, value)!.ContainerFromItem(value);
         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(row)!;
         await WaitForHistory(() => !peer.IsOffscreen() && peer.GetBoundingRectangle().Height > 0);
-        // 標準項目のUI Automation画面座標で実クリック。ItemClickやViewの確定処理を直接呼ばない。
-        var target = peer.GetBoundingRectangle();
-        MoveTransferMouse((int)Math.Round(target.X + target.Width / 2), (int)Math.Round(target.Y + target.Height / 2));
-        SendTransferMouse(0x0002);
-        SendTransferMouse(0x0004);
+        // UIAの矩形を物理画素とみなさず、表示中の候補文字列の実座標を既存のDPI対応経路で求める。
+        var label = All(row).OfType<TextBlock>().First(t => t.Text == value);
+        var box = Find<AutoSuggestBox>(root, "ReceiptShopLocation");
+        var over = false;
+        var pressed = false;
+        var submitted = false;
+        void Over(object _, PointerRoutedEventArgs __) => over = true;
+        void Pressed(object _, PointerRoutedEventArgs __) => pressed = true;
+        void Submitted(AutoSuggestBox _, AutoSuggestBoxQuerySubmittedEventArgs args) => submitted |= Equals(args.ChosenSuggestion, value);
+        row.PointerEntered += Over;
+        row.AddHandler(UIElement.PointerMovedEvent, (PointerEventHandler)Over, true);
+        row.AddHandler(UIElement.PointerPressedEvent, (PointerEventHandler)Pressed, true);
+        box.QuerySubmitted += Submitted;
+        try
+        {
+            await WaitForHistory(() => label.ActualWidth > 0 && label.ActualHeight > 0);
+            var point = await PositionTransferPointer(root, label, label.ActualWidth / 2, label.ActualHeight / 2);
+            MoveTransferMouse(point.X, point.Y);
+            await WaitForHistory(() => over);
+            SendTransferMouse(0x0002);
+            SendTransferMouse(0x0004);
+            try { await WaitForHistory(() => submitted); }
+            catch (InvalidOperationException error)
+            {
+                throw new InvalidOperationException($"候補クリック: 押下={pressed}; popup={box.IsSuggestionListOpen}; 座標={point.X},{point.Y}; 倍率={root.XamlRoot.RasterizationScale}", error);
+            }
+        }
+        finally
+        {
+            box.QuerySubmitted -= Submitted;
+            row.RemoveHandler(UIElement.PointerPressedEvent, (PointerEventHandler)Pressed);
+            row.RemoveHandler(UIElement.PointerMovedEvent, (PointerEventHandler)Over);
+            row.PointerEntered -= Over;
+        }
     }
 
     private async Task CheckReceiptHistoryInput()

@@ -25,7 +25,7 @@ if ($ListScenarios) {
 # PR内の一時診断。新しい入力欄から始まるシナリオを各々のプロセスで検査し、最初の失敗で後続の診断を隠さない。
 if (-not $Scenario) {
     $failedScenarios = @()
-    foreach ($candidate in @('receipt-history-input', 'receipt-history-recovery', 'receipt-master-candidates', 'receipt-parent-selection', 'receipt-editor-operations', 'receipt-editor-loading', 'receipt-details', 'receipt-stored-details', 'receipt-memos', 'receipt-tax-calculation', 'receipt-tax-loading')) {
+    foreach ($candidate in @('receipt-history-input', 'receipt-history-recovery', 'receipt-stored-details')) {
         try {
             & $PSCommandPath -AppPath $AppPath -SmokePath $SmokePath -OutputPath (Join-Path $OutputPath "diagnostics/$candidate") -Scenario $candidate
         } catch {

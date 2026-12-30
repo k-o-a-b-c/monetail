@@ -3,7 +3,6 @@ using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Monetail.Domain.Receipts;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Transport;
 
@@ -41,8 +40,9 @@ public partial class App
             if (name == "旧店舗") await old.Task;
             if (name == "再試行店" && fills.Count(n => n == name) == 1)
                 return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-            return PaymentServer.Json(new ReceiptAutofillInfo(server.Payments.ActiveId,
-                TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, name + "所在地"));
+            // 合成HTTPも実APIと同じ文字列の税設定を返す。内部enumの数値表現は応答異常。
+            return PaymentServer.Json(new { paymentMethodId = server.Payments.ActiveId,
+                taxInclusionMode = "Exclusive", taxRoundingMode = "HalfUp", shopLocation = name + "所在地" });
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
@@ -56,7 +56,7 @@ public partial class App
         var searchError = Find<TextBlock>(root, "ReceiptShopNameHistoryError");
         async Task Confirm(string name)
         {
-            await PasteSavedInput(shop, name, name);
+            await EnterReceiptHistoryText(root, "ReceiptShopName", name);
             await PressReceiptKey(0x0D);
             await WaitForHistory(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), location));
         }

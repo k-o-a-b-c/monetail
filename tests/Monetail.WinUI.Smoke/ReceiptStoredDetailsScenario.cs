@@ -75,8 +75,20 @@ public partial class App
         var group = editor.Groups.Single();
         ReceiptView.ActivateReceiptCategory(group.Key);
         var list = Find<ListView>(root, "ReceiptDetailsList");
-        list.SelectedIndex = 0;
-        await Wait(() => editor.SelectedDetailKey == group.Details[0].Key);
+        var nameBox = Find<AutoSuggestBox>(root, "ReceiptItemName");
+        var originalName = group.Details[0].Values.Name;
+        var restoredName = false;
+        void ObserveRestoredName(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+            => restoredName |= args.CheckCurrent() && sender.Text == originalName;
+        nameBox.TextChanged += ObserveRestoredName;
+        try
+        {
+            list.SelectedIndex = 0;
+            // 行キーは同期的に切り替わるが、標準入力欄への既存品名の描画通知は非同期。
+            await WaitForHistory(() => restoredName && editor.SelectedDetailKey == group.Details[0].Key &&
+                ReceiptHistoryInput(root, "ReceiptItemName").Text == originalName);
+        }
+        finally { nameBox.TextChanged -= ObserveRestoredName; }
         var tax = Find<ComboBox>(root, "ReceiptItemTax");
         Check(editor.Draft!.Tax == ReceiptTaxSelection.Taxed(0) && ((ComboBoxItem)tax.SelectedItem).Content.ToString() == "0%" &&
             ((ComboBoxItem)Find<ComboBox>(root, "ReceiptItemExpense").SelectedItem).Tag.ToString() == "Excluded" &&
