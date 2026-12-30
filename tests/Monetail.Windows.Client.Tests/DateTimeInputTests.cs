@@ -104,6 +104,8 @@ public sealed class DateTimeInputTests
         Assert.NotNull(value);
         Assert.Equal(expected, DateTimeInput.FormatTime(value));
         Assert.Equal(value, DateTimeInput.NormalizeTime(input, false));
+        Assert.True(DateTimeInput.TryNormalizeTime(input, false, out var confirmed));
+        Assert.Equal(value, confirmed);
     }
 
     [Theory]
@@ -128,6 +130,11 @@ public sealed class DateTimeInputTests
     {
         Assert.Null(DateTimeInput.NormalizeTime(input, true));
         Assert.Equal(TimeOnly.MinValue, DateTimeInput.NormalizeTime(input, false));
+        var empty = string.IsNullOrWhiteSpace(input);
+        Assert.Equal(empty, DateTimeInput.TryNormalizeTime(input, false, out var required));
+        Assert.Equal(empty ? (TimeOnly?)TimeOnly.MinValue : null, required);
+        Assert.Equal(empty, DateTimeInput.TryNormalizeTime(input, true, out var optional));
+        Assert.Null(optional);
     }
 
     [Theory]

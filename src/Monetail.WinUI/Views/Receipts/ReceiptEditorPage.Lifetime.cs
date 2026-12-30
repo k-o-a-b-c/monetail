@@ -48,6 +48,7 @@ public sealed partial class ReceiptEditorPage
     {
         if (ViewModel is not { } model || HasDialog)
             return ReceiptDraftChoice.Stay;
+        var readOnly = model.IsReadOnly;
         var group = model.Editor.SelectedGroup;
         var dialog = kind == ReceiptEditorConfirmation.UnappliedDetail
             ? new ContentDialog
@@ -66,7 +67,8 @@ public sealed partial class ReceiptEditorPage
                 CloseButtonText = "キャンセル"
             };
         var choice = await ShowConfirmationAsync(dialog);
-        if (!ReferenceEquals(model, ViewModel) || model.IsReadOnly)
+        if (!ReferenceEquals(model, ViewModel) || (model.IsReadOnly &&
+            !(readOnly && model.CanInspectRows && kind == ReceiptEditorConfirmation.UnappliedDetail)))
             return ReceiptDraftChoice.Stay;
         return choice == ContentDialogResult.Primary ? ReceiptDraftChoice.DiscardAndMove : ReceiptDraftChoice.Stay;
     }
