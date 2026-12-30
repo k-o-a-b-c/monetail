@@ -1,3 +1,4 @@
+using Monetail.Windows.Presentation.Receipts;
 using Monetail.Domain.Receipts;
 using System.Globalization;
 using Microsoft.UI.Xaml;
@@ -32,7 +33,7 @@ public partial class App
         Check(first.CategoryId == categories.Rows[0].CategoryId && editor.SelectedGroupKey == first.Key && editor.Draft!.Tax == ReceiptTaxSelection.Unselected &&
             !Find<Button>(root, "ReceiptCategoryAdd").IsEnabled, "科目追加は共通順・選択を反映し、履歴未取得税率は未選択、重複追加は不可");
         Find<TextBox>(root, "ReceiptCategoryMemo").Text = "最初の科目メモ";
-        choices.SelectedIndex = 1;
+        choices.SelectedItem = choices.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == categories.Rows[1].CategoryId);
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
         await Wait(() => editor.Groups.Count == 2);
         var second = editor.Groups[1];

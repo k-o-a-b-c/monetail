@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Text.Json;
@@ -125,7 +126,7 @@ public sealed partial class MonetailApiClient
         if (json.ValueKind != JsonValueKind.Object || String(json, "name") is not { Length: > 0 and <= 100 } name || string.IsNullOrWhiteSpace(name))
             throw new ApiConnectionException();
         var from = ReadPersonDate(json, "validFrom"); var to = ReadPersonDate(json, "validTo");
-        if (from > to || !json.TryGetProperty("hasValuation", out var valuation) ||
+        if (!ValidityPeriod.IsOrdered(from, to) || !json.TryGetProperty("hasValuation", out var valuation) ||
             valuation.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new ApiConnectionException();
         return new(ReadUuidProperty(json, "paymentMethodId"), ReadUuidProperty(json, "ownerPersonId"), name, from, to, ReadUuidProperty(json, "revision"), valuation.GetBoolean());

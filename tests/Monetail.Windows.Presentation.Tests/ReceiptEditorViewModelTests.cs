@@ -130,21 +130,26 @@ public sealed class ReceiptEditorViewModelTests
     [Fact]
     public void PaymentChoicesRetainOutOfPeriodAndMissingSelectionsWithoutRewritingInput()
     {
-        var model = Model();
-        Sync(model, payment: Outside);
         var people = new PeopleInfo([new(Other, "他人", null, null, Guid.NewGuid()),
             new(Mine, "本人", null, null, Guid.NewGuid())], Guid.NewGuid());
         var methods = new PaymentMethodsInfo([new(Payment, Mine, "現金", null, null, Guid.NewGuid()),
             new(Outside, Other, "終了", null, new(2026, 11, 18), Guid.NewGuid())], []);
-        var choices = model.PaymentChoices(people, methods, Mine, id => id == Payment ? "現金" : "（他人）終了");
+        PaymentMethodsInfo? cached = methods;
+        var model = new ReceiptEditorViewModel(New(), () => default,
+            () => (people, cached, null, new PeoplePermissions(LedgerRole.Admin, Mine)));
+        Sync(model, payment: Outside);
+        var choices = model.PaymentChoices();
         Assert.Equal(new Guid?[] { Payment, Outside }, choices.Select(c => c.Id));
         Assert.True(model.PaymentInvalid);
         Assert.Equal(Outside, model.Editor.Header.PaymentMethodId);
-        var missing = model.PaymentChoices(people, null, Mine, _ => throw new InvalidOperationException());
+        cached = null;
+        var missing = model.PaymentChoices();
+        Assert.False(model.PaymentInvalid);
         Assert.Equal(Outside, Assert.Single(missing).Id);
         Assert.Equal("支払方法名未取得", missing[0].Name);
         Sync(model, payment: Payment);
-        model.PaymentChoices(people, methods, Mine, _ => "現金");
+        cached = methods;
+        model.PaymentChoices();
         Assert.False(model.PaymentInvalid);
         Sync(model);
         Assert.Equal(Payment, model.Editor.Header.PaymentMethodId);

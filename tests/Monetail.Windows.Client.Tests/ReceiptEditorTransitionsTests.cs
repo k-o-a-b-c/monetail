@@ -68,6 +68,30 @@ public sealed partial class ReceiptEditorStateTests
         Assert.False(state.RemoveSelectedGroup(true)); state.ResolveTransition(ReceiptDraftChoice.DiscardAndMove); Assert.Single(state.Groups); Assert.Null(state.Draft);
     }
     [Fact]
+    public void RemovedCategoryCanBeSelectedWithoutInventingDefaultsOrChangingStoredRows()
+    {
+        var present = true;
+        var receipt = Saved();
+        var state = ReceiptEditorState.Edit(receipt with { Groups = [receipt.Groups[0]] },
+            (id, at) => id == OtherCategory && !present ? new(null, ReceiptTaxSelection.Unselected) : Defaults(id, at));
+        var kept = state.Groups[0];
+        state.AddCategory(OtherCategory);
+        state.SetGroupMemo("残す");
+        var missing = state.SelectedGroup!;
+        state.SelectGroup(kept.Key);
+        present = false;
+
+        Assert.True(state.SelectGroup(missing.Key));
+        Assert.Null(state.Draft!.ExpenseType);
+        Assert.False(state.Draft.Tax.IsSelected);
+        Assert.False(state.RemoveSelectedGroup(false));
+        Assert.Equal("残す", state.SelectedGroup!.Memo);
+        Assert.True(state.RemoveSelectedGroup(true));
+        Assert.Same(kept, Assert.Single(state.Groups));
+        Assert.Equal(receipt.Revision, state.Revision);
+    }
+
+    [Fact]
     public void DefaultsOrInjectedValidationFailureHappensBeforeAnyMutation()
     {
         var fail = false; var state = ReceiptEditorState.Create(Header(), (id, at) => fail && id == OtherCategory ? throw new ReceiptInputException("taxRate", "初期値失敗") : Defaults(id, at));

@@ -23,7 +23,7 @@ public sealed partial class ReceiptEditorPage
         SyncReceiptGroupMemo();
         SyncReceiptDetailInput();
     }
-    private void RefreshMasters(bool preserveCategoryChoice)
+    private void RefreshMasters()
     {
         if (rendering || ViewModel is not { } model)
             return;
@@ -32,20 +32,24 @@ public sealed partial class ReceiptEditorPage
         try
         {
             UpdatePaymentChoices(model.PaymentChoices());
-            var selected = ReceiptCategoryChoice.SelectedItem as ReceiptPaymentChoice;
-            var choices = model.CategoryChoices(selected, preserveCategoryChoice);
-            ReceiptCategoryChoice.ItemsSource = choices;
-            ReceiptCategoryChoice.SelectedItem = choices.FirstOrDefault(c => c.Id == selected?.Id);
-            if (preserveCategoryChoice)
-            {
-                model.RefreshNames();
-                RenderReceiptDetailPeople();
-                RefreshReceiptTaxChoices();
-            }
+            RefreshCategoryChoices(model);
+            model.RefreshNames();
+            RenderReceiptDetailPeople();
+            RefreshReceiptTaxChoices();
         }
         finally { rendering = previous; }
         UpdateReceiptCategoryActions();
         RefreshReceiptCalculation();
+    }
+    private void RefreshCategoryChoices(ReceiptEditorViewModel model)
+    {
+        var selected = ReceiptCategoryChoice.SelectedItem as ReceiptPaymentChoice;
+        // 取引日の入力中は新たな候補を出さず、追加予定の選択だけを保持する。
+        ReceiptPaymentChoice[] choices = model.ConfirmedDate is null && selected is not null
+            ? [selected]
+            : model.CategoryChoices();
+        ReceiptCategoryChoice.ItemsSource = choices;
+        ReceiptCategoryChoice.SelectedItem = choices.FirstOrDefault(c => c.Id == selected?.Id);
     }
     private void RenderReceiptGroups()
     {
@@ -56,6 +60,7 @@ public sealed partial class ReceiptEditorPage
         try
         {
             ReceiptCategories.ItemsSource = model.Groups;
+            RefreshCategoryChoices(model);
         }
         finally { rendering = previous; }
         SelectReceiptGroupPresentation();
@@ -221,7 +226,18 @@ public sealed partial class ReceiptEditorPage
         boxes[next].Focus(FocusState.Keyboard);
         args.Handled = true;
     }
-    private void ReceiptPersonChanged(object sender, RoutedEventArgs args) => SyncReceiptDetailInput();
+    private void ReceiptPersonChanged(object sender, RoutedEventArgs args)
+    {
+        if (rendering || ReadOnly)
+            return;
+        SyncReceiptDetailInput();
+        if (sender is not CheckBox { IsChecked: false, Tag: Guid id } || ViewModel?.PeopleChoices().Any(p => p.Id == id) != false)
+            return;
+        // 期間外の選択済み人物は解除できるが、解除後は新たな候補に戻さない。
+        rendering = true;
+        try { RenderReceiptDetailPeople(); }
+        finally { rendering = false; }
+    }
     private void ReceiptDetailTextChanged(object sender, TextChangedEventArgs args) => SyncReceiptDetailInput();
     private void ReceiptDetailChoiceChanged(object sender, SelectionChangedEventArgs args) => SyncReceiptDetailInput();
     private void SyncReceiptDetailInput()

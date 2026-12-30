@@ -34,11 +34,11 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         get;
     }
     private readonly Func<ReceiptEditorAvailability> availability;
-    private readonly Func<(PeopleInfo? People, PaymentMethodsInfo? Payments, CategoriesInfo? Categories, Guid? Mine)>? masters;
+    private readonly Func<(PeopleInfo? People, PaymentMethodsInfo? Payments, CategoriesInfo? Categories, PeoplePermissions? Permissions)>? masters;
     private readonly Func<Guid, string>? paymentName;
     private readonly string? initialLocation;
     public ReceiptEditorViewModel(ReceiptEditorState editor, Func<ReceiptEditorAvailability> availability,
-        Func<(PeopleInfo? People, PaymentMethodsInfo? Payments, CategoriesInfo? Categories, Guid? Mine)>? masters = null,
+        Func<(PeopleInfo? People, PaymentMethodsInfo? Payments, CategoriesInfo? Categories, PeoplePermissions? Permissions)>? masters = null,
         Func<Guid, string>? paymentName = null)
     {
         Editor = editor;
@@ -84,7 +84,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         if (IsReadOnly)
             return false;
         var header = Editor.Header;
-        var previousDate = header.TransactionAt?.Date;
+        var previousDate = ConfirmedDate;
         var previousPayment = header.PaymentMethodId;
         ConfirmedDate = DateOnly.TryParseExact(dateText, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var confirmed) ? confirmed : null;
         if (DateOnly.TryParseExact(dateText, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
@@ -107,29 +107,13 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
             header.RecurrenceUnit = recurrence.Unit;
         }
         IntervalInvalid = !recurrence.IsValid;
-        return previousDate != header.TransactionAt?.Date || previousPayment != header.PaymentMethodId;
+        return previousDate != ConfirmedDate || previousPayment != header.PaymentMethodId;
     }
     public bool HasUnresolvedInput(string date, string time, string interval, string? unit) =>
         date != DateTimeInput.FormatDate(Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : null) ||
         time != DateTimeInput.FormatTime(Editor.Header.TransactionAt is DateTime clock ? TimeOnly.FromDateTime(clock) : null) ||
         !ReceiptRecurrenceInput.Parse(interval, unit).IsValid;
 
-    public ReceiptPaymentChoice[] PaymentChoices(PeopleInfo? people, PaymentMethodsInfo? payments, Guid? mine, Func<Guid, string> name)
-    {
-        var owners = (people?.People ?? []).OrderByDescending(p => p.PersonId == mine)
-            .Select((p, i) => (p.PersonId, i)).ToDictionary(p => p.PersonId, p => p.i);
-        var date = Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : (DateOnly?)null;
-        bool Valid(DateOnly? from, DateOnly? to) => date is DateOnly day && ValidityPeriod.Contains(day, from, to);
-        var methods = (payments?.PaymentMethods ?? []).OrderBy(p => owners.GetValueOrDefault(p.OwnerPersonId, int.MaxValue)).ToArray();
-        var selected = Editor.Header.PaymentMethodId;
-        var choices = methods.Where(p => p.PaymentMethodId == selected || Valid(p.ValidFrom, p.ValidTo))
-            .Select(p => new ReceiptPaymentChoice(p.PaymentMethodId, name(p.PaymentMethodId))).ToList();
-        if (selected is Guid id && choices.All(c => c.Id != id))
-            choices.Add(new(id, "支払方法名未取得"));
-        var method = methods.FirstOrDefault(p => p.PaymentMethodId == selected);
-        PaymentInvalid = selected is not null && (method is null || !Valid(method.ValidFrom, method.ValidTo));
-        return choices.ToArray();
-    }
     public void ShowCalculation(ReceiptCalculationDisplay result)
     {
         AccountingTotal = "会計合計（反映済み明細）：" + (result.Amounts?.TotalAmount.ToString("N0", CultureInfo.CurrentCulture) ?? "未計算");

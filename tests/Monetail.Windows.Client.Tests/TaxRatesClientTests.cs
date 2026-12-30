@@ -1,9 +1,11 @@
+using Monetail.Domain.Receipts;
 using Monetail.Windows.Authentication;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using Monetail.Windows.Client;
 using Monetail.Windows.Client.Ledgers;
+using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
 using Xunit;
 
@@ -26,20 +28,47 @@ public sealed class TaxRatesClientTests
         f.Api.ClearLedgerMasters();
         var second = await f.Api.ListTaxRatesAsync();
         Assert.Same(first, second); Assert.Equal(5, first.Rates.Count); Assert.Single(f.Requests);
-        Assert.Equal(new[] { "ReducedNewspaper", "Standard", "ReducedFood", "Standard", "Exempt" }, first.Rates.Select(r => r.TaxCategoryCode));
-        Assert.Null(first.Rates[1].Rate); Assert.Equal(0m, first.Rates[3].Rate); Assert.Equal(new DateOnly(1, 1, 1), first.Rates[0].ValidFrom);
+        Assert.Equal(new[] { "ReducedNewspaper", "Standard", "ReducedFood", "Standard", "Exempt" }, first.Rates.Select(r => r.CategoryCode));
+        Assert.Null(first.Rates[1].Rate); Assert.Equal(0m, first.Rates[3].Rate); Assert.True(first.Rates[0].Includes(DateOnly.MinValue));
         Assert.Equal("/tax-rates", f.Requests[0].Path);
     }
+    [Fact]
+    public async Task SwitchingTheTransactionDayUsesTheSameReceivedHistoryWithoutAnotherRequest()
+    {
+        var first = new DateOnly(2026, 4, 1);
+        var last = first.AddDays(1);
+        using var f = new Fixture(_ => Json(new { rates = new[]
+        {
+            Row("Standard", "2026-04-01", "2026-04-02", "0"),
+            Row("ReducedFood", "2026-04-01", "2026-04-02", null),
+            Row("Standard", "2026-04-03", null, "8")
+        } }));
+        var history = await f.Api.ListTaxRatesAsync();
+        var zero = ReceiptTaxSelection.Taxed(0m);
+        foreach (var date in new[] { first, last })
+        {
+            Assert.Equal(new[] { ReceiptTaxSelection.Exempt, zero }, ReceiptTaxRules.Candidates(history, date));
+            Assert.Equal(zero, ReceiptTaxRules.Initial(history, "Standard", date));
+            Assert.Equal(ReceiptTaxSelection.Exempt, ReceiptTaxRules.Initial(history, "ReducedFood", date));
+        }
+        var later = last.AddDays(1);
+        Assert.Equal(ReceiptTaxSelection.Taxed(8m), ReceiptTaxRules.Initial(history, "Standard", later));
+        Assert.Equal(ReceiptTaxValidity.NeedsReselection, ReceiptTaxRules.Check(history, later, zero));
+        Assert.Equal(ReceiptTaxSelection.Unselected, ReceiptTaxRules.Initial(history, "ReducedFood", later));
+        Assert.Same(history, await f.Api.ListTaxRatesAsync());
+        Assert.Single(f.Requests);
+    }
+
     [Theory]
     [InlineData("1989-03-30", false)] [InlineData("1989-03-31", true)] [InlineData("1989-04-01", true)] [InlineData("1989-04-02", false)]
     public void PeriodBothEndsAreInclusive(string day, bool expected) => Assert.Equal(expected,
-        new TaxRateInfo("Standard", new(1989, 3, 31), new(1989, 4, 1), null).IsValidOn(DateOnly.Parse(day)));
+        new TaxRatePeriod("Standard", new(1989, 3, 31), new(1989, 4, 1), null).Includes(DateOnly.Parse(day)));
     [Fact]
     public async Task EmptyHistoryIsCachedAndHasNoFallbackRates()
     {
         using var f = new Fixture(_ => Json(new { rates = Array.Empty<object>() }));
         Assert.Empty((await f.Api.ListTaxRatesAsync()).Rates); Assert.Empty((await f.Api.ListTaxRatesAsync()).Rates); Assert.Single(f.Requests);
-        Assert.True(new TaxRateInfo("Standard", new(2000, 1, 1), null, 0).IsValidOn(DateOnly.MaxValue));
+        Assert.True(new TaxRatePeriod("Standard", new(2000, 1, 1), null, 0).Includes(DateOnly.MaxValue));
     }
     [Theory]
     [InlineData("{}")] [InlineData("{\"rates\":null}")] [InlineData("{\"rates\":[null]}")]

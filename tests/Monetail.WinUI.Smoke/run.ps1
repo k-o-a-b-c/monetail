@@ -40,16 +40,15 @@ try {
     }
 }
 
-# 各プロセスの上限と全確認を維持し、接続・家計簿は既存のシナリオ選択で単独実行する。
-$suites = if ($Scenario) { @('selected') } else { @('transfer-editor', 'connection-flow', 'existing') }
+# カタログ順にプロセスを分け、各120秒の上限と全確認を維持する。
+$suites = if ($Scenario) { @('selected') } else { @('transfer-editor', 'connection-flow', 'existing', 'record-lists', 'receipt-editor') }
 foreach ($suite in $suites) {
     $suiteOutput = if ($suite -eq 'existing') { $OutputPath } else { Join-Path $OutputPath $suite }
     New-Item -ItemType Directory -Force -Path $suiteOutput | Out-Null
     $arguments = @('--output', ('"' + $suiteOutput + '"'))
     if ($Scenario) { $arguments += @('--scenario', $Scenario) }
-    elseif ($suite -eq 'transfer-editor') { $arguments += '--transfer-editor-only' }
     elseif ($suite -eq 'connection-flow') { $arguments += @('--scenario', 'connection-flow') }
-    else { $arguments += '--existing-only' }
+    else { $arguments += "--${suite}-only" }
     if ($Capture) { $arguments += '--capture' }
     if ($RepeatParticipantRecovery -and $suite -in @('selected', 'existing')) { $arguments += '--repeat-participant-recovery' }
     $resultPath = Join-Path $suiteOutput 'smoke-result.json'

@@ -16,7 +16,7 @@ public sealed partial class ReceiptEditorStateTests
         editor.SelectGroup(editor.Groups[0].Key); editor.SelectDetail(editor.Groups[0].Details[0].Key);
         var group = editor.SelectedGroupKey; var detail = editor.SelectedDetailKey; var draft = editor.Draft!;
         var before = JsonSerializer.Serialize(editor.Groups);
-        var history = History(new TaxRateInfo("Standard", TaxDay, TaxDay, 0), new("ReducedFood", TaxDay, TaxDay, 8));
+        var history = History(new TaxRatePeriod("Standard", TaxDay, TaxDay, 0), new("ReducedFood", TaxDay, TaxDay, 8));
         string Amounts() => JsonSerializer.Serialize(Assert.IsType<ReceiptAmounts>(ReceiptCalculationDisplay.Evaluate(editor, history, TaxDay, true).Amounts));
         var amounts = Amounts();
         draft.Quantity = 0;

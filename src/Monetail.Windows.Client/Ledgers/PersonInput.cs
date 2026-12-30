@@ -1,3 +1,4 @@
+using Monetail.Domain.Masters;
 using Monetail.Domain.Text;
 
 namespace Monetail.Windows.Client.Ledgers;
@@ -13,7 +14,7 @@ public sealed record PersonInput
         if (!SavedText.TryNormalize(name, required: false, out var value))
             throw new PersonInputException("name", "人物名は100文字以内で入力してください。");
         Name = value ?? throw new PersonInputException("name", "人物名を入力してください。");
-        if (validFrom > validTo) throw new PersonInputException("validTo", "有効開始日は有効終了日以前の日付にしてください。");
+        if (!ValidityPeriod.IsOrdered(validFrom, validTo)) throw new PersonInputException("validTo", "有効開始日は有効終了日以前の日付にしてください。");
         ValidFrom = validFrom;
         ValidTo = validTo;
     }

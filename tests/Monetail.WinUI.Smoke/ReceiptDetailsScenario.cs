@@ -1,3 +1,4 @@
+using Monetail.Windows.Presentation.Receipts;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -100,7 +101,7 @@ public partial class App
         typeof(Monetail.WinUI.Views.Receipts.ReceiptEditorPage).GetMethod("DeleteReceiptDetail", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(ReceiptView, [null, new RoutedEventArgs()]);
         Check(group.Details.Count == 2, "削除の連続操作でも2件目は消えない");
         var categoryChoice = Find<ComboBox>(root, "ReceiptCategoryChoice");
-        categoryChoice.SelectedIndex = 1;
+        categoryChoice.SelectedItem = categoryChoice.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == categories.Rows[1].CategoryId);
         Find<StackPanel>(root, "ReceiptDetailPeople").Children.OfType<CheckBox>().First().IsChecked = true;
         name.Text = "切替前";
         price.Text = "7";

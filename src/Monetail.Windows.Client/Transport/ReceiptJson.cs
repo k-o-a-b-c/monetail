@@ -22,7 +22,7 @@ internal static class ReceiptJson
     };
     private static readonly JsonSerializerOptions ResponseOptions = MonetailApiClient.WithValidatedExtensions(Options,
         typeof(ReceiptPagePayload), typeof(ReceiptSummaryInfo), typeof(ReceiptInfo), typeof(ReceiptGroupInfo), typeof(ReceiptDetailInfo),
-        typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo), typeof(TaxRatesPayload), typeof(TaxRateInfo));
+        typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo), typeof(TaxRatesPayload), typeof(TaxRateRowPayload));
 
     internal static T Read<T>(byte[] bytes) where T : class
     {

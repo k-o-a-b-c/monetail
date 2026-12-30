@@ -45,7 +45,7 @@
                     <RadioButton x:Name="ReceiptTaxHalfUp" Content="四捨五入" Tag="half_up" GroupName="ReceiptRounding" Checked="ReceiptTaxChecked" Click="ReceiptTaxSelected" AutomationProperties.AutomationId="ReceiptTaxHalfUp"/>
                 </StackPanel>
             </Grid>
-            <TextBlock x:Name="ReceiptPaymentWarning" Text="選択中の支払方法は取引日に利用できません。入力値は保持しています。" Visibility="{x:Bind Show(ViewModel.PaymentInvalid), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock x:Name="ReceiptPaymentWarning" Text="要再選択：選択中の支払方法は現在の権限または取引日では利用できません。入力値は保持しています。" Visibility="{x:Bind Show(ViewModel.PaymentInvalid), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             <Grid x:Name="ReceiptHeaderRow4" ColumnSpacing="12" RowSpacing="12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

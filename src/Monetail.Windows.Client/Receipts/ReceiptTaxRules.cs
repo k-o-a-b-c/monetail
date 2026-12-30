@@ -12,14 +12,14 @@ public static class ReceiptTaxRules
     {
         ArgumentNullException.ThrowIfNull(history);
         return day is DateOnly date
-            ? ReceiptTaxRates.TaxedOn(date, Periods(history)).Order().Select(ReceiptTaxSelection.Taxed).Prepend(ReceiptTaxSelection.Exempt).ToArray()
+            ? ReceiptTaxRates.TaxedOn(date, history.Rates).Order().Select(ReceiptTaxSelection.Taxed).Prepend(ReceiptTaxSelection.Exempt).ToArray()
             : [ReceiptTaxSelection.Exempt];
     }
 
     public static ReceiptTaxSelection Initial(TaxRatesInfo history, string categoryCode, DateOnly? day)
     {
         ArgumentNullException.ThrowIfNull(history);
-        var (selected, rate) = ReceiptTaxRates.InitialOn(categoryCode, day, Periods(history));
+        var (selected, rate) = ReceiptTaxRates.InitialOn(categoryCode, day, history.Rates);
         return !selected ? ReceiptTaxSelection.Unselected
             : rate is decimal taxed ? ReceiptTaxSelection.Taxed(taxed) : ReceiptTaxSelection.Exempt;
     }
@@ -28,7 +28,7 @@ public static class ReceiptTaxRules
         Check(TaxedOn(history, day), value);
 
     internal static IReadOnlySet<decimal>? TaxedOn(TaxRatesInfo? history, DateOnly? day) =>
-        history is not null && day is DateOnly date ? ReceiptTaxRates.TaxedOn(date, Periods(history)) : null;
+        history is not null && day is DateOnly date ? ReceiptTaxRates.TaxedOn(date, history.Rates) : null;
 
     internal static ReceiptTaxValidity Check(IReadOnlySet<decimal>? rates, ReceiptTaxSelection value)
     {
@@ -37,7 +37,4 @@ public static class ReceiptTaxRules
         if (rates is null) return ReceiptTaxValidity.Unknown;
         return ReceiptTaxRates.IsAllowed(value.Rate, rates) ? ReceiptTaxValidity.Valid : ReceiptTaxValidity.NeedsReselection;
     }
-
-    private static IEnumerable<TaxRatePeriod> Periods(TaxRatesInfo history) =>
-        history.Rates.Select(row => new TaxRatePeriod(row.TaxCategoryCode, row.ValidFrom, row.ValidTo, row.Rate));
 }

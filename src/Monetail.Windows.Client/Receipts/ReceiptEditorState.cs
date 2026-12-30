@@ -110,7 +110,14 @@ public sealed class ReceiptEditorState
     private ReceiptDetailDraft NewDraft(Guid category, IEnumerable<Guid> people)
     {
         var settings = defaults(category, Header.TransactionAt);
-        var expense = settings.IncomeExpense switch { IncomeExpenseKind.Income => ExpenseType.Excluded, IncomeExpenseKind.Expense => ExpenseType.Variable, _ => throw new ReceiptInputException("categoryId", "科目の収支区分を確認してください。") };
+        // 取得済みマスタから消えた科目も選択・削除できるよう、存在しない初期値は作らない。
+        ExpenseType? expense = settings.IncomeExpense switch
+        {
+            IncomeExpenseKind.Income => ExpenseType.Excluded,
+            IncomeExpenseKind.Expense => ExpenseType.Variable,
+            null => null,
+            _ => throw new ReceiptInputException("categoryId", "科目の収支区分を確認してください。")
+        };
         var draft = new ReceiptDetailDraft { ExpenseType = expense, Tax = settings.Tax }; draft.PersonIds.AddRange(people); return draft;
     }
     private void SetDraft(ReceiptDetailDraft? value) { Draft = value; draftBaseline = value?.Copy(); }

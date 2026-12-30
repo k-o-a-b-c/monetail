@@ -149,7 +149,8 @@ public sealed partial class ReceiptEditorPage
             return;
         model.RefreshPermissions(context.Api.CachedPayments(context.LedgerId));
         if (!model.IsReadOnly)
-            RefreshMasters(false);
+            RefreshMasters();
+        RefreshRecovery();
     }
     internal async Task ResumeAsync(CancellationToken token, Action<DispatcherQueueHandler>? schedule = null)
     {
@@ -166,7 +167,7 @@ public sealed partial class ReceiptEditorPage
         if (!Current())
             return;
         if (loaded)
-            RefreshMasters(true);
+            RefreshMasters();
         RefreshRecovery();
         if (position is not { } saved)
             return;

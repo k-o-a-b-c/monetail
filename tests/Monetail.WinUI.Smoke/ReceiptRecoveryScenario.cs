@@ -79,6 +79,12 @@ public partial class App
             await FocusTransferControl(price);
             price.Text = "12x";
             price.Select(1, 2);
+            var peoplePanel = Find<StackPanel>(root, "ReceiptDetailPeople");
+            var people = peoplePanel.Children.OfType<CheckBox>().ToArray();
+            Check(people.Length == server.Payments.People().People.Length, "確定日の人物候補をすべて表示する");
+            // 未確定の日付では未選択の人物は候補外。認証による再生成と候補の脱落を混同しないよう全員を選ぶ。
+            foreach (var person in people)
+                person.IsChecked = true;
             var date = Find<DateInputBox>(root, "ReceiptDate");
             var focusChanges = new List<string>();
             date.LosingFocus += (_, args) => focusChanges.Add($"losing:suppress={date.SuppressCompletion},readonly={date.IsReadOnly},enabled={date.IsEnabled},target={args.NewFocusedElement?.GetType().Name}");
@@ -88,7 +94,8 @@ public partial class App
             Find<TextBox>(root, "ReceiptInterval").Text = "2x";
             Find<TextBox>(root, "ReceiptItemMemo").Text = "未反映メモ";
             var tax = editor.Draft?.Tax;
-            var people = Find<StackPanel>(root, "ReceiptDetailPeople").Children.OfType<CheckBox>().ToArray();
+            await Wait(() => editorModel!.ConfirmedDate is null &&
+                input!.Values.PersonIds.Count == people.Length && people.All(p => p.IsChecked == true && peoplePanel.Children.Contains(p)));
             var scroller = Find<ScrollViewer>(root, "ReceiptInputScroller");
             scroller.UpdateLayout();
             scroller.ChangeView(null, Math.Min(150, scroller.ScrollableHeight), null, true);
@@ -126,9 +133,16 @@ public partial class App
                 var captured = positions?.FirstOrDefault(position => ReferenceEquals(position.Viewer, scroller));
                 throw new InvalidOperationException($"レシート復帰位置: focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; selection={price.SelectionStart},{price.SelectionLength}; offset={scroller.VerticalOffset}/{offset}; capturedOffset={captured?.Y}; capturedFocus={(view?.GetProperty("Focus")?.GetValue(context) as FrameworkElement)?.Name}; capturedSelection={view?.GetProperty("SelectionStart")?.GetValue(context)},{view?.GetProperty("SelectionLength")?.GetValue(context)}; recovery={ReceiptRecoveryMessage}; loaded={price.IsLoaded}; readonly={price.IsReadOnly}", error);
             }
-            Check(ReferenceEquals(originalWindow, window) && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(draft, editor.Draft) &&
-                ReferenceEquals(price, Find<TextBox>(root, "ReceiptItemPrice")) && people.All(p => Find<StackPanel>(root, "ReceiptDetailPeople").Children.Contains(p)),
-                "同じ本人への復帰は元のWindow/モデル/フォーム/人物チェックボックスを再利用する");
+            var sameWindow = ReferenceEquals(originalWindow, window);
+            var sameEditor = ReferenceEquals(editor, ReceiptEditing);
+            var sameDraft = ReferenceEquals(draft, editor.Draft);
+            var samePrice = ReferenceEquals(price, Find<TextBox>(root, "ReceiptItemPrice"));
+            var restoredPeople = Find<StackPanel>(root, "ReceiptDetailPeople").Children.OfType<CheckBox>().ToArray();
+            Check(sameWindow && sameEditor && sameDraft && samePrice && people.SequenceEqual(restoredPeople) && restoredPeople.All(p => p.IsChecked == true),
+                $"同じ本人への復帰は元のWindow/モデル/フォーム/人物チェックボックスとチェックを再利用する: existing={existing}; " +
+                $"window={sameWindow}; editor={sameEditor}; draft={sameDraft}; price={samePrice}; " +
+                $"people(original/restored)={people.Length}/{restoredPeople.Length}; " +
+                string.Join(",", people.Select(p => $"{p.Tag}:same={restoredPeople.Contains(p)}:checked={p.IsChecked}")));
             Check(price.Text == "12x" && date.Text == "2026/" && Find<TimeInputBox>(root, "ReceiptTime").Text == "9:" && Find<TextBox>(root, "ReceiptInterval").Text == "2x" &&
                 Find<TextBox>(root, "ReceiptItemMemo").Text == "未反映メモ" && editor.Draft?.Tax == tax && editor.Revision == revision &&
                 editor.SelectedGroupKey == groupKey && editor.SelectedDetailKey == detailKey && editor.NeedsLeaveConfirmation == dirty,
@@ -169,6 +183,12 @@ public partial class App
         Check(price.IsReadOnly && price.IsEnabled && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && input is ReceiptDetailInput { HasChanges: true } &&
             Find<InfoBar>(root, "ReceiptRecoveryNotice").Message == "マスタ情報を取得できませんでした" && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Visible,
             $"マスタ失敗は空データに置き換えず入力をコピー可能なreadonlyで保持し手動再試行を示す: recovery={ReceiptRecoveryMessage}; readonly={price.IsReadOnly}; enabled={price.IsEnabled}; sameEditor={ReferenceEquals(editor, ReceiptEditing)}; sameInput={ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput)}; notice={Find<InfoBar>(root, "ReceiptRecoveryNotice").Message}; retry={Find<Button>(root, "ReceiptMasterRetry").Visibility}");
+        Check(Find<ListView>(root, "ReceiptCategories").Items.OfType<ReceiptCategoryRow>()
+                .Any(row => row.CategoryId == server.Categories.Rows[0].CategoryId && !row.Name.Contains("要修正")) &&
+            editor.SelectedGroup?.CategoryId == server.Categories.Rows[0].CategoryId &&
+            editor.SelectedGroup?.Details.Single().Values.PersonIds.SequenceEqual(new[] { server.Payments.Mine }) == true &&
+            editor.Header.PaymentMethodId == server.Payments.ActiveId && server.Writes == 0,
+            "科目の再取得失敗を削除や期間外とみなさず、元の科目・明細人物・支払方法を保持する");
         var before = editor.SelectedGroup?.Details.Count;
         global::Windows.ApplicationModel.DataTransfer.Clipboard.Clear();
         await FocusTransferControl(price);

@@ -34,6 +34,17 @@ public sealed class ValidityPeriodTests
     }
 
     [Fact]
+    public void AcceptsUnspecifiedEqualOrIncreasingBounds()
+    {
+        Assert.True(ValidityPeriod.IsOrdered(null, null));
+        Assert.True(ValidityPeriod.IsOrdered(null, DateOnly.MinValue));
+        Assert.True(ValidityPeriod.IsOrdered(DateOnly.MaxValue, null));
+        Assert.True(ValidityPeriod.IsOrdered(Day, Day));
+        Assert.True(ValidityPeriod.IsOrdered(Day, Day.AddDays(1)));
+        Assert.False(ValidityPeriod.IsOrdered(Day, Day.AddDays(-1)));
+    }
+
+    [Fact]
     public void RejectsAnEndBeforeTheStart()
     {
         Assert.Throws<ArgumentException>("to", () => new ValidityPeriod(Day, Day.AddDays(-1)));

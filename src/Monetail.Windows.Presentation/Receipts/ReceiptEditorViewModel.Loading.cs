@@ -31,14 +31,21 @@ public sealed partial class ReceiptEditorViewModel
         ReceiptEditorViewModel? model = null;
         ReceiptCategoryDefaults Defaults(Guid category, DateTime? date)
         {
-            var master = context.Api.CachedCategories(ledger)?.Categories.FirstOrDefault(c => c.CategoryId == category)
+            var categories = context.Api.CachedCategories(ledger)
                 ?? throw new ReceiptInputException("categoryId", "科目情報を取得できませんでした。");
+            var master = categories.Categories.FirstOrDefault(c => c.CategoryId == category);
+            if (master is null)
+                return new(null, ReceiptTaxSelection.Unselected);
             return new(master.IncomeExpense, model?.TaxHistory is { } history
                 ? ReceiptTaxRules.Initial(history, master.TaxCategoryCode, model.ConfirmedDate) : ReceiptTaxSelection.Unselected);
         }
-        var editor = info is null ? ReceiptEditorState.Create(initial, Defaults) : ReceiptEditorState.Edit(info, Defaults);
+        // Editorは準備した実スナップショットだけを検証し、候補表示用の状態を複製しない。
+        void Validate(ReceiptSnapshot snapshot) => model!.ValidateReferences(snapshot);
+        var editor = info is null
+            ? ReceiptEditorState.Create(initial, Defaults, validateSnapshot: Validate)
+            : ReceiptEditorState.Edit(info, Defaults, validateSnapshot: Validate);
         model = new(editor, static () => default,
-            () => (context.Api.CachedPeople(ledger), context.Api.CachedPayments(ledger), context.Api.CachedCategories(ledger), context.Api.LedgerPermissions(ledger)?.MyPersonId),
+            () => (context.Api.CachedPeople(ledger), context.Api.CachedPayments(ledger), context.Api.CachedCategories(ledger), context.Api.LedgerPermissions(ledger)),
             paymentId => context.Api.PaymentName(ledger, paymentId))
         {
             TaxHistory = taxes,

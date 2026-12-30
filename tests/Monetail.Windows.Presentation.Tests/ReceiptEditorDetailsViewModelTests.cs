@@ -28,7 +28,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
         },
             (category, _) => new(category == Category ? IncomeExpenseKind.Expense : IncomeExpenseKind.Income, ReceiptTaxSelection.Exempt));
         var model = new ReceiptEditorViewModel(editor, () => new(false, "", false),
-            () => (new PeopleInfo([new(Person, "本人", null, null, Guid.NewGuid())], Guid.NewGuid()), null, Categories, Person))
+            () => (new PeopleInfo([new(Person, "本人", null, null, Guid.NewGuid())], Guid.NewGuid()), null, Categories, new PeoplePermissions(LedgerRole.Admin, Person)))
         {
             TaxHistory = new([])
         };
@@ -48,9 +48,11 @@ public sealed class ReceiptEditorDetailsViewModelTests
     public async Task CategoryChoicesAndGroupsUseMasterArrayOrderInsteadOfIdOrInsertionOrder()
     {
         var model = Create();
+        Assert.Equal(new Guid?[] { Category, OtherCategory }, model.CategoryChoices().Select(choice => choice.Id));
         await Add(model, OtherCategory);
+        Assert.Equal(Category, Assert.Single(model.CategoryChoices()).Id);
         await Add(model, Category);
-        Assert.Equal(new Guid?[] { Category, OtherCategory }, model.CategoryChoices(null, false).Select(choice => choice.Id));
+        Assert.Empty(model.CategoryChoices());
         Assert.Equal(new[] { Category, OtherCategory }, model.Groups.Select(row => row.CategoryId));
         Assert.Equal(Category, model.SelectedGroup!.CategoryId);
     }
@@ -66,7 +68,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
         Assert.True(model.CanApply);
         Assert.False(model.CanAddCategory(Category));
         Assert.Equal("食費", model.SelectedGroup.Name);
-        Assert.Equal("食費", model.CategoryChoices(null, false)[0].ToString());
+        Assert.Equal("給料", Assert.Single(model.CategoryChoices()).ToString());
         Fill(model);
         var draft = model.Editor.Draft;
         var source = model.DetailInput;
