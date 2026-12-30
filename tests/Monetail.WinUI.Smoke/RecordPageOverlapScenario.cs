@@ -22,6 +22,7 @@ public partial class App
         fixture.UsePaymentPermissions(masters);
         fixture.PaymentsHandler = masters.HandleAsync;
         var reads = new List<string>();
+        var firstFill = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         async Task<HttpResponseMessage> Page(HttpRequestMessage request, CancellationToken token)
         {
@@ -34,12 +35,15 @@ public partial class App
                 reads.Add(cursor);
                 (numbers, next) = cursor switch
                 {
-                    "first" => (Enumerable.Range(1, 100).ToArray(), "partial"),
-                    "partial" => (Enumerable.Range(1, 98).Append(107).Append(103).ToArray(), "overlap"),
+                    "first" => (Enumerable.Range(1, 100).ToArray(), "fill1"),
+                    "fill1" when receipts => (Enumerable.Range(1, 98).Append(107).Append(103).ToArray(), "overlap"),
+                    "fill1" => (Enumerable.Range(1, 100).ToArray(), "overlap"),
                     "overlap" => (Enumerable.Range(1, 100).ToArray(), "manual"),
-                    "manual" => (new[] { 107, 101 }, null),
+                    "manual" => (new[] { 1, 101 }, null),
                     _ => throw new InvalidOperationException($"予期しないカーソル：{cursor}")
                 };
+                if (cursor == "fill1")
+                    await firstFill.Task.WaitAsync(token);
                 if (cursor == "manual")
                     await finish.Task.WaitAsync(token);
             }
@@ -67,7 +71,21 @@ public partial class App
         var more = Find<Button>(root, prefix + "Continue");
         // 既存の各一覧のスモークと同じ合成表示領域。自動補充の予算はレイアウト変更で増えない。
         view.Height = 20000;
-        await Wait(() => list.Items.Count == 102 && more.Visibility == Visibility.Visible && more.IsEnabled);
+        // 初回補充を保留し、取得が始まってから応答だけ返す。以後はサイズ変更・スクロールしない。
+        try
+        {
+            await Wait(() => reads.Count == 2 && reads[^1] == "fill1");
+        }
+        finally
+        {
+            firstFill.TrySetResult(true);
+        }
+        var expectedNumbers = Enumerable.Range(1, 100);
+        if (receipts)
+            expectedNumbers = expectedNumbers.Append(107).Append(103);
+        var expected = expectedNumbers.Select(RowId).ToArray();
+        await Wait(() => reads.Count == 3 && list.Items.Count == expected.Length &&
+            more.Visibility == Visibility.Visible && more.IsEnabled);
         static Guid RowId(int value) => Guid.Parse(value.ToString("x32"));
         Guid Id(object item) => item switch
         {
@@ -75,8 +93,7 @@ public partial class App
             TransferListItem transfer => transfer.TransferId,
             _ => throw new InvalidOperationException("記録一覧の行がありません。")
         };
-        var expected = Enumerable.Range(1, 100).Append(107).Append(103).Select(RowId).ToArray();
-        Check(reads.SequenceEqual(new[] { "first", "partial", "overlap" }) &&
+        Check(reads.SequenceEqual(new[] { "first", "fill1", "overlap" }) &&
             list.Items.Cast<object>().Select(Id).SequenceEqual(expected) && ReferenceEquals(original, list.Items[0]) &&
             ReferenceEquals(original, list.SelectedItem), prefix + "：2回の補充で重複キーは既存行・選択を維持し、新規だけを応答順に追記");
 
@@ -92,7 +109,7 @@ public partial class App
         {
             finish.TrySetResult(true);
         }
-        await Wait(() => list.Items.Count == 103 && more.Visibility == Visibility.Collapsed);
+        await Wait(() => list.Items.Count == expected.Length + 1 && more.Visibility == Visibility.Collapsed);
         Check(list.Items.Cast<object>().Select(Id).SequenceEqual(expected.Append(RowId(101))) &&
             reads.Count == 4 && ReferenceEquals(original, list.SelectedItem),
             prefix + "：重複を含む最終ページを一度だけ取り込み、対象探索や余分な補充をしない");
