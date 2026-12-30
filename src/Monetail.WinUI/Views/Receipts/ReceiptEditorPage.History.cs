@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -54,7 +53,7 @@ public sealed partial class ReceiptEditorPage
         if (compositionBox != box)
             return;
         // IMEの確定Enterは共通キーボードがKeyUpまで保持する。
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (compositionBox == box && !receiptEditorKeyboard.IsComposing)
             {
@@ -201,7 +200,9 @@ public sealed partial class ReceiptEditorPage
     {
         var box = (AutoSuggestBox)sender;
         DismissHistory(box);
-        if (editedHistory == box && CanEditHistory)
+        // 店名の未確定状態は候補一覧より長く生き、同一本人の認証・権限確認から復帰しても残る。
+        var unconfirmed = box == ReceiptShopName ? ViewModel?.HasUnconfirmedShop == true : editedHistory == box;
+        if (unconfirmed && CanEditHistory)
             ConfirmHistoryInput(box, box.Text, explicitConfirmation: false);
     }
 

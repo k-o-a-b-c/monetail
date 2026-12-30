@@ -125,11 +125,21 @@ public partial class App
             await PasteSavedInput(shop, "認証切れ", "認証切れ");
             await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
             var before = fills.Count;
+            var searchesBeforeLogin = searches.Count;
             await CompleteReceiptLogin(fixture, root);
-            await WaitForHistory(() => Visible(root, "ReceiptEditorPage") && !ReceiptView.ViewModel!.IsReadOnly);
+            await WaitForHistory(() => Visible(root, "ReceiptEditorPage") && !ReceiptView.ViewModel!.IsReadOnly &&
+                ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), shop));
             Check(ReferenceEquals(editor, ReceiptEditing) && editor.Header.Memo == "認証復帰後も入力を保持" &&
                 ReceiptHistoryInput(root, "ReceiptShopName").Text == "認証切れ" && editor.Header.ShopLocation == "再取得でも保護" &&
-                fills.Count == before && server.Writes == 0, "候補401は同一本人の復帰で未確定の店名と手動入力を保持し、旧補完・書込を再送しない");
+                searches.Count == searchesBeforeLogin && fills.Count == before && server.Writes == 0,
+                "候補401からの同一本人復帰は未確定の店名・フォーカス・手動所在地を保持し、履歴GET・書込を再送しない");
+            // 再入力も明示Enterも行わない。復帰した店名欄をTabで離れる通常の確定が1回だけ働く。
+            await PressReceiptKey(0x09);
+            await WaitForHistory(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), location) &&
+                location.Text == "認証切れ所在地");
+            Check(fills.Count == before + 1 && fills[^1] == "認証切れ" && editor.Header.ShopLocation == location.Text &&
+                editor.Header.Memo == "認証復帰後も入力を保持" && server.Writes == 0,
+                "認証復帰後の未確定店名はTabだけで1回補完され、新しい店の所在地に置き換わる");
         }
         finally
         {

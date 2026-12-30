@@ -21,6 +21,7 @@ public sealed partial class ReceiptEditorViewModel
     [ObservableProperty] private string? autofillError;
     public event Action? HistoryApplied;
     public event Func<Task>? HistoryMembershipLost;
+    public bool HasUnconfirmedShop => shopDirty;
     public string? HistoryError(ReceiptSuggestionKind kind) => historyErrors.GetValueOrDefault(kind);
 
     public void SelectPayment(Guid? id)
