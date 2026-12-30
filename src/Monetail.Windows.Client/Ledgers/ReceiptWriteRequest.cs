@@ -25,35 +25,36 @@ public sealed class ReceiptWriteRequest
     public Guid? ReceiptId { get; }
     public Guid? Revision { get; }
     public ReceiptWriteOperation Operation { get; }
+    public ReceiptSnapshot? Snapshot { get; }
     internal byte[]? Body { get; }
+    public int BodyByteCount => Body?.Length ?? 0;
     private ReceiptWriteRequest(Guid ledgerId, Guid? receiptId, Guid? revision, ReceiptWriteOperation operation, ReceiptSnapshot? snapshot)
     {
         ReceiptQueries.Id(ledgerId, "ledgerId");
         if (receiptId is Guid id) ReceiptQueries.Id(id, "receiptId");
         if (revision is Guid version) ReceiptQueries.Id(version, "revision");
-        if (snapshot is not null) snapshot = ValidateSnapshot(snapshot, prepareForWrite: true);
+
         LedgerId = ledgerId; ReceiptId = receiptId; Revision = revision; Operation = operation;
         if (operation == ReceiptWriteOperation.Delete) return;
+        Snapshot = ValidateSnapshot(snapshot!, prepareForWrite: true);
+        Body = Encode(revision, Snapshot);
+    }
+
+    public static int MeasureBody(Guid? revision, ReceiptSnapshot snapshot) => Encode(revision, ValidateSnapshot(snapshot, prepareForWrite: true)).Length;
+
+    private static byte[] Encode(Guid? revision, ReceiptSnapshot snapshot)
+    {
         var body = new Dictionary<string, object?>();
         if (revision is not null) body["revision"] = revision;
-        if (snapshot is not null)
-        {
-            body["transactionAt"] = snapshot.TransactionAt;
-            body["shopName"] = snapshot.ShopName;
-            body["shopLocation"] = snapshot.ShopLocation;
-            body["paymentMethodId"] = snapshot.PaymentMethodId; body["taxInclusionMode"] = snapshot.TaxInclusionMode; body["taxRoundingMode"] = snapshot.TaxRoundingMode;
-            body["recurrenceInterval"] = snapshot.RecurrenceInterval; body["recurrenceUnit"] = snapshot.RecurrenceUnit;
-            body["isProvisional"] = snapshot.IsProvisional;
-            body["memo"] = snapshot.Memo;
-            body["groups"] = snapshot.Groups.Select((group, i) => group with {
-                Memo = NormalizeText(group.Memo, $"groups[{i}].memo"),
-                Details = group.Details.Select((row, j) => row with
-                {
-                    Memo = NormalizeText(row.Memo, $"groups[{i}].details[{j}].memo")
-                }).ToArray()
-            }).ToArray();
-        }
-        Body = ReceiptJson.Serialize(body);
+        body["transactionAt"] = snapshot.TransactionAt;
+        body["shopName"] = snapshot.ShopName;
+        body["shopLocation"] = snapshot.ShopLocation;
+        body["paymentMethodId"] = snapshot.PaymentMethodId; body["taxInclusionMode"] = snapshot.TaxInclusionMode; body["taxRoundingMode"] = snapshot.TaxRoundingMode;
+        body["recurrenceInterval"] = snapshot.RecurrenceInterval; body["recurrenceUnit"] = snapshot.RecurrenceUnit;
+        body["isProvisional"] = snapshot.IsProvisional;
+        body["memo"] = snapshot.Memo;
+        body["groups"] = snapshot.Groups;
+        return ReceiptJson.Serialize(body);
     }
     public static ReceiptWriteRequest Create(Guid ledgerId, ReceiptSnapshot snapshot) => new(ledgerId, null, null, ReceiptWriteOperation.Create, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static ReceiptWriteRequest Update(Guid ledgerId, Guid receiptId, Guid revision, ReceiptSnapshot snapshot) => new(ledgerId, receiptId, revision, ReceiptWriteOperation.Update, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
@@ -121,11 +122,11 @@ public sealed class ReceiptWriteRequest
                 if (row!.DetailId is Guid detailId) { ReceiptQueries.Id(detailId, field + ".detailId"); Check(details.Add(detailId), field + ".detailId"); }
                 var name = ValidateDetail(row, field);
                 if (normalizedDetails is not null)
-                    normalizedDetails[j] = row with { Name = name };
+                    normalizedDetails[j] = row with { Name = name, Memo = NormalizeText(row.Memo, field + ".memo"), PersonIds = row.PersonIds.ToArray() };
                 regular |= row.OccurrenceType == OccurrenceType.Regular;
             }
             if (normalizedGroups is not null)
-                normalizedGroups[i] = group with { Details = normalizedDetails! };
+                normalizedGroups[i] = group with { Memo = NormalizeText(group.Memo, path + ".memo"), Details = normalizedDetails! };
         }
         Check(snapshot.RecurrenceInterval is null || regular, "groups");
         return normalizedGroups is null ? snapshot : snapshot with { ShopName = shopName, ShopLocation = shopLocation, Memo = memo, Groups = normalizedGroups };

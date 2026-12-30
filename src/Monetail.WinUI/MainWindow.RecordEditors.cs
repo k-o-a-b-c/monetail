@@ -102,12 +102,6 @@ public sealed partial class MainWindow
                 model.Discard();
                 return;
             }
-            model.ActionRequested += action => action switch
-            {
-                ReceiptEditorAction.Back => BackFromReceiptEditorAsync(),
-                ReceiptEditorAction.RetryMasters => RetryWorkspaceRecoveryAsync(),
-                _ => ReportReceiptCategoryErrorAsync()
-            };
             NavigateReceiptEditor(model);
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
@@ -157,22 +151,66 @@ public sealed partial class MainWindow
         CancelReceiptOpening();
         ReceiptPage?.Release();
     }
+    private Task RetryReceiptMastersAsync()
+    {
+        if (ReceiptPage is not { ViewModel: { Context: { } context } model } page || !EditorContextMatches(context))
+            return Task.CompletedTask;
+        if (context.Api.LedgerPermissions(context.LedgerId) is { CurrentRole: null })
+            return ShowMembershipAfterRemovalAsync(context.Api, lifetime.Token);
+        if (!model.NeedsWriteRecovery)
+            return RetryWorkspaceRecoveryAsync();
+        return RunAsync(async () =>
+        {
+            try { await page.ResumeAsync(lifetime.Token); }
+            catch (LedgerRequestException error) when (error.StatusCode == HttpStatusCode.NotFound &&
+                ReferenceEquals(ReceiptPage?.ViewModel, model) && EditorContextMatches(context))
+            {
+                await ShowMembershipAfterRemovalAsync(context.Api, lifetime.Token);
+            }
+        });
+    }
+
+    private async Task<bool> ReceiptSavedAsync(ReceiptWriteCompletion completion)
+    {
+        if (closed || ReceiptPage?.ViewModel?.Context is not { } context || !EditorContextMatches(context))
+            return false;
+        var methods = context.Api.CachedPayments(context.LedgerId);
+        ResetReceiptEditor();
+        ReturnFromReleasedEditor();
+        var page = RecordPage;
+        if (recordHome is { } home)
+        {
+            if (completion.Request.Operation == ReceiptWriteOperation.Delete)
+                await home.ShowDeletedReceiptAsync(lifetime.Token);
+            else if (completion.SavedId is Guid id && completion.Snapshot is { } saved && methods is not null)
+                await home.ShowSavedReceiptAsync(id, saved, methods, lifetime.Token);
+        }
+        return !closed && page is not null && IsRecordPageVisible && ReferenceEquals(page, RecordPage) && EditorContextMatches(context);
+    }
+
     private Task ReportReceiptCategoryErrorAsync()
     {
         ShowError("科目情報を確認できないため切り替えできません。入力は保持しています。");
         return Task.CompletedTask;
     }
     private void StopEditorAuthentication() => NavigateToLogin("ログインを継続できません。入力を保持しています。もう一度ログインしてください。");
-    private async Task BackFromReceiptEditorAsync()
+    private async Task BackFromReceiptEditorAsync(bool discardedOnReload)
     {
-        if (await LeaveReceiptEditorAsync())
-            NavigateWorkspace(WorkspaceScreen.HomePage);
+        var missing = ReceiptPage?.ViewModel?.IsMissing == true;
+        if (!await LeaveReceiptEditorAsync(discardedOnReload && missing) || IsRecordPageVisible)
+            return;
+        NavigateWorkspace(WorkspaceScreen.HomePage);
+        if (missing && recordHome is { } home)
+        {
+            home.ReceiptOpening = new("レシートが削除されたか、アクセスできなくなりました。", false, false);
+            await home.Receipts.StartAsync(home.Search.Receipts.Query(), lifetime.Token);
+        }
     }
-    private async Task<bool> LeaveReceiptEditorAsync()
+    private async Task<bool> LeaveReceiptEditorAsync(bool discardConfirmed = false)
     {
         if (ReceiptPage is { } page)
         {
-            if (!await page.TryLeaveAsync())
+            if (!discardConfirmed && !await page.TryLeaveAsync())
                 return false;
             page.Release();
             return true;

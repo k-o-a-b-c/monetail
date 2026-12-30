@@ -19,10 +19,14 @@ public class DateInputBox : TextBox
     public DependencyObject? CancellationTarget { get; set; }
     public Func<DependencyObject?, bool>? IsCancellationTarget { get; set; }
     public bool SuppressCompletion { get; set; }
+    public bool PreserveInvalidInput { get; set; }
+    private bool composing;
     private bool leavingForCancellation;
 
     public DateInputBox()
     {
+        TextCompositionStarted += (_, _) => composing = true;
+        TextCompositionEnded += (_, _) => composing = false;
         LosingFocus += (_, args) => leavingForCancellation =
             ReferenceEquals(args.NewFocusedElement, CancellationTarget) || IsCancellationTarget?.Invoke(args.NewFocusedElement) == true;
         LostFocus += (_, _) =>
@@ -32,7 +36,27 @@ public class DateInputBox : TextBox
         };
     }
 
-    protected virtual void CompleteOnBlur() => Complete();
+    protected virtual void CompleteOnBlur()
+    {
+        if (PreserveInvalidInput)
+            TryComplete(out _);
+        else
+            Complete();
+    }
+
+    internal bool TryComplete(out DateOnly? value)
+    {
+        value = null;
+        if (composing) return false;
+        if (!DateTimeInput.TryNormalizeDate(Text, AllowEmpty, DateOnly.FromDateTime(DateTime.Today), out value))
+        {
+            Description = "有効な日付を入力してください。";
+            return false;
+        }
+        Description = null;
+        Text = DateTimeInput.FormatDate(value);
+        return true;
+    }
 
     public DateOnly? Complete()
     {

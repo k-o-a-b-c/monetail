@@ -105,6 +105,6 @@ public sealed class ReceiptEditGroup
 }
 public enum ReceiptSaveKind { Register, Update, ReuseRegistration }
 public sealed record ReceiptSavePreparation(ReceiptSaveKind Kind, Guid? ReceiptId, Guid? Revision, ReceiptSnapshot Snapshot);
-public enum ReceiptDraftChoice { Stay, ApplyAndMove, DiscardAndMove }
+public enum ReceiptDraftChoice { Stay, DiscardAndMove }
 public enum ReceiptTransitionKind { SelectGroup, SelectDetail, AddGroup, RemoveGroup }
 public sealed record ReceiptEditTransition(ReceiptTransitionKind Kind, Guid? GroupKey = null, Guid? DetailKey = null, Guid? CategoryId = null);

@@ -9,7 +9,7 @@ namespace Monetail.Windows.Presentation.Receipts;
 
 public enum ReceiptEditorConfirmation
 {
-    UnappliedDetail, RemoveCategory
+    UnappliedDetail, RemoveCategory, RemoveCategoryWithUnapplied
 }
 
 public sealed partial class ReceiptEditorViewModel
@@ -44,6 +44,9 @@ public sealed partial class ReceiptEditorViewModel
     {
         recovery.Cancel(RecordEditorRecovery.Phase.Ready);
         Context = null;
+        AuthenticationRequired = null;
+        ClearPending();
+        CancelConflictReload();
         ActionRequested = null;
         ConfirmationRequested = null;
         DetailInput = null;
@@ -123,7 +126,10 @@ public sealed partial class ReceiptEditorViewModel
     [RelayCommand]
     private async Task TransitionAsync(ReceiptEditTransition target)
     {
-        if (IsReadOnly || IsDialogOpen || target.Kind == ReceiptTransitionKind.AddGroup && !CanAddCategory(target.CategoryId))
+        bool CanTransition() => !IsReadOnly ||
+            CanInspectRows &&
+            target.Kind is ReceiptTransitionKind.SelectDetail or ReceiptTransitionKind.SelectGroup;
+        if (!CanTransition() || IsDialogOpen || target.Kind == ReceiptTransitionKind.AddGroup && !CanAddCategory(target.CategoryId))
             return;
         if (target.Kind == ReceiptTransitionKind.SelectGroup && target.GroupKey == Editor.SelectedGroupKey ||
             target.Kind == ReceiptTransitionKind.SelectDetail && target.DetailKey == Editor.SelectedDetailKey)
@@ -131,28 +137,19 @@ public sealed partial class ReceiptEditorViewModel
         var input = DetailInput;
         try
         {
-            if (HasUnappliedInput)
+            if (target.Kind == ReceiptTransitionKind.RemoveGroup || HasUnappliedInput)
             {
-                var choice = ConfirmationRequested is { } confirm ? await confirm(ReceiptEditorConfirmation.UnappliedDetail) : ReceiptDraftChoice.Stay;
-                if (IsReadOnly || choice == ReceiptDraftChoice.Stay ||
+                var kind = target.Kind != ReceiptTransitionKind.RemoveGroup ? ReceiptEditorConfirmation.UnappliedDetail :
+                    HasUnappliedInput ? ReceiptEditorConfirmation.RemoveCategoryWithUnapplied : ReceiptEditorConfirmation.RemoveCategory;
+                var choice = ConfirmationRequested is { } confirm ? await confirm(kind) : ReceiptDraftChoice.Stay;
+                if (!CanTransition() || choice != ReceiptDraftChoice.DiscardAndMove ||
                     target.Kind == ReceiptTransitionKind.AddGroup && !CanAddCategory(target.CategoryId))
                     return;
-                if (choice == ReceiptDraftChoice.ApplyAndMove)
-                {
-                    if (!ApplyDetailCore())
-                        return;
-                }
-                else
+                if (HasUnappliedInput)
                 {
                     Editor.DiscardDraft();
                     LoadDetailInput();
                 }
-            }
-            if (target.Kind == ReceiptTransitionKind.RemoveGroup)
-            {
-                var choice = ConfirmationRequested is { } confirm ? await confirm(ReceiptEditorConfirmation.RemoveCategory) : ReceiptDraftChoice.Stay;
-                if (IsReadOnly || choice != ReceiptDraftChoice.ApplyAndMove)
-                    return;
             }
             try
             {
@@ -220,6 +217,7 @@ public sealed partial class ReceiptEditorViewModel
             row.SetCalculation(result.Details.TryGetValue(row.Key, out var amount) ? amount : null,
             result.Taxes.GetValueOrDefault(row.Key, ReceiptTaxValidity.Unknown));
         ShowCalculation(result);
+        ProjectSaveValidation(result);
         var tax = ReceiptTaxRules.Check(TaxHistory, day, DetailInput?.Values.Tax ?? ReceiptTaxSelection.Unselected);
         var warning = DetailInput is null ? "" : tax switch
         {

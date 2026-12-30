@@ -28,6 +28,9 @@ public sealed partial class MonetailApiClient
     public Task<TaxRatesInfo> ListTaxRatesAsync(CancellationToken token = default) =>
         LoadTaxRatesAsync(null, token, refresh: false);
 
+    public Task<TaxRatesInfo> RefreshTaxRatesAsync(CancellationToken token) =>
+        LoadTaxRatesAsync(null, token, refresh: true);
+
     private Task<TaxRatesInfo> LoadTaxRatesAsync(MasterCache.Generation? generation, CancellationToken token, bool refresh) =>
         Masters.GetTaxRatesAsync((read, ct) => FetchMasterAsync(read, FetchTaxRatesAsync, ct), token, generation, refresh);
 

@@ -14,7 +14,7 @@ namespace Monetail.Windows.Presentation.Receipts;
 
 public enum ReceiptEditorAction
 {
-    Back, RetryMasters, CategoryUnavailable
+    Back, RetryMasters, CategoryUnavailable, Save, Reuse, Delete, RetryWrite, LoadLatest
 }
 public readonly record struct ReceiptEditorAvailability(bool ReadOnly, string Message, bool RetryMasters, bool DialogOpen = false);
 public sealed record ReceiptPaymentChoice(Guid? Id, string Name)
@@ -55,14 +55,14 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
     public string Title => Editor.ReceiptId is null ? "レシートの登録" : "レシートの編集";
     public bool IsNew => Editor.ReceiptId is null;
     public bool IsExisting => !IsNew;
-    public bool IsReadOnly => permissionLost || recovery.State != RecordEditorRecovery.Phase.Ready || availability().ReadOnly ||
+    public bool IsReadOnly => WriteBlocked || permissionLost || recovery.State != RecordEditorRecovery.Phase.Ready || availability().ReadOnly ||
         Context is { } context && context.Api.LedgerPermissions(context.LedgerId)?.CurrentRole is null;
     public string RecoveryMessage => recovery.State switch
     {
         RecordEditorRecovery.Phase.Login => "入力を保持しています。再ログインしてください。",
         RecordEditorRecovery.Phase.Loading => "マスタ情報を読み込み中…",
-        RecordEditorRecovery.Phase.Failed => "マスタ情報を取得できませんでした",
-        _ => permissionLost ? "編集権限がなくなったため、保存できません" : availability().Message
+        RecordEditorRecovery.Phase.Failed => deniedStatus is not null ? "家計簿への参加状態と権限を確認できませんでした。" : "マスタ情報を取得できませんでした",
+        _ => permissionLost ? "編集権限がなくなったため、保存できません" : availability().Message ?? ""
     };
     public bool ShowRetryMasters => recovery.State == RecordEditorRecovery.Phase.Failed || availability().RetryMasters;
     [ObservableProperty] private bool memoInvalid;
@@ -90,6 +90,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         if (DateOnly.TryParseExact(dateText, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
             TimeOnly.TryParseExact(timeText, "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
             header.TransactionAt = date.ToDateTime(time);
+        timeInvalid = !TimeOnly.TryParseExact(timeText, "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
         header.IsProvisional = isProvisional;
         header.ShopName = shopName;
         header.ShopLocation = location == (initialLocation ?? "") ? initialLocation : location;
@@ -109,6 +110,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         IntervalInvalid = !recurrence.IsValid;
         return previousDate != ConfirmedDate || previousPayment != header.PaymentMethodId;
     }
+    private bool timeInvalid;
     public bool HasUnresolvedInput(string date, string time, string interval, string? unit) =>
         date != DateTimeInput.FormatDate(Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : null) ||
         time != DateTimeInput.FormatTime(Editor.Header.TransactionAt is DateTime clock ? TimeOnly.FromDateTime(clock) : null) ||
@@ -124,6 +126,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         foreach (var name in new[] { nameof(Title), nameof(IsNew), nameof(IsExisting), nameof(IsReadOnly), nameof(RecoveryMessage), nameof(ShowRetryMasters), nameof(IsTransitioning), nameof(CanApply), nameof(CanChangeDetail),
             nameof(CanMoveUp), nameof(CanMoveDown), nameof(CanRemoveCategory), nameof(ApplyText) })
             OnPropertyChanged(name);
+        RefreshWriteCommands();
         BackCommand.NotifyCanExecuteChanged();
         RetryMastersCommand.NotifyCanExecuteChanged();
     }

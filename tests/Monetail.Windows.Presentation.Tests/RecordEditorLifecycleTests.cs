@@ -812,6 +812,56 @@ public sealed class RecordEditorLifecycleTests
         Assert.Empty(f.Writes);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReceiptConflictWithUncachedPaymentConfirmsOwnerBeforeDiscardingOldInput(bool available)
+    {
+        using var f = new Fixture();
+        f.PaymentRole = "Editor";
+        var ledger = f.Context.LedgerId;
+        var api = f.Context.Api;
+        api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Editor, f.Person), default);
+        var saved = new ReceiptInfo(Guid.NewGuid(), new DateTime(2026, 11, 22), "保存済み", null, f.From, false,
+            TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, Guid.NewGuid(),
+            [new(Guid.NewGuid(), f.Category, null,
+                [new(Guid.NewGuid(), 0, "行", 10, 1, 0, 0, null, ExpenseType.Variable, OccurrenceType.Irregular, null, [])])]);
+        f.ReceiptRead = path => path.EndsWith($"/receipts/{saved.ReceiptId:D}") ? new(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(ReceiptJson.Serialize(saved)) { Headers = { ContentType = new("application/json") } }
+        } : null;
+        var original = await ReceiptEditorViewModel.OpenAsync(f.Context, saved.ReceiptId, default);
+        original.Editor.Header.ShopName = "旧入力";
+        original.PrepareDeleteWrite(ledger);
+        f.Write = _ => ManagementTestContext.RevisionProblem();
+        await original.SendPendingAsync();
+        Assert.True(original.CanLoadLatest);
+        var before = f.Reads.Count;
+        saved = saved with { PaymentMethodId = f.NewPayment, Revision = Guid.NewGuid() };
+        f.IncludeNewPayment = available;
+
+        var latest = await original.ReloadConflictAsync();
+
+        Assert.Equal("旧入力", original.Editor.Header.ShopName);
+        Assert.True(original.CanLoadLatest);
+        if (available)
+        {
+            Assert.NotNull(latest);
+            Assert.False(latest.IsReadOnly);
+            Assert.Equal(saved.Revision, latest.Editor.Revision);
+            Assert.Equal(f.NewPayment, latest.Editor.Header.PaymentMethodId);
+            Assert.Null(latest.Editor.SelectedGroupKey);
+        }
+        else
+        {
+            Assert.Null(latest);
+            Assert.Contains("入力を保持", original.NoticeMessage);
+        }
+        Assert.Equal(new[] { $"/ledgers/{ledger:D}/receipts/{saved.ReceiptId:D}", $"/ledgers/{ledger:D}/people", $"/ledgers/{ledger:D}/payment-methods" },
+            f.Reads.Skip(before));
+        Assert.Single(f.Writes);
+    }
+
     [Fact]
     public async Task ReceiptWithConfirmedPermissionLossStaysReadOnlyAfterAnotherLogin()
     {

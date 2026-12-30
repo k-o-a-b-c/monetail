@@ -166,4 +166,92 @@ public sealed class ReceiptSavedListTests
         }
         else Assert.Equal(search.TransferQuery(), Assert.Single(transfers));
     }
+
+    [Fact]
+    public async Task SavingResumesOnlyTheInterruptedMonthReadOnceAndIgnoresItsLateResult()
+    {
+        var search = new RecordSearchState(new(2026, 11, 10));
+        var saved = Rows(0, 1)[0];
+        var receipts = 0;
+        var transfers = new List<TransferListQuery>();
+        var late = new TaskCompletionSource<TransferListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var current = TransferListViewModelTests.Rows(0, 2);
+        using var home = new RecordHomeViewModel(search, new((_, _) =>
+        {
+            receipts++;
+            return Task.FromResult(new ReceiptListInfo([saved], null));
+        }, search, _ => ""), new((q, _) =>
+        {
+            transfers.Add(q);
+            return transfers.Count == 1 ? late.Task : Task.FromResult(new TransferListInfo(current, null));
+        }, search, _ => ""));
+        var opening = home.StartAsync();
+        home.Suspend();
+        await home.ShowSavedReceiptAsync(saved.ReceiptId, new(saved.TransactionAt, saved.ShopName, saved.ShopLocation,
+            saved.PaymentMethodId, TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, [], false), new([], []));
+        await home.ResumeAsync();
+        late.SetResult(new([], null));
+        await opening;
+
+        Assert.Equal(2, receipts);
+        Assert.Equal(saved.ReceiptId, home.Receipts.SelectedReceiptId);
+        Assert.Equal(new[] { search.TransferQuery(), search.TransferQuery() }, transfers);
+        Assert.Null(transfers[1].Cursor);
+        Assert.Equal(current, home.Transfers.Rows.Select(r => r.Transfer));
+        Assert.Null(home.WriteNotice);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AllPeriodContinuationResumesAfterDeleteButNotWhenSaveSwitchesToMonth(bool delete)
+    {
+        var search = new RecordSearchState(new(2026, 11, 10));
+        search.Receipts.AllPeriods = true;
+        var receiptRows = Rows(0, 2);
+        var target = receiptRows[1];
+        var receiptQueries = new List<ReceiptListQuery>();
+        var transferQueries = new List<TransferListQuery>();
+        var late = new TaskCompletionSource<TransferListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var home = new RecordHomeViewModel(search, new((q, _) =>
+        {
+            receiptQueries.Add(q);
+            return Task.FromResult(new ReceiptListInfo(delete && receiptQueries.Count == 2 ? [receiptRows[0]] : receiptRows, null));
+        }, search, _ => ""), new((q, _) =>
+        {
+            transferQueries.Add(q);
+            return transferQueries.Count switch
+            {
+                1 => Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(0, 100), "次")),
+                2 => late.Task,
+                _ => Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(100, 1), null))
+            };
+        }, search, _ => ""));
+        await home.StartAsync();
+        home.Receipts.SelectedItem = home.Receipts.Rows[1];
+        var selected = home.Transfers.SelectedItem = home.Transfers.Rows[6];
+        var pos = home.Transfers.ViewPosition = new(8, 32);
+        var page = home.Transfers.ObserveViewportAsync(99, true, true);
+        home.Suspend();
+        if (delete)
+            await home.ShowDeletedReceiptAsync();
+        else
+            await home.ShowSavedReceiptAsync(target.ReceiptId, new(target.TransactionAt, target.ShopName, target.ShopLocation,
+                target.PaymentMethodId, TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, [], false), new([], []));
+        late.SetResult(new(TransferListViewModelTests.Rows(200, 1), "古い"));
+        await page;
+        await home.ResumeAsync();
+
+        Assert.Equal(2, receiptQueries.Count);
+        Assert.Equal(delete ? "all" : "2026-11", receiptQueries[1].Month);
+        Assert.Equal(delete ? (Guid?)null : target.ReceiptId, home.Receipts.SelectedReceiptId);
+        Assert.Equal(3, transferQueries.Count);
+        Assert.Equal("次", transferQueries[1].Cursor);
+        Assert.Equal(delete ? transferQueries[1] : search.TransferQuery(), transferQueries[2]);
+        Assert.Equal(delete ? 101 : 1, home.Transfers.Rows.Count);
+        Assert.Same(delete ? selected : null, home.Transfers.SelectedItem);
+        Assert.Equal(delete ? pos : default, home.Transfers.ViewPosition);
+        Assert.Null(home.Transfers.NextCursor);
+        Assert.Null(home.WriteNotice);
+    }
 }

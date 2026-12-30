@@ -181,40 +181,43 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     public Task ShowSavedReceiptAsync(Guid savedId, ReceiptSnapshot saved, PaymentMethodsInfo methods, CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
-        var previousTransfer = Transfers.Conditions;
-        SetWriteRefresh(null);
         Search.ApplySavedReceipt(saved, methods);
-        RefreshCachedChoices();
-        var nextTransfer = Search.TransferQuery();
-        var receipt = Receipts.ShowSavedAsync(savedId, token);
-        return !disposed && nextTransfer != previousTransfer
-            ? Task.WhenAll(receipt, Transfers.StartAsync(nextTransfer, token))
-            : receipt;
+        return RefreshAfterWriteAsync(receiptWritten: true, savedId, token);
     }
+
+    public Task ShowDeletedReceiptAsync(CancellationToken token = default) =>
+        RefreshAfterWriteAsync(receiptWritten: true, savedId: null, token);
 
     public Task ShowSavedTransferAsync(Guid savedId, TransferSnapshot saved, PaymentMethodsInfo methods, CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         Search.ApplySavedTransfer(saved, methods);
-        RefreshCachedChoices();
-        BeginTransferRefresh(deleted: false);
-        var transfer = Transfers.ShowSavedAsync(savedId, token);
-        return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
+        return RefreshAfterWriteAsync(receiptWritten: false, savedId, token);
     }
 
-    public Task ShowDeletedTransferAsync(CancellationToken token = default)
+    public Task ShowDeletedTransferAsync(CancellationToken token = default) =>
+        RefreshAfterWriteAsync(receiptWritten: false, savedId: null, token);
+
+    private Task RefreshAfterWriteAsync(bool receiptWritten, Guid? savedId, CancellationToken token)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         RefreshCachedChoices();
-        BeginTransferRefresh(deleted: true);
-        var transfer = Transfers.ShowDeletedAsync(token);
-        return disposed ? transfer : Task.WhenAll(transfer, ResumeReceiptsAfterTransferAsync(token));
-    }
-
-    private Task ResumeReceiptsAfterTransferAsync(CancellationToken token)
-    {
-        var query = Search.Receipts.Query();
-        return query == Receipts.Conditions ? Receipts.ResumeAsync(token) : Receipts.StartAsync(query, token);
+        BeginWriteRefresh(receiptWritten, deleted: savedId is null);
+        // 書込対象は保存行を選択／削除後は未選択。他方は条件変更なら先頭、同条件なら中断した読取だけ再開。
+        if (receiptWritten)
+        {
+            var receipt = savedId is Guid id ? Receipts.ShowSavedAsync(id, token) : Receipts.ShowDeletedAsync(token);
+            if (disposed || token.IsCancellationRequested) return receipt;
+            var query = Search.TransferQuery();
+            return Task.WhenAll(receipt, query == Transfers.Conditions ? Transfers.ResumeAsync(token) : Transfers.StartAsync(query, token));
+        }
+        else
+        {
+            var transfer = savedId is Guid id ? Transfers.ShowSavedAsync(id, token) : Transfers.ShowDeletedAsync(token);
+            if (disposed || token.IsCancellationRequested) return transfer;
+            var query = Search.Receipts.Query();
+            return Task.WhenAll(transfer, query == Receipts.Conditions ? Receipts.ResumeAsync(token) : Receipts.StartAsync(query, token));
+        }
     }
 
     public Task ResumeAsync(CancellationToken token = default) => ReadFiltersAsync(resume: true, token: token);

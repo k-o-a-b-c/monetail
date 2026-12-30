@@ -125,6 +125,7 @@ public sealed partial class MonetailApiClient
         PaymentMethodRequestException payment => payment.StatusCode,
         ParticipantRequestException participant => participant.StatusCode,
         TransferRequestException transfer => transfer.StatusCode,
+        ReceiptRequestException receipt => receipt.StatusCode,
         _ => (HttpStatusCode?)null
     };
 
@@ -154,7 +155,7 @@ public sealed partial class MonetailApiClient
 
     private async Task<T> ExecuteMasterAsync<T>(Guid ledger, Func<string, CancellationToken, Task<T>> operation,
         Action<MasterCache.Generation, Guid, T>? update, CancellationToken token,
-        bool write = false, Action? onNotFound = null)
+        bool write = false, Action? onNotFound = null, Action<HttpStatusCode>? onDenial = null)
     {
         var generation = Masters.Capture();
         T result;
@@ -168,10 +169,15 @@ public sealed partial class MonetailApiClient
             var status = MasterStatus(error);
             if (status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {
+                onDenial?.Invoke(status.Value);
                 if (status == HttpStatusCode.NotFound)
                     onNotFound?.Invoke();
                 if (Masters.InvalidatePermissions(generation, ledger, token))
-                    await ConfirmMasterPermissionsAsync(generation, ledger, token, write);
+                {
+                    var authentication = await ConfirmMasterPermissionsAsync(generation, ledger, token, write);
+                    if (authentication is not null && onDenial is not null)
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(authentication);
+                }
                 if (!write)
                     Masters.RequirePermissions(generation, ledger, token);
             }

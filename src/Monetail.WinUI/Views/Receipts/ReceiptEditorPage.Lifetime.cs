@@ -48,36 +48,33 @@ public sealed partial class ReceiptEditorPage
     {
         if (ViewModel is not { } model || HasDialog)
             return ReceiptDraftChoice.Stay;
+        var readOnly = model.IsReadOnly;
         var group = model.Editor.SelectedGroup;
         var dialog = kind == ReceiptEditorConfirmation.UnappliedDetail
             ? new ContentDialog
             {
                 Title = "未反映の明細があります",
                 Content = "現在の明細入力をどうしますか？",
-                PrimaryButtonText = model.Editor.SelectedDetailKey is null ? "追加して移動" : "更新して移動",
-                SecondaryButtonText = "入力を破棄して移動",
+                PrimaryButtonText = "入力を破棄して移動",
                 CloseButtonText = "編集に戻る"
             }
             : new ContentDialog
             {
                 Title = "科目を削除",
-                Content = $"「{model.SelectedGroup?.Name}」と明細{group?.Details.Count}件を削除しますか？",
+                Content = $"「{model.SelectedGroup?.Name}」と明細{group?.Details.Count}件を削除しますか？" +
+                    (kind == ReceiptEditorConfirmation.RemoveCategoryWithUnapplied ? "未反映の明細入力も破棄します。" : ""),
                 PrimaryButtonText = "削除",
                 CloseButtonText = "キャンセル"
             };
         var choice = await ShowConfirmationAsync(dialog);
-        if (!ReferenceEquals(model, ViewModel) || model.IsReadOnly)
+        if (!ReferenceEquals(model, ViewModel) || (model.IsReadOnly &&
+            !(readOnly && model.CanInspectRows && kind == ReceiptEditorConfirmation.UnappliedDetail)))
             return ReceiptDraftChoice.Stay;
-        return choice switch
-        {
-            ContentDialogResult.Primary => ReceiptDraftChoice.ApplyAndMove,
-            ContentDialogResult.Secondary => ReceiptDraftChoice.DiscardAndMove,
-            _ => ReceiptDraftChoice.Stay
-        };
+        return choice == ContentDialogResult.Primary ? ReceiptDraftChoice.DiscardAndMove : ReceiptDraftChoice.Stay;
     }
     public async Task<bool> TryLeaveAsync()
     {
-        if (leaving || HasDialog || ViewModel?.IsTransitioning == true)
+        if (leaving || HasDialog || ViewModel is { IsTransitioning: true } or { IsSending: true } or { IsReloadingConflict: true })
             return false;
         if (ViewModel is not { } model)
             return true;
@@ -87,16 +84,28 @@ public sealed partial class ReceiptEditorPage
         SuppressCompletion(true);
         try
         {
+            if (model.HasUnknownWrite)
+                return await ShowConfirmationAsync(new ContentDialog
+                {
+                    Title = "結果未確認の操作があります",
+                    Content = "保存結果を確認できていません。離れてもサーバー側の処理は取り消されません。",
+                    PrimaryButtonText = "結果未確認のまま離れる",
+                    CloseButtonText = "結果の確認に戻る"
+                }) == ContentDialogResult.Primary;
             if (!NeedsLeaveConfirmation)
                 return true;
+            var writable = !model.IsReadOnly;
             var choice = await ShowConfirmationAsync(new ContentDialog
             {
                 Title = "未保存の内容があります",
-                Content = "保存はまだ利用できません。入力内容を破棄して移動しますか？",
-                PrimaryButtonText = model.IsReadOnly ? "破棄して閉じる" : "破棄して移動",
+                Content = writable ? "入力内容を保存して移動しますか？" : "入力内容を破棄して閉じますか？",
+                PrimaryButtonText = writable ? "保存して移動" : "破棄して閉じる",
+                SecondaryButtonText = writable ? "破棄して移動" : "",
                 CloseButtonText = "編集に戻る"
             });
-            return choice == ContentDialogResult.Primary && ReferenceEquals(model, ViewModel) && !model.AwaitingLogin;
+            if (choice == ContentDialogResult.None || !ReferenceEquals(model, ViewModel) || model.AwaitingLogin)
+                return false;
+            return choice != ContentDialogResult.Primary || !writable || await SaveReceiptAsync(false);
         }
         finally
         {
@@ -166,6 +175,11 @@ public sealed partial class ReceiptEditorPage
         var loaded = await load;
         if (!Current())
             return;
+        if (loaded && model.ReturnToListOnMissing && ReturnRequested is { } back)
+        {
+            await back(true);
+            return;
+        }
         if (loaded)
             RefreshMasters();
         RefreshRecovery();
@@ -237,13 +251,16 @@ public sealed partial class ReceiptEditorPage
         if (ViewModel is not { } model)
             return;
         ViewModel = null;
-        model.ConfirmationRequested -= ConfirmAsync;
         ModelChanged(model, null);
         Bindings.StopTracking();
         model.Discard();
         confirmation?.Hide();
         Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
         IsCancellationTarget = null;
+        ReturnRequested = null;
+        RetryMastersRequested = CategoryUnavailable = null;
+        AuthenticationRequired = null;
+        Saved = null;
         position = null;
         Clear();
     }

@@ -11,6 +11,22 @@ namespace Monetail.Api.Tests;
 public sealed partial class ReceiptWriteApiTests
 {
     [Fact]
+    public async Task ReplacingDetailsInTheSameCategoryKeepsItsGroupId()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        var original = await f.Get(id);
+        var update = f.Update(original);
+        Line(update).Remove("detailId");
+        await f.Call("PUT", update, 204, "/" + id);
+        var saved = await f.Get(id);
+        Assert.Single(saved["groups"]!.AsArray());
+        Assert.Single(Group(saved)["details"]!.AsArray());
+        Assert.True(JsonNode.DeepEquals(Group(original)["groupId"], Group(saved)["groupId"]));
+        Assert.NotEqual(Line(original)["detailId"]!.GetValue<string>(), Line(saved)["detailId"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task ForbiddenReceiptDoesNotDisclosePermissionIdentifiers()
     {
         await using var f = await RecordApiFixture.Create(); f.Role("Editor", f.Other);

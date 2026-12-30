@@ -23,6 +23,18 @@ public static class DateTimeInput
     public static TimeOnly? NormalizeTime(string text, bool allowEmpty) =>
         ReadTime(NormalizeCharacters(text)) ?? (allowEmpty ? null : TimeOnly.MinValue);
 
+    public static bool TryNormalizeTime(string text, bool allowEmpty, out TimeOnly? value)
+    {
+        var normalized = NormalizeCharacters(text);
+        if (normalized.Length == 0)
+        {
+            value = allowEmpty ? null : TimeOnly.MinValue;
+            return true;
+        }
+        value = ReadTime(normalized);
+        return value.HasValue;
+    }
+
     public static string FormatDate(DateOnly? value) => value?.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) ?? "";
     public static string FormatTime(TimeOnly? value) => value?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
 

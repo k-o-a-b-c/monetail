@@ -64,6 +64,8 @@ public sealed partial class ReceiptListViewModel(
         return ReadAsync(false, token);
     }
 
+    public Task ShowDeletedAsync(CancellationToken token = default) => StartReadAsync(search.Receipts.Query(), token);
+
     public Task ShowSavedAsync(Guid receiptId, CancellationToken token = default) =>
         ReadSavedMonthAsync(search.Receipts.Query(), receiptId, token);
 

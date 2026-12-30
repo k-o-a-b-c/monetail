@@ -139,7 +139,8 @@ public sealed partial class ReceiptEditorPage
     private async void RemoveReceiptCategory(object sender, RoutedEventArgs args) => await ChangeSelectionAsync(new(ReceiptTransitionKind.RemoveGroup));
     private async Task ChangeSelectionAsync(ReceiptEditTransition target)
     {
-        if (ReadOnly || rendering || ViewModel is not { IsDialogOpen: false, IsTransitioning: false } model)
+        if (rendering || ViewModel is not { IsDialogOpen: false, IsTransitioning: false } model ||
+            ReadOnly && !(model.CanInspectRows && target.Kind is ReceiptTransitionKind.SelectGroup or ReceiptTransitionKind.SelectDetail))
             return;
         Synchronize();
         await model.TransitionCommand.ExecuteAsync(target);
@@ -157,7 +158,7 @@ public sealed partial class ReceiptEditorPage
             var value = input?.Values;
             foreach (var control in new Control[] { ReceiptItemName, ReceiptItemPrice, ReceiptItemQuantity, ReceiptItemDiscount,
                 ReceiptItemRateDiscount, ReceiptItemTax, ReceiptItemExpense, ReceiptItemOccurrence, ReceiptItemMemo })
-                control.IsEnabled = input is not null;
+                control.IsEnabled = input is not null && (control is TextBox || !ReadOnly);
             ReceiptItemName.Text = value?.Name ?? "";
             ReceiptItemPrice.Text = input?.UnitPrice ?? "";
             ReceiptItemQuantity.Text = input?.Quantity ?? "";
@@ -367,11 +368,7 @@ public sealed partial class ReceiptEditorPage
     {
         if (args.Key != VirtualKey.Enter || receiptEditorKeyboard.IsComposing || ReceiptItemTax.IsDropDownOpen || ReceiptItemExpense.IsDropDownOpen || ReceiptItemOccurrence.IsDropDownOpen)
             return;
-        if (ReceiptModifier(VirtualKey.Control))
-        {
-            args.Handled = true;
-            return;
-        }
+        if (ReceiptModifier(VirtualKey.Control)) return; // 共通のCtrl+Enterで全体を検証・保存する。
         if (ReceiptModifier(VirtualKey.Menu))
         {
             args.Handled = true;
