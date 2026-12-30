@@ -47,12 +47,12 @@ public sealed partial class TransferListViewModel(
         TransferRequestException { StatusCode: HttpStatusCode.ServiceUnavailable } => "サーバーが一時的に利用できません。",
         TransferRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "操作回数の上限に達しました。しばらく待って再試行してください。",
         PeopleRequestException or PaymentMethodRequestException => "マスタ情報を取得できませんでした。参加状態と権限を確認してください。",
-        _ => "振替を取得できませんでした"
+        _ => RecordReadError.Describe(Failure)
     };
     internal TransferListQuery? Conditions { get; private set; }
     protected override bool HasQuery => Conditions is not null;
     public Task StartAsync(TransferListQuery query, CancellationToken token = default, bool keepSelection = false) =>
-        FailedSavedTarget is Guid id && query == Conditions
+        PendingSavedTarget is Guid id && query == Conditions
             ? ReadSavedMonthAsync(query, id, token)
             : StartReadAsync(query, token, keepSelection && query == Conditions ? SelectedTransferId ?? SelectionAfterLoad : null);
 
@@ -74,7 +74,7 @@ public sealed partial class TransferListViewModel(
         return StartReadAsync(query, token, id, showSaved: true);
     }
 
-    protected override TransferListItem? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row.TransferId == id);
+    protected override Guid RowId(TransferListItem row) => row.TransferId;
     protected override async Task<CursorPage<TransferListItem>> LoadPageAsync(string? cursor, CancellationToken token)
     {
         var query = Conditions!;

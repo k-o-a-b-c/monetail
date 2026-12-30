@@ -234,6 +234,7 @@ public sealed class TransferSavedListTests
         Assert.Equal(1, receiptReads);
         Assert.Equal(failed, home.Receipts.IsInitialFailure);
         Assert.Same(error, home.Receipts.Failure);
+        Assert.Null(home.WriteNotice); // 以前からの取得失敗を今回の削除に帰属させない。
         Assert.Same(row, home.Receipts.SelectedItem);
     }
 

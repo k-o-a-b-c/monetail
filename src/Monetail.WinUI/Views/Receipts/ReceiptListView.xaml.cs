@@ -59,6 +59,10 @@ public sealed partial class ReceiptListView : UserControl
     {
         if (args.PropertyName == nameof(ReceiptListViewModel.SelectedItem))
             viewport.ShowSavedSelection(ViewModel, () => ViewModel);
+        // 全行重複だとRowsChangedは来ない。残っている既定の補充を実際の表示領域で判定する。
+        if (args.PropertyName == nameof(ReceiptListViewModel.IsLoading) &&
+            ViewModel is { IsLoading: false, HasLoaded: true, Failure: null, NextCursor: not null, AutomaticFillCount: < 2 })
+            viewport.Observe();
     }
 
     private void RowsChanged(object? sender, NotifyCollectionChangedEventArgs args) => viewport.RowsChanged(args);

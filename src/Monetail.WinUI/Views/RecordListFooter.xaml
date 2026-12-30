@@ -10,6 +10,7 @@
         </StackPanel>
         <StackPanel x:Name="NextFailure" Visibility="{x:Bind Show(State.IsContinuationFailure), Mode=OneWay, FallbackValue=Collapsed}" Spacing="8" AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'NextFailure'), Mode=OneWay}">
             <TextBlock Text="{x:Bind ErrorText, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock Text="{x:Bind State.ErrorText, Mode=OneWay}" TextWrapping="Wrap"/>
             <Button x:Name="NextRetry" Content="再試行" Command="{x:Bind State.RetryCommand, Mode=OneWay}" AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'NextRetry'), Mode=OneWay}"/>
         </StackPanel>
         <Button x:Name="Continue" Content="続きを読み込む" Visibility="{x:Bind Show(State.CanContinue), Mode=OneWay, FallbackValue=Collapsed}" Command="{x:Bind State.ContinueCommand, Mode=OneWay}" AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'Continue'), Mode=OneWay}"/>

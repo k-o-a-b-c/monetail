@@ -23,6 +23,7 @@
                        AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'Empty'), Mode=OneWay}"/>
             <StackPanel x:Name="InitialFailure" Visibility="{x:Bind Show(State.IsInitialFailure), Mode=OneWay, FallbackValue=Collapsed}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12"
                         AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'InitialFailure'), Mode=OneWay}">
+                <TextBlock Text="{x:Bind FailureTitle(Heading), Mode=OneWay}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="InitialError" Text="{x:Bind State.ErrorText, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'InitialError'), Mode=OneWay}"/>
                 <Button x:Name="InitialRetry" Content="再試行" Command="{x:Bind State.RetryCommand, Mode=OneWay}" AutomationProperties.AutomationId="{x:Bind Id(AutomationPrefix, 'InitialRetry'), Mode=OneWay}"/>
             </StackPanel>

@@ -77,5 +77,6 @@ public sealed partial class RecordListPanel : UserControl
         ((RecordListPanel)owner).Bindings.Update();
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private string Id(string prefix, string suffix) => prefix + suffix;
+    private string FailureTitle(string heading) => heading + "を取得できませんでした";
     private string RegistrationName(string heading) => heading + "の登録";
 }

@@ -48,12 +48,12 @@ public sealed partial class ReceiptListViewModel(
         ReceiptRequestException { StatusCode: HttpStatusCode.ServiceUnavailable } => "サーバーが一時的に利用できません。",
         ReceiptRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "操作回数の上限に達しました。しばらく待って再試行してください。",
         PeopleRequestException or PaymentMethodRequestException => "マスタ情報を取得できませんでした。参加状態と権限を確認してください。",
-        _ => "レシートを取得できませんでした"
+        _ => RecordReadError.Describe(Failure)
     };
     internal ReceiptListQuery? Conditions { get; private set; }
     protected override bool HasQuery => Conditions is not null;
     public Task StartAsync(ReceiptListQuery query, CancellationToken token = default, bool keepSelection = false) =>
-        FailedSavedTarget is Guid id && query == Conditions
+        PendingSavedTarget is Guid id && query == Conditions
             ? ReadSavedMonthAsync(query, id, token)
             : StartReadAsync(query, token, keepSelection && query == Conditions ? SelectedReceiptId ?? SelectionAfterLoad : null);
 
@@ -73,7 +73,7 @@ public sealed partial class ReceiptListViewModel(
         return StartReadAsync(query, token, id, showSaved: true);
     }
 
-    protected override ReceiptListItem? FindSavedItem(Guid id) => Rows.FirstOrDefault(row => row.ReceiptId == id);
+    protected override Guid RowId(ReceiptListItem row) => row.ReceiptId;
     protected override async Task<CursorPage<ReceiptListItem>> LoadPageAsync(string? cursor, CancellationToken token)
     {
         var query = Conditions!;

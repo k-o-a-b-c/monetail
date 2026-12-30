@@ -49,7 +49,12 @@
                     <TextBlock x:Name="ReceiptAppliedMonth" Text="{x:Bind ViewModel.AppliedMonth, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Bottom"/>
                 </StackPanel>
             </ScrollViewer>
-            <TextBlock x:Name="ReceiptMonthError" Text="{x:Bind ViewModel.MonthError, Mode=OneWay}" Grid.Row="1" Visibility="{x:Bind ErrorVisible(ViewModel.MonthError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
+            <StackPanel Grid.Row="1" Spacing="8">
+                <TextBlock x:Name="ReceiptMonthError" Text="{x:Bind ViewModel.MonthError, Mode=OneWay}" Visibility="{x:Bind ErrorVisible(ViewModel.MonthError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
+                <InfoBar x:Name="RecordWriteNotice" IsOpen="{x:Bind HasWriteNotice(ViewModel.WriteNotice), Mode=OneWay, FallbackValue=False}"
+                         Visibility="{x:Bind ErrorVisible(ViewModel.WriteNotice), Mode=OneWay, FallbackValue=Collapsed}" Message="{x:Bind ViewModel.WriteNotice, Mode=OneWay}"
+                         IsClosable="False" Severity="Warning" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="RecordWriteNotice"/>
+            </StackPanel>
         </Grid>
         <Grid x:Name="RecordContent" Grid.Row="1" SizeChanged="LayoutSizeChanged">
             <Grid.ColumnDefinitions>

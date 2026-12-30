@@ -39,6 +39,10 @@ public partial class App
                 TraceInvocation($"participantRecoveryAttempt={attempt}; phase=passed");
             }
         }),
+        new("record-home-write-recovery", "existing", () => CheckRecordWriteRecovery(repeatSave: false)),
+        new("record-home-repeat-save", "existing", () => CheckRecordWriteRecovery(repeatSave: true)),
+        new("record-home-master-failure", "existing", CheckRecordMasterFailure),
+        new("record-page-overlap", "existing", CheckRecordPageOverlap),
         new("record-home-layout", "existing", CheckRecordHomeLayout),
         new("management-mvvm", "existing", CheckManagementMvvm),
         new("management-ledger-switch", "existing", CheckManagementLedgerSwitch),

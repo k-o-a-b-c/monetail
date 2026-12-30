@@ -386,6 +386,34 @@ public sealed partial class LedgerClientTests
     }
 
     [Theory]
+    [InlineData("people", false)]
+    [InlineData("people", true)]
+    [InlineData("payment-methods", false)]
+    [InlineData("payment-methods", true)]
+    public async Task HomeMasterGetPreservesTransportCauseAndDoesNotRetry(string master, bool timeout)
+    {
+        using var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Json(First);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/" + master, StringComparison.Ordinal))
+            {
+                if (timeout)
+                    throw new TaskCanceledException();
+                throw new HttpRequestException();
+            }
+            Assert.EndsWith("/people", request.RequestUri.AbsolutePath);
+            return Json(new PeopleInfo([], Guid.NewGuid()));
+        });
+        await fixture.Api.OpenLedgerAsync(First.LedgerId);
+        var error = await Assert.ThrowsAsync<ApiConnectionException>(() => fixture.Api.LoadTransferMastersAsync(First.LedgerId, default));
+        Assert.True(timeout ? error.InnerException is OperationCanceledException : error.InnerException is HttpRequestException);
+        Assert.Equal(master == "people" ? 2 : 3, fixture.Requests.Count);
+        Assert.EndsWith("/" + master, fixture.Requests[^1].Path);
+        Assert.Equal(new PeoplePermissions(First.Role, First.MyPersonId), fixture.Api.LedgerPermissions(First.LedgerId));
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
     public async Task MalformedNotFoundDuringPermissionConfirmationRemainsUnknown(HttpStatusCode denial)
