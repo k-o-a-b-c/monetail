@@ -406,17 +406,44 @@ public partial class App
                 "狭幅では時刻と仮登録を別の行に表示する");
         }
         await ActivateReceiptInputWindowAsync();
-        await Settle();
-        await FocusTransferControl(input);
-        scroll.UpdateLayout();
-        if (!receipt)
+        if (receipt)
         {
-            // 振替ではフォーカス移動の自動スクロールと異なる位置を確定させる。
-            var target = Math.Min(20, scroll.ScrollableHeight);
-            scroll.ChangeView(null, target, null, true);
-            await Wait(() => Math.Abs(target - scroll.VerticalOffset) < 1);
+            await Settle();
+            await FocusTransferControl(input);
+            scroll.UpdateLayout();
+            input.Select(2, 3);
         }
-        input.Select(2, 3);
+        else
+        {
+            // 振替欄が収まる既定サイズではなく、金額欄へ移動する実スクロールがある配置で試す。
+            currentWindow.AppWindow.ResizeClient(new SizeInt32(700, 480));
+            await Wait(() => root.ActualHeight > 100 && root.ActualHeight * root.XamlRoot.RasterizationScale <= 481 &&
+                scroll.ViewportHeight > 0 && scroll.ScrollableHeight > 50);
+            double Top() => input.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y;
+            bool EntireInputVisible() => Top() >= -1 && Top() + input.ActualHeight <= scroll.ViewportHeight + 1;
+            var needsFocusScroll = !EntireInputVisible();
+            var settled = false;
+            void Changed(object _, ScrollViewerViewChangedEventArgs args) => settled = !args.IsIntermediate;
+            scroll.ViewChanged += Changed;
+            try
+            {
+                await FocusTransferControl(input);
+                input.Select(2, 3);
+                scroll.UpdateLayout();
+                await Wait(() => (!needsFocusScroll || settled) && EntireInputVisible() && input.SelectedText == "345");
+                // フォーカス/文字選択による自動スクロールの後に、欄が完全に見えたままの別の位置へ動かす。
+                var top = scroll.VerticalOffset + Top();
+                var min = Math.Max(2, top + input.ActualHeight - scroll.ViewportHeight + 4);
+                var max = Math.Min(scroll.ScrollableHeight - 1, top - 4);
+                if (max - min < 8)
+                    throw new InvalidOperationException($"金額欄を保持できるスクロール範囲が不足: {min}..{max}, viewport={scroll.ViewportHeight}");
+                var target = Math.Round(scroll.VerticalOffset < (min + max) / 2 ? max : min);
+                settled = false;
+                scroll.ChangeView(null, target, null, true);
+                await Wait(() => settled && Math.Abs(target - scroll.VerticalOffset) < 1 && EntireInputVisible());
+            }
+            finally { scroll.ViewChanged -= Changed; }
+        }
         var offset = scroll.VerticalOffset;
 
         await ExpireReceiptLogin(fixture);
@@ -490,7 +517,8 @@ public partial class App
         var content = scroll.Content as FrameworkElement;
 
         bool Matches() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) &&
-            input.SelectionStart == 2 && input.SelectionLength == 3 && Math.Abs(offset - scroll.VerticalOffset) < 1;
+            input.SelectionStart == 2 && input.SelectionLength == 3 && (receipt || input.Text == "123456" && input.SelectedText == "345") &&
+            Math.Abs(offset - scroll.VerticalOffset) < 1;
 
         void Record(string reason)
         {

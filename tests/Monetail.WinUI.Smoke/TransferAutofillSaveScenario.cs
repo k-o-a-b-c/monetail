@@ -108,6 +108,11 @@ public partial class App
                     await Until(() => save.IsEnabled && editor.Draft.From.Source == TransferSelectionSource.Manual &&
                         editor.Draft.To.Source == TransferSelectionSource.Manual);
                     await FocusTransferControl(amount);
+                    if (result == HttpStatusCode.Unauthorized)
+                    {
+                        amount.Select(1, 2);
+                        Check(amount.Text == "1200" && amount.SelectedText == "20", "401の前は編集中の金額の中央2文字を選択");
+                    }
                 }
                 // 即時保存では最後の1文字とCtrl+Enterの間でUIターンを挟まない。
                 SendReceiptKey(0x0D, 0x11);
@@ -123,6 +128,8 @@ public partial class App
                     await Until(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
                     status = HttpStatusCode.OK;
                     await CompleteTransferLogin(fixture, root);
+                    await Until(() => ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), amount) &&
+                        amount.Text == "1200" && amount.SelectionStart == 1 && amount.SelectionLength == 2 && amount.SelectedText == "20");
                     Check(currentGets == preGets + 1 && server.Writes.Count == before && ReferenceEquals(editor, TransferEditing) &&
                         editor.Draft.Name == "7" && editor.Draft.From.PaymentMethodId == masters.OtherActiveId &&
                         editor.Draft.To.PaymentMethodId == manualTo && TransferView.ViewModel!.PendingRequest is null,

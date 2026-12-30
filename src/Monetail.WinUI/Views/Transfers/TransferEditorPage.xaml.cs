@@ -530,7 +530,8 @@ public sealed partial class TransferEditorPage : Page
     }
     private void TransferAmountLostFocus(object sender, RoutedEventArgs args)
     {
-        if (!TransferFrozen && !transferRestoringRecoveryView)
+        // 補完待ちの一時無効化は利用者の欄確定ではない。401復帰用の選択位置もずらさない。
+        if (!TransferFrozen && !transferRestoringRecoveryView && ViewModel?.IsPreparingSave == false)
             FormatTransferAmount("N0");
     }
     private void FormatTransferAmount(string format)
