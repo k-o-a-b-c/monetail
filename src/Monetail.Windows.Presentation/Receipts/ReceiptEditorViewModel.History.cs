@@ -1,10 +1,10 @@
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Monetail.Domain.Ledgers;
 using Monetail.Domain.Text;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Records;
 
 namespace Monetail.Windows.Presentation.Receipts;
 
