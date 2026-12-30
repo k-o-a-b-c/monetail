@@ -1,4 +1,6 @@
 using Monetail.Domain.Receipts;
+using Monetail.Domain.Ledgers;
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Presentation.Records;
@@ -33,6 +35,18 @@ public sealed partial class ReceiptEditorViewModel
             ? await context.Api.GetReceiptAsync(ledger, receiptId, token)
             : await context.Api.ReloadReceiptAsync(ledger, receiptId, token, onDenial);
         var taxes = await context.Api.LoadReceiptMastersAsync(ledger, token);
+        // 最新レシートだけが先に新しい支払方法を参照することがある。欠落を所有権喪失と判定しない。
+        bool NeedsOwner() => info is not null && context.Api.LedgerPermissions(ledger) is { CurrentRole: LedgerRole.Editor, MyPersonId: not null } &&
+            !(context.Api.CachedPayments(ledger)?.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == info.PaymentMethodId) is { } payment &&
+                context.Api.CachedPeople(ledger)?.People.Any(p => p.PersonId == payment.OwnerPersonId) == true);
+        if (NeedsOwner())
+        {
+            await context.Api.ListPeopleAsync(ledger, token);
+            token.ThrowIfCancellationRequested();
+            await context.Api.ListPaymentMethodsAsync(ledger, token);
+            if (NeedsOwner())
+                throw new ApiConnectionException();
+        }
         token.ThrowIfCancellationRequested();
         ReceiptEditorViewModel? model = null;
         ReceiptCategoryDefaults Defaults(Guid category, DateTime? date)

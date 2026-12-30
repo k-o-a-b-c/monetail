@@ -166,6 +166,76 @@ public sealed class ReceiptEditorWriteTests
         Assert.Equal(0, f.PermissionReads);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Confirmed401KeepsOriginalWriteButDoesNotSendDuringLogin(bool previouslyUnknown)
+    {
+        var calls = 0;
+        using var f = new ManagementTestContext(_ =>
+            previouslyUnknown && ++calls == 1 ? throw new IOException("synthetic") : new(HttpStatusCode.Unauthorized))
+        { RejectPermissionAuthentication = true };
+        var model = Edit(f);
+        model.AuthenticationRequired += model.SuspendForAuthentication;
+        model.PrepareDeleteWrite(f.Context.LedgerId);
+        var request = model.PendingRequest;
+        if (previouslyUnknown)
+            await model.SendPendingAsync();
+        await model.SendPendingAsync();
+        Assert.True(model.AwaitingLogin);
+        Assert.Equal(previouslyUnknown, model.HasUnknownWrite);
+        Assert.Same(request, model.PendingRequest);
+        Assert.False(model.CanRetryPendingWrite);
+        Assert.False(model.CanDelete);
+        var attempts = f.Requests.Count;
+        Assert.Null((await model.SendPendingAsync()).Completion);
+        Assert.Equal(attempts, f.Requests.Count);
+        Assert.Equal(0, f.PermissionReads);
+    }
+
+    [Theory]
+    [InlineData(422)]
+    [InlineData(429)]
+    [InlineData(415)]
+    [InlineData(413)]
+    [InlineData(503)]
+    public async Task RefusalOnReplayDoesNotClaimThatThePreviousWriteFailed(int code)
+    {
+        var calls = 0;
+        using var f = new ManagementTestContext(_ => ++calls == 1 ? throw new IOException("synthetic") : code switch
+        {
+            422 => new(HttpStatusCode.UnprocessableEntity) { Content = JsonContent.Create(new
+            {
+                type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#request_conflict",
+                status = 422, title = "要求競合", detail = "確認してください。"
+            }, new("application/problem+json")) },
+            503 => ManagementTestContext.StoreUnavailable(),
+            _ => new((HttpStatusCode)code)
+        });
+        var model = Edit(f);
+        model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
+        var original = model.PendingRequest;
+        await model.SendPendingAsync();
+        await model.SendPendingAsync();
+        Assert.True(model.IsReadOnly);
+        Assert.False(model.CanDelete);
+        Assert.False(model.CanLoadLatest);
+        Assert.Equal(2, f.Requests.Count);
+        Assert.Equal(f.Requests[0], f.Requests[1]);
+        Assert.Equal(code != 422 && code != 413, model.CanRetryPendingWrite);
+        if (code == 422)
+        {
+            Assert.Null(model.PendingRequest);
+            Assert.Contains("前回の保存結果を確認できません", model.NoticeMessage);
+        }
+        else
+        {
+            Assert.Same(original, model.PendingRequest);
+            Assert.True(model.HasUnknownWrite);
+            Assert.Contains("未確認", model.NoticeMessage);
+        }
+    }
+
     [Fact]
     public async Task OversizeRejectsSameBodyButAllowsASmallerNewSave()
     {
@@ -175,7 +245,6 @@ public sealed class ReceiptEditorWriteTests
         model.PrepareWrite(f.Context.LedgerId, model.PrepareSave(false));
         var original = model.PendingRequest!;
         await model.SendPendingAsync();
-        model.Calculate(DateOnly.FromDateTime(At), true);
         Assert.Null(model.PendingRequest);
         Assert.False(model.CanSave);
         Assert.Throws<ReceiptInputException>(() => model.PrepareSave(false));

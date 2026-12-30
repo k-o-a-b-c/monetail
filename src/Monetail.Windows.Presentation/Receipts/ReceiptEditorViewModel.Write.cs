@@ -158,6 +158,7 @@ public sealed partial class ReceiptEditorViewModel
             return default;
         var api = context.Api;
         bool Current() => ReferenceEquals(Context, context) && ReferenceEquals(context.Api, api) && ReferenceEquals(PendingRequest, request);
+        var recheckCapacity = false;
         IsSending = true;
         ShowNotice("");
         Refresh();
@@ -186,7 +187,10 @@ public sealed partial class ReceiptEditorViewModel
         catch (ReceiptRequestException error)
         {
             if (Current())
+            {
+                recheckCapacity = error.StatusCode == HttpStatusCode.RequestEntityTooLarge;
                 return RejectWrite(request, error);
+            }
         }
         catch (Exception error) when (error is ReceiptWriteUncertainException or ApiConnectionException or HttpRequestException or IOException or OperationCanceledException)
         {
@@ -200,7 +204,11 @@ public sealed partial class ReceiptEditorViewModel
         {
             IsSending = false;
             if (ReferenceEquals(Context, context))
+            {
+                if (recheckCapacity && !IsReadOnly)
+                    Calculate(ConfirmedDate, !timeInvalid && !IntervalInvalid);
                 Refresh();
+            }
         }
         return default;
     }
