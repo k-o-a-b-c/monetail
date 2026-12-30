@@ -111,7 +111,7 @@ public sealed partial class ReceiptEditorPage : Page
         model.RebuildGroups();
         model.LoadDetailInput();
         model.RebuildDetails();
-        RefreshMasters(false);
+        RefreshMasters();
         RenderReceiptGroups();
         RefreshRecovery();
     }
@@ -140,7 +140,7 @@ public sealed partial class ReceiptEditorPage : Page
             ReceiptTaxFloor.IsChecked == true ? TaxRoundingMode.Floor : ReceiptTaxHalfUp.IsChecked == true ? TaxRoundingMode.HalfUp : null,
             ReceiptInterval.Text, Choice(ReceiptUnit), ReceiptProvisional.IsChecked == true);
         if (changed)
-            RefreshMasters(false);
+            RefreshMasters();
         RefreshReceiptTaxChoices();
         RefreshReceiptCalculation();
     }

@@ -131,15 +131,15 @@ public partial class App
         Find<TextBox>(root, "TransferAmount").Text = "1000"; await Wait(() => Find<Button>(root, "TransferSave").IsEnabled);
         await FocusTransferControl(Find<TextBox>(root, "TransferAmount"));
     }
-    private async Task DoubleClickTransfer(FrameworkElement root)
+    private async Task DoubleClickRecordRow(FrameworkElement root, string listName)
     {
-        var editorWindow = window ?? throw new InvalidOperationException("振替一覧のWindowがありません。");
+        var editorWindow = window ?? throw new InvalidOperationException("記録一覧のWindowがありません。");
         // 連続生成したWindowはOSにより位置がずれる。実マウスを送る前に画面内へ配置する。
         var area = DisplayArea.GetFromWindowId(editorWindow.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        TraceInvocation($"transferDoubleClick: position={editorWindow.AppWindow.Position.X},{editorWindow.AppWindow.Position.Y}; workArea={area.X},{area.Y},{area.Width},{area.Height}");
+        TraceInvocation($"{listName}DoubleClick: position={editorWindow.AppWindow.Position.X},{editorWindow.AppWindow.Position.Y}; workArea={area.X},{area.Y},{area.Width},{area.Height}");
         editorWindow.AppWindow.Move(new PointInt32(area.X, area.Y));
         await Wait(() => editorWindow.AppWindow.Position.X == area.X && editorWindow.AppWindow.Position.Y == area.Y);
-        var list = Find<ListView>(root, "TransferList"); list.ScrollIntoView(list.SelectedItem);
+        var list = Find<ListView>(root, listName); list.ScrollIntoView(list.SelectedItem);
         await Wait(() => list.ContainerFromItem(list.SelectedItem) is FrameworkElement { IsLoaded: true, ActualWidth: > 0 });
         var item = (FrameworkElement)list.ContainerFromItem(list.SelectedItem);
         var label = All(item).OfType<TextBlock>().First(t => t.ActualWidth > 0);
@@ -150,8 +150,8 @@ public partial class App
         var logical = label.TransformToVisual(root).TransformPoint(new(label.ActualWidth / 2, Math.Min(2, label.ActualHeight / 2))); var scale = root.XamlRoot.RasterizationScale;
         var point = new ReceiptScreenPoint { X = (int)Math.Round(logical.X * scale), Y = (int)Math.Round(logical.Y * scale) };
         if (!ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(editorWindow), ref point)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        TraceInvocation($"transferDoubleClick: point={point.X},{point.Y}; scale={scale}");
-        if (point.X < area.X || point.Y < area.Y || point.X >= area.X + area.Width || point.Y >= area.Y + area.Height) throw new InvalidOperationException("振替のクリック対象が画面外です。");
+        TraceInvocation($"{listName}DoubleClick: point={point.X},{point.Y}; scale={scale}");
+        if (point.X < area.X || point.Y < area.Y || point.X >= area.X + area.Width || point.Y >= area.Y + area.Height) throw new InvalidOperationException("記録のクリック対象が画面外です。");
         if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
         await Task.Delay(80);
         var hit = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(logical, root).FirstOrDefault();
@@ -282,7 +282,7 @@ public partial class App
         Find<ListView>(root, "TransferList").SelectedIndex = 0;
         await Settle();
         Check(server.Details == 0, "振替の単一選択は詳細GETしない");
-        await DoubleClickTransfer(root);
+        await DoubleClickRecordRow(root, "TransferList");
         await Wait(() => TransferEditing is not null && Find<Button>(root, "TransferSave").IsLoaded);
         Check(server.Details == 1, "振替行の実ダブルクリックは詳細GETを1回だけ実行する");
         Check(!TransferEditing!.HasUnsavedChanges && TransferEditing.Revision == saved.Revision && Equals(Find<Button>(root, "TransferSave").Content, "更新"), "既存編集はID・版・保存値と更新操作を復元");

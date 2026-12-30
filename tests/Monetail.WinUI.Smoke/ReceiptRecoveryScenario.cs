@@ -169,6 +169,12 @@ public partial class App
         Check(price.IsReadOnly && price.IsEnabled && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput) && input is ReceiptDetailInput { HasChanges: true } &&
             Find<InfoBar>(root, "ReceiptRecoveryNotice").Message == "マスタ情報を取得できませんでした" && Find<Button>(root, "ReceiptMasterRetry").Visibility == Visibility.Visible,
             $"マスタ失敗は空データに置き換えず入力をコピー可能なreadonlyで保持し手動再試行を示す: recovery={ReceiptRecoveryMessage}; readonly={price.IsReadOnly}; enabled={price.IsEnabled}; sameEditor={ReferenceEquals(editor, ReceiptEditing)}; sameInput={ReferenceEquals(input, ReceiptView.ViewModel?.DetailInput)}; notice={Find<InfoBar>(root, "ReceiptRecoveryNotice").Message}; retry={Find<Button>(root, "ReceiptMasterRetry").Visibility}");
+        Check(Find<ListView>(root, "ReceiptCategories").Items.OfType<ReceiptCategoryRow>()
+                .Any(row => row.CategoryId == server.Categories.Rows[0].CategoryId && !row.Name.Contains("要修正")) &&
+            editor.SelectedGroup?.CategoryId == server.Categories.Rows[0].CategoryId &&
+            editor.SelectedGroup?.Details.Single().Values.PersonIds.SequenceEqual(new[] { server.Payments.Mine }) == true &&
+            editor.Header.PaymentMethodId == server.Payments.ActiveId && server.Writes == 0,
+            "科目の再取得失敗を削除や期間外とみなさず、元の科目・明細人物・支払方法を保持する");
         var before = editor.SelectedGroup?.Details.Count;
         global::Windows.ApplicationModel.DataTransfer.Clipboard.Clear();
         await FocusTransferControl(price);

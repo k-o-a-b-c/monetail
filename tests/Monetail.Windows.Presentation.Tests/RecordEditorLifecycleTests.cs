@@ -734,6 +734,84 @@ public sealed class RecordEditorLifecycleTests
         Assert.Null(model.DetailInput);
     }
 
+    [Theory]
+    [InlineData(false, "category", "groups[1].categoryId")]
+    [InlineData(true, "category", "groups[1].categoryId")]
+    [InlineData(false, "person", "groups[1].details[0].personIds[0]")]
+    [InlineData(true, "person", "groups[1].details[0].personIds[0]")]
+    [InlineData(false, "tax", "groups[1].details[0].taxRate")]
+    [InlineData(true, "tax", "groups[1].details[0].taxRate")]
+    public async Task OpenedReceiptChecksUnselectedRowsWithoutChangingSelectionOrRevision(
+        bool existing, string expiring, string field)
+    {
+        using var f = new Fixture();
+        var extraCategory = Guid.NewGuid();
+        var end = new DateOnly(2026, 11, 22);
+        var saved = new ReceiptInfo(Guid.NewGuid(), end.ToDateTime(TimeOnly.MinValue), "店", null, f.From, false,
+            TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, null, null, null, Guid.NewGuid(),
+            [new(Guid.NewGuid(), f.Category, null,
+                [new(Guid.NewGuid(), 0, "選択行", 100, 1, 0, 0m, null, ExpenseType.Variable, OccurrenceType.Irregular, null, [])])]);
+        f.ReceiptRead = path => path switch
+        {
+            _ when path.EndsWith($"/receipts/{saved.ReceiptId:D}") => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(ReceiptJson.Serialize(saved)) { Headers = { ContentType = new("application/json") } }
+            },
+            _ when path.EndsWith("/categories") => Fixture.Json(new CategoriesInfo([
+                new(f.Category, "通常", IncomeExpenseKind.Expense, "Exempt", null, null, Guid.NewGuid()),
+                new(extraCategory, "別科目", IncomeExpenseKind.Expense, "Exempt", null, expiring == "category" ? end : null, Guid.NewGuid())
+            ], Guid.NewGuid())),
+            _ when path.EndsWith("/people") => Fixture.Json(new PeopleInfo([
+                new(f.Person, "所有者", null, null, Guid.NewGuid()), new(f.OtherPerson, "対象人物", null, end, Guid.NewGuid())
+            ], Guid.NewGuid())),
+            "/tax-rates" => Fixture.Json(new { rates = new[] { new { taxCategoryCode = "Standard", validFrom = end, validTo = end, rate = "0" } } }),
+            _ => null
+        };
+
+        var model = await ReceiptEditorViewModel.OpenAsync(f.Context, existing ? saved.ReceiptId : null, default);
+        var editor = model.Editor;
+        var kind = existing ? ReceiptSaveKind.Update : ReceiptSaveKind.Register;
+        var reads = f.Reads.Count;
+        var permissionReads = f.PermissionReads;
+        void SetDay(string day) => model.UpdateHeader(day, "00:00:00", "店", "", "", f.From,
+            TaxInclusionMode.Inclusive, TaxRoundingMode.Floor, "", null, false);
+        SetDay("2026/11/22");
+        if (!existing)
+        {
+            editor.AddCategory(f.Category);
+            editor.Draft!.Name = "選択行";
+            editor.Draft.UnitPrice = 100;
+            editor.ApplyDraft();
+        }
+        editor.AddCategory(extraCategory);
+        var target = editor.Draft!;
+        target.Name = "未選択行";
+        target.UnitPrice = 200;
+        if (expiring == "person")
+            target.PersonIds.Add(f.OtherPerson);
+        if (expiring == "tax")
+            target.Tax = ReceiptTaxSelection.Taxed(0m);
+        editor.ApplyDraft();
+
+        var selectedGroup = editor.Groups[0];
+        var selectedDetail = Assert.Single(selectedGroup.Details);
+        editor.SelectGroup(selectedGroup.Key);
+        editor.SelectDetail(selectedDetail.Key);
+        SetDay("2026/11/23");
+        Assert.Equal(field, Assert.Throws<ReceiptInputException>(() => editor.PrepareSave(kind)).Field);
+        Assert.Equal(selectedGroup.Key, editor.SelectedGroupKey);
+        Assert.Equal(selectedDetail.Key, editor.SelectedDetailKey);
+        Assert.Equal(existing ? saved.Revision : (Guid?)null, editor.Revision);
+
+        SetDay("2026/11/22");
+        var prepared = editor.PrepareSave(kind);
+        Assert.Equal(existing ? saved.Revision : (Guid?)null, prepared.Revision);
+        Assert.Equal("未選択行", Assert.Single(prepared.Snapshot.Groups[1].Details).Name);
+        Assert.Equal(reads, f.Reads.Count);
+        Assert.Equal(permissionReads, f.PermissionReads);
+        Assert.Empty(f.Writes);
+    }
+
     [Fact]
     public async Task ReceiptWithConfirmedPermissionLossStaysReadOnlyAfterAnotherLogin()
     {
@@ -832,6 +910,7 @@ public sealed class RecordEditorLifecycleTests
         internal List<string> Writes { get; } = [];
         internal Func<HttpRequestMessage, HttpResponseMessage>? Write;
         internal Func<HttpResponseMessage>? TransferGet;
+        internal Func<string, HttpResponseMessage?>? ReceiptRead;
         internal int PermissionReads;
         internal HttpStatusCode PermissionStatus = HttpStatusCode.OK;
         internal bool FailMasters;
@@ -875,6 +954,8 @@ public sealed class RecordEditorLifecycleTests
                         : ManagementTestContext.IndividualFailure(PermissionStatus);
                 }
                 Reads.Add(path);
+                if (ReceiptRead?.Invoke(path) is { } receiptResponse)
+                    return receiptResponse;
                 if (path.EndsWith($"/transfers/{Saved.TransferId:D}"))
                     return TransferGet?.Invoke() ?? Json(Saved);
                 if (FailMasters)

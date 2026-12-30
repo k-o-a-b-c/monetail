@@ -58,6 +58,7 @@ public partial class App
         new("transfer-navigation", "existing", CheckTransferNavigation),
         new("receipt-navigation", "existing", CheckReceiptNavigation),
         new("receipt-editor", "existing", CheckReceiptEditor),
+        new("receipt-master-candidates", "existing", CheckReceiptMasterCandidates),
         new("receipt-parent-selection", "existing", CheckReceiptParentSelection),
         new("receipt-editor-operations", "existing", CheckReceiptEditorOperations),
         new("receipt-editor-loading", "existing", CheckReceiptEditorLoading),

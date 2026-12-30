@@ -37,8 +37,8 @@ public sealed partial class ReceiptEditorViewModel
         {
             permissionLost |= !LedgerWriteRules.CanStartPaymentRecord(permissions.CurrentRole, permissions.MyPersonId) ||
                 (permissions.CurrentRole == LedgerRole.Editor && Editor.ReceiptId is not null &&
-                    payments?.PaymentMethods.Any(p => p.PaymentMethodId == Editor.SavedPaymentMethodId &&
-                        p.OwnerPersonId == permissions.MyPersonId) != true);
+                    payments is not null && !payments.PaymentMethods.Any(p => p.PaymentMethodId == Editor.SavedPaymentMethodId &&
+                        p.OwnerPersonId == permissions.MyPersonId));
         }
         Refresh();
     }

@@ -26,7 +26,7 @@ public sealed partial class ReceiptEditorViewModel
     public ReceiptCategoryRow[] Groups { get; private set; } = [];
     public ReceiptDetailRow[] Details { get; private set; } = [];
     private bool validationRequested;
-    private (PeopleInfo? People, PaymentMethodsInfo? Payments, CategoriesInfo? Categories, Guid? Mine) Masters => masters?.Invoke() ?? default;
+    private (PeopleInfo? People, PaymentMethodsInfo? Payments, CategoriesInfo? Categories, PeoplePermissions? Permissions) Masters => masters?.Invoke() ?? default;
     public bool IsDialogOpen => dialogOpen || availability().DialogOpen;
     public bool IsTransitioning => TransitionCommand.IsRunning;
     public bool HasUnappliedInput => DetailInput?.HasChanges == true || Editor.HasUnappliedChanges;
@@ -39,35 +39,6 @@ public sealed partial class ReceiptEditorViewModel
     public bool CanRemoveCategory => !IsReadOnly && Editor.SelectedGroup is not null;
     public string ApplyText => Editor.SelectedDetailKey is null ? "追加" : "更新";
     public bool IsIncome => Masters.Categories?.Categories.FirstOrDefault(c => c.CategoryId == Editor.SelectedGroup?.CategoryId)?.IncomeExpense == IncomeExpenseKind.Income;
-    public ReceiptPaymentChoice[] PaymentChoices()
-    {
-        var m = Masters;
-        return PaymentChoices(m.People, m.Payments, m.Mine, id => paymentName?.Invoke(id) ?? "支払方法名未取得");
-    }
-    public ReceiptPaymentChoice[] CategoryChoices(ReceiptPaymentChoice? previous, bool preserve)
-    {
-        var date = Editor.Header.TransactionAt is DateTime at ? DateOnly.FromDateTime(at) : (DateOnly?)null;
-        var choices = (Masters.Categories?.Categories ?? []).Where(c => date is DateOnly day &&
-            ValidityPeriod.Contains(day, c.ValidFrom, c.ValidTo))
-            .Select(c => new ReceiptPaymentChoice(c.CategoryId, c.Name)).ToList();
-        if (preserve && previous is { Id: Guid id } && choices.All(c => c.Id != id))
-            choices.Add(previous);
-        return choices.ToArray();
-    }
-    public bool CanAddCategory(Guid? id) => !IsReadOnly && id is Guid key && Editor.Groups.All(g => g.CategoryId != key) &&
-        Masters.Categories?.Categories.Any(c => c.CategoryId == key) == true;
-    public void RebuildGroups()
-    {
-        var categories = (Masters.Categories?.Categories ?? []).Select((category, index) => (category, index))
-            .ToDictionary(p => p.category.CategoryId);
-        Groups = Editor.Groups.OrderBy(g => categories.TryGetValue(g.CategoryId, out var entry) ? entry.index : int.MaxValue).ThenBy(g => g.CategoryId)
-            .Select(g => new ReceiptCategoryRow(g.Key, g.CategoryId, categories.GetValueOrDefault(g.CategoryId).category?.Name ?? "科目名未取得")).ToArray();
-    }
-    public void RefreshNames()
-    {
-        foreach (var row in Groups)
-            row.SetName(Masters.Categories?.Categories.FirstOrDefault(c => c.CategoryId == row.CategoryId)?.Name ?? "科目名未取得");
-    }
     public void RebuildDetails() => Details = Editor.SelectedGroup?.Details.Select(d => new ReceiptDetailRow(d)).ToArray() ?? [];
     public void Discard()
     {
@@ -223,16 +194,6 @@ public sealed partial class ReceiptEditorViewModel
     {
         if (!IsReadOnly && Editor.SelectedGroup is { } group && group.Memo != memo)
             Editor.SetGroupMemo(memo);
-    }
-    public IEnumerable<(Guid Id, string Name)> PeopleChoices()
-    {
-        var m = Masters;
-        var choices = (m.People?.People ?? []).OrderByDescending(p => p.PersonId == m.Mine)
-            .Select(p => (Id: p.PersonId, p.Name)).ToList();
-        foreach (var id in DetailInput?.Values.PersonIds ?? [])
-            if (choices.All(p => p.Id != id))
-                choices.Add((id, "人物名未取得"));
-        return choices;
     }
     public IEnumerable<(ReceiptTaxSelection Tax, string Label)> TaxChoices(DateOnly? day)
     {
