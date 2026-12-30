@@ -4,6 +4,7 @@ using Monetail.Domain.Text;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Receipts;
 using Monetail.WinUI.Input;
