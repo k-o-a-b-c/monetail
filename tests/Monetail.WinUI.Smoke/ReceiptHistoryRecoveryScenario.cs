@@ -3,7 +3,9 @@ using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Monetail.Domain.Receipts;
 using Monetail.WinUI.Input;
+using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
 
 namespace Monetail.WinUI.Smoke;
@@ -62,6 +64,10 @@ public partial class App
         }
         try
         {
+            // 日付だけでなく保存用の日時も観測するため、有効な時刻を先に入力する。
+            var time = Find<TimeInputBox>(root, "ReceiptTime");
+            await PasteSavedInput(time, "12:34:56", "12:34:56");
+            await WaitForHistory(() => editor.Header.TransactionAt is { } initial && initial.TimeOfDay == new TimeSpan(12, 34, 56));
             // IMEの実装差に依存しないよう、変換セッションだけを合成。文字列とEnterは実コントロールから渡す。
             await FocusTransferControl(shop);
             var keyboard = (FormKeyboard)ReceiptView.GetType().GetField("receiptEditorKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ReceiptView)!;
@@ -87,20 +93,28 @@ public partial class App
             await PressReceiptKey(0x0D);
             await WaitForHistory(() => fills.SequenceEqual(["到着待ち"]) && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), location));
             await SelectReceiptRadio(root, "ReceiptTaxIncluded", keyboard: true);
-            await PasteSavedInput(location, "手動入力", "手動入力");
-            location.SelectAll();
-            await PressReceiptKey(0x2E);
-            await WaitForHistory(() => string.IsNullOrEmpty(editor.Header.ShopLocation) && location.Text == "");
+            Check(ParentInput.TaxInclusionSource == ReceiptInputSource.Manual && ParentInput.CanAutofillTaxRounding,
+                "遅着応答の前に、税込の同値選択だけが手動になっている");
+            // TextBoxだけが空欄になった時点では完了ではない。各入力を業務値まで反映してから次へ進む。
+            await EnterReceiptHistoryText(root, "ReceiptShopLocation", "手動入力");
+            await EnterReceiptHistoryText(root, "ReceiptShopLocation", "");
             var date = Find<DateInputBox>(root, "ReceiptDate");
-            var tomorrow = server.Payments.Tomorrow.ToString("yyyy/MM/dd");
-            await PasteSavedInput(date, tomorrow, tomorrow);
+            var tomorrow = server.Payments.Tomorrow;
+            var dateText = tomorrow.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture);
+            await PasteSavedInput(date, dateText, dateText);
             await FocusTransferControl(memo);
+            await WaitForHistory(() => ReceiptView.ViewModel!.ConfirmedDate == tomorrow &&
+                editor.Header.TransactionAt is { } entered && DateOnly.FromDateTime(entered) == tomorrow);
             delayed.SetResult();
             await WaitForHistory(() => Find<RadioButton>(root, "ReceiptTaxHalfUp").IsChecked == true);
-            Check(Find<RadioButton>(root, "ReceiptTaxIncluded").IsChecked == true && location.Text == "" &&
-                editor.Header.PaymentMethodId is null && editor.Header.TransactionAt is { } at &&
-                DateOnly.FromDateTime(at) == server.Payments.Tomorrow && fills.Count == 1,
-                "遅着補完は手動消去・税込の同値手動選択を保護し、日付変更で失効した支払方法を適用せず、再取得もしない");
+            Check(Find<RadioButton>(root, "ReceiptTaxIncluded").IsChecked == true && editor.Header.TaxInclusionMode == TaxInclusionMode.Inclusive,
+                $"遅着補完後も手動の税込を維持する: source={ParentInput.TaxInclusionSource}, mode={editor.Header.TaxInclusionMode}");
+            Check(location.Text == "" && string.IsNullOrEmpty(editor.Header.ShopLocation),
+                $"遅着補完後も手動消去した所在地を空欄に保つ: view={location.Text}, model={editor.Header.ShopLocation}");
+            Check(editor.Header.PaymentMethodId is null && ReceiptView.ViewModel!.ConfirmedDate == tomorrow &&
+                editor.Header.TransactionAt is { } at && DateOnly.FromDateTime(at) == tomorrow,
+                $"補完適用時の翌日に失効した支払方法を選ばない: payment={editor.Header.PaymentMethodId}, date={ReceiptView.ViewModel!.ConfirmedDate}, at={editor.Header.TransactionAt}");
+            Check(fills.SequenceEqual(["到着待ち"]), "取引日や手動入力の変更では補完を再取得しない: " + string.Join(",", fills));
             await Confirm("旧店舗");
             await WaitForHistory(() => fills.Count == 2);
             await Confirm("新店舗");
