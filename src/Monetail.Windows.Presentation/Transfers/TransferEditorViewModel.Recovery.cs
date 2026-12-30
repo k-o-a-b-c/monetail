@@ -38,6 +38,7 @@ public sealed partial class TransferEditorViewModel
     }
     public void SuspendForAuthentication()
     {
+        CancelAutofill();
         CancelConflictReload();
         recovery.Cancel(RecordEditorRecovery.Phase.Login);
         dialogOpen = false;
@@ -161,6 +162,7 @@ public sealed partial class TransferEditorViewModel
 
     public void Release()
     {
+        CancelAutofill();
         CancelConflictReload();
         recovery.Cancel(RecordEditorRecovery.Phase.Ready);
         Context = null;

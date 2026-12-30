@@ -84,7 +84,7 @@ public sealed partial class TransferEditorViewModel(
     public bool ShowRetryWrite => CanRetryPendingWrite;
     public bool ShowRetryMasters => Availability.MastersFailed || !AwaitingLogin && Context is not null && Permissions is null;
     public bool ShowLoadLatest => CanReloadConflict;
-    public bool CanDelete => Editor.IsExisting && !IsFrozen;
+    public bool CanDelete => Editor.IsExisting && !IsFrozen && !IsPreparingSave;
     public bool CanRetryWrite => ShowRetryWrite && !IsSending && !Availability.DialogOpen;
     public bool CanRetryMasters => ShowRetryMasters && !Availability.MastersLoading && !Availability.DialogOpen && !IsSending && !IsReloadingConflict;
     public bool CanLoadLatest => ShowLoadLatest && !IsSending && !IsReloadingConflict && !Availability.DialogOpen;
@@ -92,7 +92,7 @@ public sealed partial class TransferEditorViewModel(
     public bool CanReuse => Editor.IsExisting && CanPrepare(true);
     private bool CanPrepare(bool reuse)
     {
-        if (IsFrozen) return false;
+        if (IsFrozen || IsPreparingSave) return false;
         try
         {
             PrepareSave(reuse);
@@ -137,7 +137,6 @@ public sealed partial class TransferEditorViewModel(
         return Editor.TryApplyAutofill(request, result);
     }
 
-    public Task<TransferAutofillInfo> AutofillAsync(TransferAutofillQuery query, CancellationToken token) => autofill(query, token);
     public void RequireAuthentication() => AuthenticationRequired?.Invoke();
     public void SetPreparingSave(bool preparing)
     {
