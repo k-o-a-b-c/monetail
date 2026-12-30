@@ -149,17 +149,16 @@ public sealed partial class TransferEditorPage : Page
         RefreshChoices();
         RefreshPresentation();
     }
-    private void SynchronizeInput(bool confirmDate = false, bool confirmTime = false)
+    private void SynchronizeInput()
     {
         if (!transferRendering && ViewModel is { } model)
-            model.UpdateInput(TransferDate.Text, TransferTime.Text, TransferAmount.Text, TransferMemo.Text, confirmDate, confirmTime);
+            model.UpdateInput(TransferDate.Text, TransferTime.Text, TransferAmount.Text, TransferMemo.Text);
     }
     private void CompleteInput()
     {
         TransferDate.TryComplete(out _);
         TransferTime.TryComplete(out _);
-        TransferDate.Description = TransferTime.Description = null;
-        SynchronizeInput(confirmDate: true, confirmTime: true);
+        SynchronizeInput();
     }
     private void RefreshChoices()
     {
@@ -505,23 +504,19 @@ public sealed partial class TransferEditorPage : Page
     {
         ViewModel?.RequireAuthentication();
     }
+    private void TransferDateTimeChanging(TextBox sender, TextBoxTextChangingEventArgs args)
+    {
+        // 形式エラーの確定・表示は共通コントロールに任せ、次の入力で旧表示を解除する。
+        sender.Description = null;
+    }
     private void TransferDateConfirmed(object sender, RoutedEventArgs args)
     {
-        // 共通コントロールの実際の離脱検証だけを採用する（取消・IME変換中は確定しない）。
-        var invalid = TransferDate.Description is not null;
-        TransferDate.Description = null;
         if (!TransferFrozen)
         {
-            SynchronizeInput(confirmDate: invalid);
+            SynchronizeInput();
             RefreshChoices();
             RefreshPresentation();
         }
-    }
-    private void TransferTimeConfirmed(object sender, RoutedEventArgs args)
-    {
-        var invalid = TransferTime.Description is not null;
-        TransferTime.Description = null;
-        SynchronizeInput(confirmTime: invalid);
     }
     private void TransferAmountFocused(object sender, RoutedEventArgs args)
     {

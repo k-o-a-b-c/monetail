@@ -219,13 +219,16 @@ public partial class App
         var editor = TransferEditing ?? throw new InvalidOperationException("振替の編集状態がありません。");
         var to = Find<ComboBox>(root, "TransferTo");
         to.SelectedItem = to.Items.Cast<Monetail.Windows.Presentation.Transfers.TransferPaymentChoice>().Single(c => c.Id == masters.ActiveId);
+        var date = Find<DateInputBox>(root, "TransferDate");
+        var time = Find<TimeInputBox>(root, "TransferTime");
         TextBlock FieldError(string name) => Find<TextBlock>(root, $"Transfer{name}Error");
-        var errors = new[] { "Date", "Time", "Name", "From", "To", "Amount", "Memo" }.Select(FieldError).ToArray();
+        var errors = new[] { "Name", "From", "To", "Amount", "Memo" }.Select(FieldError).ToArray();
         var error = FieldError("To");
         var amount = Find<TextBox>(root, "TransferAmount");
         await Wait(() => error.Visibility == Visibility.Visible && error.ActualHeight > 0);
         Check(editor.Draft.From.PaymentMethodId == masters.ActiveId && editor.Draft.To.PaymentMethodId == masters.ActiveId &&
-            error.Text == "振替元と振替先は異なる支払方法を選択してください。" && errors.All(e => ReferenceEquals(e, error) || e.Visibility == Visibility.Collapsed), "同一支払方法は選択を保持し、専用の振替先エラーだけを表示");
+            error.Text == "振替元と振替先は異なる支払方法を選択してください。" && date.Description is null && time.Description is null &&
+            errors.All(e => ReferenceEquals(e, error) || e.Visibility == Visibility.Collapsed), "同一支払方法は選択を保持し、専用の振替先エラーだけを表示");
         // Visibilityの通知時には、折り畳む前のActualHeightが残る。共通の親で再配置して各欄の実座標を確認する。
         var panel = (StackPanel)error.Parent;
         panel.UpdateLayout();
@@ -242,65 +245,77 @@ public partial class App
         to.SelectedItem = to.Items.Cast<Monetail.Windows.Presentation.Transfers.TransferPaymentChoice>().Single(c => c.Id == masters.OtherActiveId);
         await Wait(() => error.Visibility == Visibility.Collapsed && Find<Button>(root, "TransferSave").IsEnabled);
         Check(editor.Draft.From.PaymentMethodId == masters.ActiveId && editor.Draft.To.PaymentMethodId == masters.OtherActiveId && error.Text == "", "振替先の修正で専用エラーを消し、両選択と保存可否を反映");
-        var date = Find<DateInputBox>(root, "TransferDate");
-        var time = Find<TimeInputBox>(root, "TransferTime");
         var from = Find<ComboBox>(root, "TransferFrom");
+        var save = Find<Button>(root, "TransferSave");
         var selectedFrom = editor.Draft.From;
         var selectedTo = editor.Draft.To;
         var beforeFills = server.Autofills;
+        bool Focused(Control field) => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), field);
+        bool SelectionsKept() => editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo &&
+            (from.SelectedItem as TransferPaymentChoice)?.Id == selectedFrom.PaymentMethodId &&
+            (to.SelectedItem as TransferPaymentChoice)?.Id == selectedTo.PaymentMethodId;
+        string Observed() => $"focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; " +
+            $"date='{date.Text}'/{editor.Draft.TransactionDate}/{editor.Draft.UnresolvedDateText}, description='{date.Description}'; " +
+            $"time='{time.Text}'/{editor.Draft.TransactionTime}/{editor.Draft.UnresolvedTimeText}, description='{time.Description}'; " +
+            $"from={editor.Draft.From}, selected={from.SelectedItem}, expected={selectedFrom}; " +
+            $"to={editor.Draft.To}, selected={to.SelectedItem}, expected={selectedTo}; fromError='{FieldError("From").Text}'; " +
+            $"save={save.IsEnabled}, dialog={TransferView.HasDialog}, autofills={server.Autofills}/{beforeFills}, writes={server.Writes.Count}";
+        async Task Expect(string phase, Func<bool> ready,
+            [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(ready))] string? expected = null)
+        {
+            try { await Wait(ready); }
+            catch (OperationCanceledException ex) { throw new InvalidOperationException($"{phase}: 期待={expected}; 実測={Observed()}", ex); }
+            Check(ready(), phase);
+        }
+        const string dateError = "有効な日付を入力してください。", timeError = "有効な時刻を入力してください。";
         var december30 = new DateOnly(masters.Today.Year, 12, 30);
         if (december30 > masters.Today) december30 = december30.AddYears(-1);
+        await Expect("元と先を手動で選択した有効な状態から開始", () => selectedFrom.Source == TransferSelectionSource.Manual &&
+            selectedTo.Source == TransferSelectionSource.Manual && SelectionsKept() && save.IsEnabled);
         await PasteSavedInput(date, "12/30", "12/30");
-        await Wait(() => editor.Draft.UnresolvedDateText == "12/30");
-        Check(date.Text == "12/30" && FieldError("Date").Visibility == Visibility.Collapsed,
-            "月日だけの編集中は生入力のまま赤エラーを表示しない");
+        await Expect("月日だけの編集中は生入力を保持しエラーを表示しない", () => Focused(date) && date.Text == "12/30" &&
+            editor.Draft.UnresolvedDateText == date.Text && date.Description is null);
         await FocusTransferControl(time);
-        await Wait(() => editor.Draft.TransactionDate == december30 && date.Text == december30.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture));
+        await Expect("省略日付は離脱で年月日に整形", () => Focused(time) && editor.Draft.TransactionDate == december30 &&
+            date.Text == december30.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) && date.Description is null);
         await PasteSavedInput(time, "9:15", "9:15");
-        await Wait(() => editor.Draft.UnresolvedTimeText == "9:15");
-        Check(time.Text == "9:15" && FieldError("Date").Visibility == Visibility.Collapsed && FieldError("Time").Visibility == Visibility.Collapsed,
-            "正しい省略日付は離脱で整形し、時刻の省略入力にも編集中エラーを表示しない");
+        await Expect("省略時刻は入力中にエラーを表示しない", () => Focused(time) && time.Text == "9:15" &&
+            editor.Draft.UnresolvedTimeText == time.Text && time.Description is null);
         await FocusTransferControl(amount);
-        await Wait(() => editor.Draft.TransactionTime == new TimeOnly(9, 15) && time.Text == "09:15:00");
-        Check(FieldError("Time").Visibility == Visibility.Collapsed, "正しい省略時刻は離脱で秒まで整形し、エラーを出さない");
+        await Expect("省略時刻は離脱で秒まで整形", () => Focused(amount) && editor.Draft.TransactionTime == new TimeOnly(9, 15) &&
+            time.Text == "09:15:00" && time.Description is null);
         await PasteSavedInput(date, "未確定", "未確定");
-        await Wait(() => editor.Draft.UnresolvedDateText == "未確定");
-        Check(date.Text == "未確定" && FieldError("Date").Visibility == Visibility.Collapsed, "未確定の日付は入力中に赤エラーを出さない");
+        await Expect("未確定の日付は入力中にエラーを出さない", () => Focused(date) && date.Text == "未確定" &&
+            editor.Draft.UnresolvedDateText == date.Text && date.Description is null);
         await FocusTransferControl(time);
-        await Wait(() => editor.Draft.UnresolvedDateText == "未確定" && !Find<Button>(root, "TransferSave").IsEnabled);
-        Check(date.Text == "未確定" && FieldError("Date").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(FieldError("Date").Text) && editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo &&
-            (from.SelectedItem as Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)?.Id == selectedFrom.PaymentMethodId &&
-            (to.SelectedItem as Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)?.Id == selectedTo.PaymentMethodId,
-            "不正日付から離れても生入力・画面の選択・手動指定を保持する");
+        await Expect("不正日付の離脱で原文・手動選択を保持し、日付欄で理由を示す", () => Focused(time) && date.Text == "未確定" &&
+            editor.Draft.UnresolvedDateText == date.Text && Equals(date.Description, dateError) && SelectionsKept() && !save.IsEnabled);
         await PasteSavedInput(time, "不正時刻", "不正時刻");
-        await Wait(() => editor.Draft.UnresolvedTimeText == "不正時刻");
-        Check(time.Text == "不正時刻" && FieldError("Time").Visibility == Visibility.Collapsed, "未確定の時刻は入力中に赤エラーを出さない");
+        await Expect("時刻の入力中は日付だけにエラーを残す", () => Focused(time) && time.Text == "不正時刻" &&
+            editor.Draft.UnresolvedTimeText == time.Text && time.Description is null && Equals(date.Description, dateError));
         await FocusTransferControl(amount);
         await PressReceiptKey(0x0D, 0x11);
         await Settle();
-        Check(date.Text == "未確定" && time.Text == "不正時刻" && FieldError("Time").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(FieldError("Time").Text) &&
-            editor.Draft.UnresolvedTimeText == time.Text &&
-            !Find<Button>(root, "TransferSave").IsEnabled && server.Writes.Count == 0 && !TransferView.HasDialog,
-            "不正な日時ではCtrl+Enterで確認も保存も行わず、生入力を保持する");
-        var yesterday = masters.Today.AddDays(-1).ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+        await Expect("不正な日時ではCtrl+Enterで確認も保存もせず両欄の原文と理由を保持", () => Focused(amount) &&
+            date.Text == "未確定" && editor.Draft.UnresolvedDateText == date.Text && Equals(date.Description, dateError) &&
+            time.Text == "不正時刻" && editor.Draft.UnresolvedTimeText == time.Text && Equals(time.Description, timeError) &&
+            SelectionsKept() && !save.IsEnabled && server.Writes.Count == 0 && !TransferView.HasDialog);
+        var yesterday = masters.Today.AddDays(-1);
+        var ymd = yesterday.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
         await PasteSavedInput(time, "12:34:56", "12:34:56");
-        await PasteSavedInput(date, yesterday, yesterday);
+        await PasteSavedInput(date, ymd, ymd);
         await FocusTransferControl(amount);
-        await Wait(() => editor.Draft.TransactionDate == masters.Today.AddDays(-1) &&
-            from.SelectedItem is TransferPaymentChoice { CanSelect: false } blocked && blocked.Id == masters.ActiveId);
-        Check(editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo && !Find<Button>(root, "TransferSave").IsEnabled &&
-            from.SelectedItem is TransferPaymentChoice unavailable && unavailable.Name.Contains("要再選択") &&
+        await Expect("期間外の元は由来を保持して要再選択と理由を表示し、候補から外して保存を停止", () => Focused(amount) &&
+            editor.Draft.TransactionDate == yesterday && date.Description is null && time.Description is null && SelectionsKept() && !save.IsEnabled &&
+            from.SelectedItem is TransferPaymentChoice { CanSelect: false } unavailable && unavailable.Name.Contains("要再選択") &&
             FieldError("From").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(FieldError("From").Text) &&
-            to.Items.Cast<TransferPaymentChoice>().All(c => c.Id != masters.ActiveId),
-            "期間外になった元のID・由来は保持し、元先の選択可能候補から除外して保存を止める");
+            to.Items.Cast<TransferPaymentChoice>().All(c => c.Id != masters.ActiveId));
         var today = masters.Today.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
         await PasteSavedInput(date, today, today);
         await FocusTransferControl(amount);
-        await Wait(() => Find<Button>(root, "TransferSave").IsEnabled);
-        Check(errors.All(e => e.Visibility == Visibility.Collapsed) && editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo &&
-            (from.SelectedItem as Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)?.Id == masters.ActiveId &&
-            server.Autofills == beforeFills && server.Writes.Count == 0,
-            "元の日付に戻すと同じ選択で保存可能。日付だけの変更では補完GETや書込なし");
+        await Expect("元の日付なら同じ手動選択で保存可、日付変更では補完も保存もしない", () => Focused(amount) &&
+            editor.Draft.TransactionDate == masters.Today && SelectionsKept() && save.IsEnabled && errors.All(e => e.Visibility == Visibility.Collapsed) &&
+            date.Description is null && time.Description is null && server.Autofills == beforeFills && server.Writes.Count == 0);
         var memo = Find<TextBox>(root, "TransferMemo");
         await FocusTransferControl(memo);
         await Wait(() => amount.Text == "1,000");
