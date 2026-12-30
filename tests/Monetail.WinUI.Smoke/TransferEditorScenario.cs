@@ -241,7 +241,24 @@ public partial class App
         var selectedFrom = editor.Draft.From;
         var selectedTo = editor.Draft.To;
         var beforeFills = server.Autofills;
+        var december30 = new DateOnly(masters.Today.Year, 12, 30);
+        if (december30 > masters.Today) december30 = december30.AddYears(-1);
+        await PasteSavedInput(date, "12/30", "12/30");
+        await Wait(() => editor.Draft.UnresolvedDateText == "12/30");
+        Check(date.Text == "12/30" && FieldError("Date").Visibility == Visibility.Collapsed,
+            "月日だけの編集中は生入力のまま赤エラーを表示しない");
+        await FocusTransferControl(time);
+        await Wait(() => editor.Draft.TransactionDate == december30 && date.Text == december30.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture));
+        await PasteSavedInput(time, "9:15", "9:15");
+        await Wait(() => editor.Draft.UnresolvedTimeText == "9:15");
+        Check(time.Text == "9:15" && FieldError("Date").Visibility == Visibility.Collapsed && FieldError("Time").Visibility == Visibility.Collapsed,
+            "正しい省略日付は離脱で整形し、時刻の省略入力にも編集中エラーを表示しない");
+        await FocusTransferControl(amount);
+        await Wait(() => editor.Draft.TransactionTime == new TimeOnly(9, 15) && time.Text == "09:15:00");
+        Check(FieldError("Time").Visibility == Visibility.Collapsed, "正しい省略時刻は離脱で秒まで整形し、エラーを出さない");
         await PasteSavedInput(date, "未確定", "未確定");
+        await Wait(() => editor.Draft.UnresolvedDateText == "未確定");
+        Check(date.Text == "未確定" && FieldError("Date").Visibility == Visibility.Collapsed, "未確定の日付は入力中に赤エラーを出さない");
         await FocusTransferControl(time);
         await Wait(() => editor.Draft.UnresolvedDateText == "未確定" && !Find<Button>(root, "TransferSave").IsEnabled);
         Check(date.Text == "未確定" && FieldError("Date").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(FieldError("Date").Text) && editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo &&
@@ -249,6 +266,8 @@ public partial class App
             (to.SelectedItem as Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)?.Id == selectedTo.PaymentMethodId,
             "不正日付から離れても生入力・画面の選択・手動指定を保持する");
         await PasteSavedInput(time, "不正時刻", "不正時刻");
+        await Wait(() => editor.Draft.UnresolvedTimeText == "不正時刻");
+        Check(time.Text == "不正時刻" && FieldError("Time").Visibility == Visibility.Collapsed, "未確定の時刻は入力中に赤エラーを出さない");
         await FocusTransferControl(amount);
         await PressReceiptKey(0x0D, 0x11);
         await Settle();

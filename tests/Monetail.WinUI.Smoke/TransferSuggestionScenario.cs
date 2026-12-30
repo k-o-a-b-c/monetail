@@ -144,6 +144,39 @@ public partial class App
         var date = Find<DateInputBox>(root, "TransferDate");
         var activeFill = TransferView.ViewModel!.GetType().GetField("pendingAutofill", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("進行中の振替補完Taskがありません。");
+        // 未保存の確認中に結果を受ける。適用しなかった条件を成功済みにせず、編集に戻って明示確定した時だけ再取得する。
+        var beforeDialog = server.Autofills;
+        var duringDialog = server.AutofillGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await TypeTransferName(root, "Dialog", replaceExisting: true);
+            await FocusTransferControl(Find<TextBox>(root, "TransferAmount"));
+            await WaitForNameState("確認前の補完要求到着", () => server.Autofills == beforeDialog + 1 &&
+                server.LastAutofill == ("Dialog", masters.OtherActiveId) && activeFill.GetValue(TransferView.ViewModel) is Task);
+            var applying = (Task)activeFill.GetValue(TransferView.ViewModel)!;
+            await InvokeAsync(() => Find<Button>(root, "TransferBack"));
+            await WaitTransferDialog(root, "未保存の内容があります");
+            duringDialog.SetResult(true);
+            await WaitForNameState("確認ダイアログ中の補完完了", () => applying.IsCompleted);
+            await applying;
+            Check(TransferView.HasDialog && TransferEditing.Draft.To.PaymentMethodId is null && server.Autofills == beforeDialog + 1,
+                "未保存確認中に到着した補完は入力に適用しない");
+            await ConfirmTransfer(root, ContentDialogResult.None);
+            await FocusTransferControl(nameInput);
+            Check(TransferEditing.Draft.Name == "Dialog" && TransferEditing.Draft.To.PaymentMethodId is null && server.Autofills == beforeDialog + 1,
+                "編集に戻っただけでは補完を自動再送しない");
+            await PressReceiptKey(0x0D);
+            await WaitForNameState("未適用の同名を再確定して補完", () => server.Autofills == beforeDialog + 2 &&
+                TransferEditing.Draft.To.PaymentMethodId == masters.ActiveId);
+            Check(server.LastAutofill == ("Dialog", masters.OtherActiveId) && server.Writes.Count == 0 &&
+                TransferEditing.Draft.From.Source == TransferSelectionSource.Manual && TransferEditing.Draft.To.Source == TransferSelectionSource.Automatic,
+                "同名の明示再確定は新しいGETを1件だけ送り、手動元を守って振替先に適用する");
+        }
+        finally
+        {
+            duringDialog.TrySetResult(true);
+            server.AutofillGate = null;
+        }
         var yesterday = masters.Today.AddDays(-1);
         await PasteSavedInput(date, yesterday.ToString("yyyy/MM/dd"), yesterday.ToString("yyyy/MM/dd"));
         await Wait(() => TransferEditing.Draft.TransactionDate == yesterday);
