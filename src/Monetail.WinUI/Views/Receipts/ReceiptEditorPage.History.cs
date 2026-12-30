@@ -37,7 +37,8 @@ public sealed partial class ReceiptEditorPage
         if (HistoryTextBox(box) is not { } input)
             return;
         box.Loaded -= ObserveHistoryTextBox;
-        input.IsReadOnly = ReadOnly;
+        if (input.IsReadOnly != ReadOnly)
+            input.IsReadOnly = ReadOnly;
         receiptEditorKeyboard.ObserveInput(input);
         SingleLineTextPaste.Attach(input);
         // 外側AutoSuggestBoxの遅延通知を待たず、標準の編集欄とモデルの差を反映する。
@@ -74,7 +75,7 @@ public sealed partial class ReceiptEditorPage
     private void UpdateHistoryReadOnly(bool readOnly)
     {
         foreach (var box in HistoryBoxes)
-            if (HistoryTextBox(box) is { } input)
+            if (HistoryTextBox(box) is { } input && input.IsReadOnly != readOnly)
                 input.IsReadOnly = readOnly;
         if (readOnly)
             CloseHistoryInputs();

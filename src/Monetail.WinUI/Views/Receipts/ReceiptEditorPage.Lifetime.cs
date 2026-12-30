@@ -158,7 +158,8 @@ public sealed partial class ReceiptEditorPage
     }
     public void MastersChanged()
     {
-        if (ViewModel is not { Context: { } context } model)
+        // 再ログイン中の所属確認は退避した画面へ反映しない。再表示後のResumeAsyncが最新状態を反映する。
+        if (ViewModel is not { AwaitingLogin: false, Context: { } context } model)
             return;
         model.RefreshPermissions(context.Api.CachedPayments(context.LedgerId));
         if (!model.IsReadOnly)
