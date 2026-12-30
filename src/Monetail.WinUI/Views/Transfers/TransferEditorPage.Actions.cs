@@ -359,7 +359,6 @@ public sealed partial class TransferEditorPage
         Bindings.StopTracking();
         model.Release();
         TransferName.Loaded -= ObserveNameInput;
-        TransferName.UnregisterPropertyChangedCallback(AutoSuggestBox.IsSuggestionListOpenProperty, suggestionCallback);
         if (nameInput is { } input)
         {
             input.TextCompositionStarted -= NameCompositionStarted;

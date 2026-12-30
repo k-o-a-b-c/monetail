@@ -48,14 +48,24 @@ public partial class App
         var name = Find<AutoSuggestBox>(root, "TransferName");
         await Wait(() => name.IsLoaded && name.ActualWidth > 0 && All(name).OfType<TextBox>().Any(t => t.IsLoaded));
         var nameInput = All(name).OfType<TextBox>().First(t => t.IsLoaded);
+        var from = Find<ComboBox>(root, "TransferFrom");
+        var amount = Find<TextBox>(root, "TransferAmount");
         await FocusTransferControl(nameInput);
         const string typedName = "AT";
         bool HasNameFocus() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), nameInput);
         var matches = history.Where(label => SearchText.Contains(label, typedName)).ToArray();
         ListViewBase? CandidateList() => ReceiptCandidates(root, matches[0]);
-        string Snapshot() =>
-            $"text='{name.Text}'; draft='{TransferEditing?.Draft.Name}'; selected='{CandidateList()?.SelectedItem}'({CandidateList()?.SelectedIndex}); open={name.IsSuggestionListOpen}; query='{lastSearch}'; " +
-            $"hasFocus={HasNameFocus()}; requests={server.Suggestions}; autofills={server.Autofills}; error={Find<TextBlock>(root, "TransferSuggestionError").Text}";
+        string Snapshot()
+        {
+            var focused = FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
+            var page = TransferView;
+            object? Field(string field) => page.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(page);
+            var popup = CandidateList();
+            return $"text='{name.Text}'; draft='{TransferEditing?.Draft.Name}'; selected='{popup?.SelectedItem}'({popup?.SelectedIndex}); open={name.IsSuggestionListOpen}; query='{lastSearch}'; " +
+                $"focus={focused?.GetType().Name}:{focused?.Name}; hasNameFocus={HasNameFocus()}; fromFocus={from.FocusState}; " +
+                $"nameFocusFlag={Field("transferNameHasFocus")}; suppressed={Field("transferSuggestionsSuppressed")}; generation={Field("transferSuggestionGeneration")}; " +
+                $"searchPending={Field("transferSuggestionCancellation") is not null}; requests={server.Suggestions}; autofills={server.Autofills}; error={Find<TextBlock>(root, "TransferSuggestionError").Text}";
+        }
 
         async Task WaitForNameState(string phase, Func<bool> ready)
         {
@@ -117,15 +127,15 @@ public partial class App
         SendReceiptKey(0x1B);
         await WaitForNameState("Escで候補を閉じ表示を復元", () => !name.IsSuggestionListOpen && name.Text == typedName);
         Check(TransferEditing.Draft.Name == typedName && HasNameFocus(), $"Escは入力を維持して候補だけ閉じる: {Snapshot()}");
-        Find<TextBox>(root, "TransferAmount").Focus(FocusState.Programmatic);
+        await FocusTransferControl(amount);
         await WaitForNameState("名前欄の離脱後の補完", () => server.Autofills > before);
         await FocusTransferControl(nameInput);
         await WaitForNameState("Tab前の候補", () => HasNameFocus() && name.IsSuggestionListOpen);
         var searches = server.Suggestions;
         await PreviewCandidate("Tab前の矢印プレビュー");
         SendReceiptKey(0x09);
-        await WaitForNameState("Tabでフォーカスを移し表示を復元", () =>
-            !HasNameFocus() && !name.IsSuggestionListOpen && name.Text == typedName);
+        await WaitForNameState("Tabで振替元に移り、プレビューを破棄", () =>
+            ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), from) && !name.IsSuggestionListOpen && nameInput.Text == typedName && name.Text == typedName);
         Check(TransferEditing.Draft.Name == typedName && server.Suggestions == searches, $"Tabは候補を確定せず自由入力と候補キャッシュを維持: {Snapshot()}");
         await FocusTransferControl(nameInput);
         await WaitForNameState("Enter前の候補", () => HasNameFocus() && name.IsSuggestionListOpen);
@@ -138,13 +148,13 @@ public partial class App
         Check(HasNameFocus() && name.Text == selected && server.LastAutofill == (selected, (Guid?)null) &&
             server.Suggestions == selectedSearches && server.Writes.Count == 0, "候補確定Enterは元表記で1回だけ補完し、振替名に留まる");
         SendReceiptKey(0x0D);
-        await WaitForNameState("候補確定後のEnterで次欄へ", () => Find<ComboBox>(root, "TransferFrom").FocusState != FocusState.Unfocused);
+        await WaitForNameState("候補確定後のEnterで振替元へ", () => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), from));
         Check(server.Autofills == selectedFills + 1 && server.Suggestions == selectedSearches && server.Writes.Count == 0,
             "次のEnterは振替元へ移るだけで、同じ条件の再検索・再補完・保存をしない");
         var failedCount = server.Autofills;
         server.RejectAutofill = true;
         await TypeTransferName(root, "再試行", replaceExisting: true);
-        Find<TextBox>(root, "TransferAmount").Focus(FocusState.Programmatic);
+        await FocusTransferControl(amount);
         await WaitForNameState("補完失敗と旧値解除", () => server.Autofills > failedCount &&
             Find<TextBlock>(root, "TransferSuggestionError").Text.Contains("補完", StringComparison.Ordinal));
         Check(TransferEditing.Draft.From.PaymentMethodId is null && TransferEditing.Draft.To.PaymentMethodId is null,
@@ -156,7 +166,6 @@ public partial class App
         await PressReceiptKey(0x0D);
         await WaitForNameState("同じ名前を明示確定すると補完を再試行", () =>
             server.Autofills == retryCount + 1 && server.LastAutofill == ("再試行", (Guid?)null) && TransferEditing.Draft.To.PaymentMethodId is not null);
-        var from = Find<ComboBox>(root, "TransferFrom");
         oversizedAutofill = true;
         from.SelectedItem = from.Items.Cast<Monetail.Windows.Presentation.Transfers.TransferPaymentChoice>().Single(c => c.Id == masters.OtherActiveId);
         await WaitForNameState("補完の容量超過は絞り込みを案内しない", () => notice.Text == sizeReason);

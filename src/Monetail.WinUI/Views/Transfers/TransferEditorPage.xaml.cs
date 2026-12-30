@@ -73,7 +73,6 @@ public sealed partial class TransferEditorPage : Page
             () => ViewModel?.SaveCommand.ExecuteAsync(null) ?? Task.CompletedTask, TransferDate, TransferTime, TransferAmount, TransferMemo);
         TransferName.Loaded += ObserveNameInput;
         SingleLineTextPaste.Attach(TransferMemo);
-        suggestionCallback = TransferName.RegisterPropertyChangedCallback(AutoSuggestBox.IsSuggestionListOpenProperty, SuggestionsClosed);
         TransferDate.IsCancellationTarget = TransferTime.IsCancellationTarget = element =>
         {
             for (; element is not null; element = VisualTreeHelper.GetParent(element))
@@ -82,7 +81,6 @@ public sealed partial class TransferEditorPage : Page
             return false;
         };
     }
-    private readonly long suggestionCallback;
     private TextBox? nameInput;
     private void ObserveNameInput(object sender, RoutedEventArgs args)
     {
@@ -103,13 +101,6 @@ public sealed partial class TransferEditorPage : Page
             _ = SearchTransferNamesAsync(true);
         }
     });
-    private void SuggestionsClosed(DependencyObject sender, DependencyProperty property)
-    {
-        if (TransferName.IsSuggestionListOpen || transferClosingSuggestions || transferRendering || transferEditor is null)
-            return;
-        transferSuggestionsSuppressed = true;
-        CancelTransferSuggestions();
-    }
     private static T? Descendant<T>(DependencyObject root) where T : DependencyObject
     {
         if (root is T found)
@@ -274,7 +265,7 @@ public sealed partial class TransferEditorPage : Page
     private readonly Dictionary<string, TransferSuggestionsInfo> transferSuggestions = new(StringComparer.Ordinal);
     private CancellationTokenSource? transferSuggestionCancellation;
     private long transferSuggestionGeneration;
-    private bool transferClosingSuggestions, transferSuggestionsSuppressed, transferNameFocusTransition, transferNameCompositionPending, transferNameHasFocus;
+    private bool transferSuggestionsSuppressed, transferNameFocusTransition, transferNameCompositionPending, transferNameHasFocus;
     private static bool TransferKeyDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
     private void ResetTransferSuggestions()
     {
@@ -288,17 +279,8 @@ public sealed partial class TransferEditorPage : Page
     {
         transferSuggestionGeneration++;
         transferSuggestionCancellation?.Cancel();
-        transferSuggestionCancellation?.Dispose();
         transferSuggestionCancellation = null;
-        transferClosingSuggestions = true;
-        try
-        {
-            TransferName.IsSuggestionListOpen = false;
-        }
-        finally
-        {
-            transferClosingSuggestions = false;
-        }
+        TransferName.IsSuggestionListOpen = false;
     }
     private void TransferNameChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -319,13 +301,8 @@ public sealed partial class TransferEditorPage : Page
             return;
         transferSuggestionsSuppressed = false;
         transferNameHasFocus = true;
-        var editor = transferEditor;
-        var text = editor.Draft.Name;
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (ReferenceEquals(editor, transferEditor) && editor.Draft.Name == text && !transferSuggestionsSuppressed && !TransferFrozen && TransferNameHasFocus())
-                _ = SearchTransferNamesAsync(false);
-        });
+        // 検索内でUIターンを抜け、実フォーカスと条件を再確認する。
+        _ = SearchTransferNamesAsync(false);
     }
     private bool TransferNameHasFocus()
     {
