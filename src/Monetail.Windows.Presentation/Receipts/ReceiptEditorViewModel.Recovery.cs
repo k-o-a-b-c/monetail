@@ -23,6 +23,7 @@ public sealed partial class ReceiptEditorViewModel
     }
     public void SuspendForAuthentication()
     {
+        ResetHistoryReads();
         CancelConflictReload();
         recovery.Cancel(RecordEditorRecovery.Phase.Login);
         dialogOpen = false;
@@ -34,6 +35,11 @@ public sealed partial class ReceiptEditorViewModel
         if (Context is not { } context)
             return;
         var permissions = context.Api.LedgerPermissions(context.LedgerId);
+        if (permissions?.CurrentRole is not null && historyPermissions != permissions)
+        {
+            ResetHistoryReads();
+            historyPermissions = permissions;
+        }
         if (recovery.State == RecordEditorRecovery.Phase.Ready && permissions is { CurrentRole: not null })
         {
             permissionLost |= !LedgerWriteRules.CanStartPaymentRecord(permissions.CurrentRole, permissions.MyPersonId) ||
@@ -65,7 +71,7 @@ public sealed partial class ReceiptEditorViewModel
         Refresh();
         try
         {
-            if (deniedStatus is not null && Permissions is null)
+            if ((deniedStatus is not null || historyPermissionFailed) && Permissions is null)
                 await api.GetLedgerAsync(context.LedgerId, loading.Token);
             if (!Current())
                 return false;
@@ -102,6 +108,7 @@ public sealed partial class ReceiptEditorViewModel
             }
             if (!Current())
                 return false;
+            historyPermissionFailed = false;
             TaxHistory = taxes;
             recovery.State = RecordEditorRecovery.Phase.Ready;
             var changed = changedMasterField is not null;

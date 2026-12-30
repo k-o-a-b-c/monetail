@@ -75,8 +75,20 @@ public partial class App
         var group = editor.Groups.Single();
         ReceiptView.ActivateReceiptCategory(group.Key);
         var list = Find<ListView>(root, "ReceiptDetailsList");
-        list.SelectedIndex = 0;
-        await Wait(() => editor.SelectedDetailKey == group.Details[0].Key);
+        var nameBox = Find<AutoSuggestBox>(root, "ReceiptItemName");
+        var originalName = group.Details[0].Values.Name;
+        var restoredName = false;
+        void ObserveRestoredName(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+            => restoredName |= args.CheckCurrent() && sender.Text == originalName;
+        nameBox.TextChanged += ObserveRestoredName;
+        try
+        {
+            list.SelectedIndex = 0;
+            // 行キーは同期的に切り替わるが、標準入力欄への既存品名の描画通知は非同期。
+            await WaitForHistory(() => restoredName && editor.SelectedDetailKey == group.Details[0].Key &&
+                ReceiptHistoryInput(root, "ReceiptItemName").Text == originalName);
+        }
+        finally { nameBox.TextChanged -= ObserveRestoredName; }
         var tax = Find<ComboBox>(root, "ReceiptItemTax");
         Check(editor.Draft!.Tax == ReceiptTaxSelection.Taxed(0) && ((ComboBoxItem)tax.SelectedItem).Content.ToString() == "0%" &&
             ((ComboBoxItem)Find<ComboBox>(root, "ReceiptItemExpense").SelectedItem).Tag.ToString() == "Excluded" &&
@@ -88,14 +100,14 @@ public partial class App
         Check(rows[0].ReferenceAmount == 2396.ToString("N0") && rows[1].ReferenceAmount == (-30).ToString("N0") &&
             Find<TextBlock>(root, "ReceiptAccountingTotal").Text.EndsWith(2366.ToString("N0")),
             "保存済みの金額値引/率値引・正負・0%/非課税を共通計算で3桁区切り表示");
-        var itemName = Find<TextBox>(root, "ReceiptItemName");
+        var itemName = ReceiptHistoryInput(root, "ReceiptItemName");
         await Wait(() => itemName.IsLoaded && itemName.ActualWidth > 0);
         await ActivateReceiptInputWindowAsync();
         itemName.Focus(FocusState.Keyboard);
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), itemName));
-        Find<TextBox>(root, "ReceiptItemName").Text = "一時変更";
+        await EnterReceiptHistoryText(root, "ReceiptItemName", "一時変更");
         await WaitForReceiptInput(root, "ReceiptItemName", () => editor.Draft!.Name == "一時変更");
-        Find<TextBox>(root, "ReceiptItemName").Text = "既存0%";
+        await EnterReceiptHistoryText(root, "ReceiptItemName", "既存0%");
         await WaitForReceiptInput(root, "ReceiptItemName", () => editor.Draft!.Name == "既存0%");
         Check(!editor.NeedsLeaveConfirmation, "フォーム値を元に戻すと未反映変更を解消");
         await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));

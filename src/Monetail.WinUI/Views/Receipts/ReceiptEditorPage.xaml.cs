@@ -41,6 +41,8 @@ public sealed partial class ReceiptEditorPage : Page
             previous.ConfirmationRequested -= ConfirmAsync;
             previous.ActionRequested -= RunActionAsync;
             previous.AuthenticationRequired -= RequireLogin;
+            previous.HistoryApplied -= RenderReceiptAutofill;
+            previous.HistoryMembershipLost -= RetryMastersAsync;
         }
         if (current is not null)
         {
@@ -48,6 +50,8 @@ public sealed partial class ReceiptEditorPage : Page
             current.ConfirmationRequested += ConfirmAsync;
             current.ActionRequested += RunActionAsync;
             current.AuthenticationRequired += RequireLogin;
+            current.HistoryApplied += RenderReceiptAutofill;
+            current.HistoryMembershipLost += RetryMastersAsync;
         }
         Bindings.Update();
     }
@@ -57,6 +61,7 @@ public sealed partial class ReceiptEditorPage : Page
             UpdateEditingControls();
         if (args.PropertyName != nameof(ReceiptEditorViewModel.DetailInput) || !ReferenceEquals(sender, ViewModel) || ViewModel is not { } model)
             return;
+        CloseHistoryInputs();
         var groupChanged = (ReceiptCategories.SelectedItem as ReceiptCategoryRow)?.Key != model.Editor.SelectedGroupKey;
         if (!ReferenceEquals(ReceiptCategories.ItemsSource, model.Groups))
             RenderReceiptGroups();
@@ -78,13 +83,14 @@ public sealed partial class ReceiptEditorPage : Page
     }
     private bool rendering;
     private readonly FormKeyboard receiptEditorKeyboard;
-    private TextBox[] TextInputs => [ReceiptDate, ReceiptTime, ReceiptShopName, ReceiptShopLocation, ReceiptInterval, ReceiptMemo, ReceiptCategoryMemo, ReceiptItemName, ReceiptItemPrice, ReceiptItemQuantity, ReceiptItemDiscount, ReceiptItemRateDiscount, ReceiptItemMemo];
+    private TextBox[] TextInputs => [ReceiptDate, ReceiptTime, ReceiptInterval, ReceiptMemo, ReceiptCategoryMemo, ReceiptItemPrice, ReceiptItemQuantity, ReceiptItemDiscount, ReceiptItemRateDiscount, ReceiptItemMemo];
     public ReceiptEditorPage()
     {
         InitializeComponent();
-        foreach (var input in new[] { ReceiptShopName, ReceiptShopLocation, ReceiptMemo, ReceiptCategoryMemo, ReceiptItemName, ReceiptItemMemo })
+        foreach (var input in new[] { ReceiptMemo, ReceiptCategoryMemo, ReceiptItemMemo })
             SingleLineTextPaste.Attach(input);
         receiptEditorKeyboard = FormKeyboard.ForPage(this, () => ViewModel is { IsReadOnly: false, IsTransitioning: false } && !HasDialog, () => SaveReceiptAsync(false), TextInputs);
+        InitializeHistoryInputs();
         ReceiptDate.IsCancellationTarget = ReceiptTime.IsCancellationTarget = element =>
         {
             for (; element is not null; element = VisualTreeHelper.GetParent(element))
@@ -126,6 +132,31 @@ public sealed partial class ReceiptEditorPage : Page
         RenderReceiptGroups();
         RefreshRecovery();
     }
+    // 補完の反映では、明細・科目選択・フォーカス・未確定の日時を描き直さない。
+    private void RenderReceiptAutofill()
+    {
+        if (ViewModel is not { } model)
+            return;
+        var header = model.Editor.Header;
+        var previous = rendering;
+        rendering = true;
+        try
+        {
+            if (ReceiptShopName.Text != header.ShopName)
+                ReceiptShopName.Text = header.ShopName;
+            if (ReceiptShopLocation.Text != (header.ShopLocation ?? ""))
+            {
+                DismissHistory(ReceiptShopLocation);
+                ReceiptShopLocation.Text = header.ShopLocation ?? "";
+            }
+            RefreshHistoryErrors();
+            if ((ReceiptEditorPayment.SelectedItem as ReceiptPaymentChoice)?.Id != header.PaymentMethodId)
+                UpdatePaymentChoices(model.PaymentChoices());
+            RenderTaxValues();
+        }
+        finally { rendering = previous; }
+        RefreshReceiptCalculation();
+    }
     internal void RenderTaxValues()
     {
         if (ViewModel is not { } model)
@@ -145,7 +176,16 @@ public sealed partial class ReceiptEditorPage : Page
     {
         if (rendering || ViewModel is not { IsReadOnly: false } model)
             return;
-        var changed = model.UpdateHeader(ReceiptDate.Text, ReceiptTime.Text, ReceiptShopName.Text, ReceiptShopLocation.Text, ReceiptMemo.Text,
+        var shop = HistoryText(ReceiptShopName);
+        var location = HistoryText(ReceiptShopLocation);
+        if (shop != model.Editor.Header.ShopName)
+            model.ShopTextEdited();
+        if (location != (model.Editor.Header.ShopLocation ?? ""))
+        {
+            editedHistory = ReceiptShopLocation;
+            model.MarkLocationManual();
+        }
+        var changed = model.UpdateHeader(ReceiptDate.Text, ReceiptTime.Text, shop, location, ReceiptMemo.Text,
             (ReceiptEditorPayment.SelectedItem as ReceiptPaymentChoice)?.Id,
             ReceiptTaxIncluded.IsChecked == true ? TaxInclusionMode.Inclusive : ReceiptTaxExcluded.IsChecked == true ? TaxInclusionMode.Exclusive : null,
             ReceiptTaxFloor.IsChecked == true ? TaxRoundingMode.Floor : ReceiptTaxHalfUp.IsChecked == true ? TaxRoundingMode.HalfUp : null,
@@ -177,6 +217,7 @@ public sealed partial class ReceiptEditorPage : Page
         var readOnly = ViewModel?.IsReadOnly != false;
         foreach (var text in TextInputs)
             text.IsReadOnly = readOnly;
+        UpdateHistoryReadOnly(readOnly);
         foreach (var choice in new Control[] { ReceiptProvisional, ReceiptEditorPayment, ReceiptUnit, ReceiptTaxIncluded, ReceiptTaxExcluded, ReceiptTaxFloor, ReceiptTaxHalfUp, ReceiptCategoryChoice })
             choice.IsEnabled = !readOnly;
         foreach (var choice in new[] { ReceiptItemTax, ReceiptItemExpense, ReceiptItemOccurrence })
@@ -193,6 +234,7 @@ public sealed partial class ReceiptEditorPage : Page
         {
             foreach (var input in TextInputs)
                 input.Text = "";
+            ReceiptShopName.Text = ReceiptShopLocation.Text = ReceiptItemName.Text = "";
             ReceiptEditorPayment.ItemsSource = ReceiptCategoryChoice.ItemsSource = null;
             ReceiptCategories.ItemsSource = ReceiptDetailsList.ItemsSource = null;
             ReceiptDetailPeople.Children.Clear();
@@ -205,7 +247,13 @@ public sealed partial class ReceiptEditorPage : Page
     private Visibility ShowNew(bool isNew, bool showSave) => Show(isNew && showSave);
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private void ReceiptParentTextChanged(object sender, TextChangedEventArgs args) => SynchronizeParent();
-    private void ReceiptParentChoiceChanged(object sender, SelectionChangedEventArgs args) => SynchronizeParent();
+    private void ReceiptParentChoiceChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!rendering && sender == ReceiptEditorPayment && ViewModel is { IsReadOnly: false } model &&
+            ReceiptEditorPayment.SelectedItem is ReceiptPaymentChoice payment)
+            model.SelectPayment(payment.Id);
+        SynchronizeParent();
+    }
     private void ReceiptProvisionalChanged(object sender, RoutedEventArgs args) => SynchronizeParent();
     private void ReceiptTaxChecked(object sender, RoutedEventArgs args) => SynchronizeParent();
     private void ReceiptTaxSelected(object sender, RoutedEventArgs args)

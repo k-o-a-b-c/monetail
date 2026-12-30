@@ -43,6 +43,9 @@ public sealed partial class ReceiptEditorViewModel
     public void Discard()
     {
         recovery.Cancel(RecordEditorRecovery.Phase.Ready);
+        ResetHistoryReads();
+        HistoryApplied = null;
+        HistoryMembershipLost = null;
         Context = null;
         AuthenticationRequired = null;
         ClearPending();
@@ -56,6 +59,7 @@ public sealed partial class ReceiptEditorViewModel
     }
     public void LoadDetailInput()
     {
+        ChangeItemScope();
         validationRequested = false;
         DetailInput = Editor.Draft is { } draft ? new(draft) : null;
         Refresh();

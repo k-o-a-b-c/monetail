@@ -388,8 +388,11 @@ public partial class App
         var memo = Find<TextBox>(root, receipt ? "ReceiptMemo" : "TransferMemo");
         var scroll = Find<ScrollViewer>(root, receipt ? "ReceiptInputScroller" : "TransferInputScroller");
         memo.Text = "入力と文字選択を保持する";
-        var input = Find<TextBox>(root, receipt ? "ReceiptShopName" : "TransferAmount");
-        input.Text = receipt ? "入力する店名" : "123456";
+        var input = receipt ? ReceiptHistoryInput(root, "ReceiptShopName") : Find<TextBox>(root, "TransferAmount");
+        if (receipt)
+            await EnterReceiptHistoryText(root, "ReceiptShopName", "入力する店名");
+        else
+            input.Text = "123456";
         var provisional = receipt ? Find<CheckBox>(root, "ReceiptProvisional") : null;
         if (provisional is not null)
         {

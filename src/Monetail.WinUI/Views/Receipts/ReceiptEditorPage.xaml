@@ -27,8 +27,15 @@
             <Grid x:Name="ReceiptHeaderRow2" ColumnSpacing="12" RowSpacing="12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <TextBox x:Name="ReceiptShopName" Header="店名" TextChanged="ReceiptParentTextChanged" AutomationProperties.AutomationId="ReceiptShopName"/>
-                <TextBox x:Name="ReceiptShopLocation" Grid.Column="1" Header="店舗所在地" TextChanged="ReceiptParentTextChanged" AutomationProperties.AutomationId="ReceiptShopLocation"/>
+                <StackPanel Spacing="4">
+                    <AutoSuggestBox x:Name="ReceiptShopName" Header="店名" UpdateTextOnSelect="False" AutomationProperties.AutomationId="ReceiptShopName"/>
+                    <TextBlock x:Name="ReceiptShopNameHistoryError" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="ReceiptAutofillError" Text="{x:Bind ViewModel.AutofillError, Mode=OneWay}" Visibility="{x:Bind ShowHistoryError(ViewModel.AutofillError), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <AutoSuggestBox x:Name="ReceiptShopLocation" Header="店舗所在地" UpdateTextOnSelect="False" AutomationProperties.AutomationId="ReceiptShopLocation"/>
+                    <TextBlock x:Name="ReceiptShopLocationHistoryError" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
             </Grid>
             <Grid x:Name="ReceiptHeaderRow3" ColumnSpacing="12" RowSpacing="12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -94,7 +101,10 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <StackPanel Spacing="8">
-                            <TextBox x:Name="ReceiptItemName" Header="品名" TextChanged="ReceiptDetailTextChanged" AutomationProperties.AutomationId="ReceiptItemName"/>
+                            <StackPanel Spacing="4">
+                                <AutoSuggestBox x:Name="ReceiptItemName" Header="品名" UpdateTextOnSelect="False" AutomationProperties.AutomationId="ReceiptItemName"/>
+                                <TextBlock x:Name="ReceiptItemNameHistoryError" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
                             <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <TextBox x:Name="ReceiptItemPrice" Header="単価" TextChanged="ReceiptDetailTextChanged" AutomationProperties.AutomationId="ReceiptItemPrice"/>
                                 <TextBox x:Name="ReceiptItemQuantity" Grid.Column="1" Header="数量" TextChanged="ReceiptDetailTextChanged" AutomationProperties.AutomationId="ReceiptItemQuantity"/>

@@ -90,6 +90,14 @@ public sealed partial class MonetailApiClient
             return result;
         }, token);
 
+    // 候補のフォーカスや入力の寿命ではなく、表示中の編集の寿命で正式な404の参加資格を確認する。
+    public Task<LedgerInfo> ConfirmReceiptHistoryAccessAsync(Guid ledgerId, CancellationToken token)
+    {
+        var read = Masters.Capture();
+        Masters.InvalidatePermissions(read, ledgerId, token);
+        return ConfirmLedgerAsync(Masters.Capture(read, token), ledgerId, token);
+    }
+
     private async Task<T> GetReceiptDataAsync<T>(string path, string access, CancellationToken token, ResponseSizeFailure sizeFailure, bool cursorSent = false) where T : class
     {
         var bytes = await SendResponseAsync(HttpMethod.Get, path, access, token, (content, ct) => ReadBusinessResponseAsync(content, ct, sizeFailure),

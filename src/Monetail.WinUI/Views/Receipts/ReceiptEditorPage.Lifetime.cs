@@ -14,6 +14,7 @@ public sealed partial class ReceiptEditorPage
 {
     private ContentDialog? confirmation;
     private bool leaving;
+    private bool restoringReceiptFocus;
     private sealed record EditPosition(Control? Focus, int SelectionStart, int SelectionLength, (ScrollViewer Viewer, double X, double Y)[] Scrolls)
     {
         public bool Retained { get; set; }
@@ -78,6 +79,7 @@ public sealed partial class ReceiptEditorPage
             return false;
         if (ViewModel is not { } model)
             return true;
+        CancelShopSave();
         Synchronize();
         var version = model.RecoveryVersion;
         leaving = true;
@@ -143,10 +145,14 @@ public sealed partial class ReceiptEditorPage
     private Action? cancelRecoveryCaretScroll;
     public void SuspendForAuthentication()
     {
+        // 退避からフォーカスの復元までの一時的なLostFocusは、利用者による店名確定ではない。
+        restoringReceiptFocus = true;
         cancelRecoveryCaretScroll?.Invoke();
         RememberPosition();
+        CloseHistoryInputs();
         if (position is { } saved)
             saved.Retained = true;
+        CancelShopSave();
         SuppressCompletion(true);
         ViewModel?.SuspendForAuthentication();
         confirmation?.Hide();
@@ -154,7 +160,8 @@ public sealed partial class ReceiptEditorPage
     }
     public void MastersChanged()
     {
-        if (ViewModel is not { Context: { } context } model)
+        // 再ログイン中の所属確認は退避した画面へ反映しない。再表示後のResumeAsyncが最新状態を反映する。
+        if (ViewModel is not { AwaitingLogin: false, Context: { } context } model)
             return;
         model.RefreshPermissions(context.Api.CachedPayments(context.LedgerId));
         if (!model.IsReadOnly)
@@ -184,7 +191,10 @@ public sealed partial class ReceiptEditorPage
             RefreshMasters();
         RefreshRecovery();
         if (position is not { } saved)
+        {
+            restoringReceiptFocus = false;
             return;
+        }
         saved.Retained = true;
         var completed = loaded && !model.ShowRetryMasters;
         if (schedule is null)
@@ -203,9 +213,12 @@ public sealed partial class ReceiptEditorPage
             var bringIntoView = ReceiptInputScroller.BringIntoViewOnFocusChange;
             try
             {
+                restoringReceiptFocus = true;
                 ReceiptInputScroller.BringIntoViewOnFocusChange = false;
                 if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
                 {
+                    // 標準のGotFocusが遅れて届いても、認証復帰を履歴欄への明示的な再入場としない。
+                    focusedHistory = HistoryBoxes.FirstOrDefault(box => ReferenceEquals(box, focus) || ReferenceEquals(HistoryTextBox(box), focus));
                     focus.Focus(FocusState.Programmatic);
                     if (CanRestore() && focus is TextBox text)
                     {
@@ -221,6 +234,7 @@ public sealed partial class ReceiptEditorPage
             finally
             {
                 ReceiptInputScroller.BringIntoViewOnFocusChange = bringIntoView;
+                restoringReceiptFocus = false;
             }
             // フォーカスと文字選択による表示更新のあとで、保存した位置を適用する。
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RestoreScroll);
@@ -250,6 +264,8 @@ public sealed partial class ReceiptEditorPage
         cancelRecoveryCaretScroll = null;
         if (ViewModel is not { } model)
             return;
+        CancelShopSave();
+        CloseHistoryInputs();
         ViewModel = null;
         ModelChanged(model, null);
         Bindings.StopTracking();

@@ -72,6 +72,9 @@ public partial class App
         new("receipt-memos", "receipt-editor", CheckReceiptMemos),
         new("receipt-tax-calculation", "receipt-editor", CheckReceiptTaxCalculation),
         new("receipt-tax-loading", "receipt-editor", CheckReceiptTaxLoading),
+        new("receipt-history-input", "receipt-history", CheckReceiptHistoryInput),
+        new("receipt-autofill-save", "receipt-history", CheckReceiptAutofillSave),
+        new("receipt-history-recovery", "receipt-history", CheckReceiptHistoryRecovery),
     ];
 
     // 初期ホーム/管理画面と操作ヘルパーの確認は同じ初期画面に依存するため、一組で実行する。

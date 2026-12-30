@@ -158,7 +158,7 @@ public sealed partial class ReceiptEditorPage
             var value = input?.Values;
             foreach (var control in new Control[] { ReceiptItemName, ReceiptItemPrice, ReceiptItemQuantity, ReceiptItemDiscount,
                 ReceiptItemRateDiscount, ReceiptItemTax, ReceiptItemExpense, ReceiptItemOccurrence, ReceiptItemMemo })
-                control.IsEnabled = input is not null && (control is TextBox || !ReadOnly);
+                control.IsEnabled = input is not null && (control is TextBox or AutoSuggestBox || !ReadOnly);
             ReceiptItemName.Text = value?.Name ?? "";
             ReceiptItemPrice.Text = input?.UnitPrice ?? "";
             ReceiptItemQuantity.Text = input?.Quantity ?? "";
@@ -245,7 +245,10 @@ public sealed partial class ReceiptEditorPage
     {
         if (ReadOnly || rendering || ViewModel?.DetailInput is not { } input)
             return;
-        input.Values.Name = ReceiptItemName.Text;
+        var name = HistoryText(ReceiptItemName);
+        if ((input.Values.Name ?? "") != name)
+            editedHistory = ReceiptItemName;
+        input.Values.Name = name;
         input.UnitPrice = ReceiptItemPrice.Text;
         input.Quantity = ReceiptItemQuantity.Text;
         input.DiscountAmount = ReceiptItemDiscount.Text;
@@ -366,7 +369,7 @@ public sealed partial class ReceiptEditorPage
     }
     private void ReceiptDetailKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key != VirtualKey.Enter || receiptEditorKeyboard.IsComposing || ReceiptItemTax.IsDropDownOpen || ReceiptItemExpense.IsDropDownOpen || ReceiptItemOccurrence.IsDropDownOpen)
+        if (args.Key != VirtualKey.Enter || receiptEditorKeyboard.IsComposing || ReceiptItemName.IsSuggestionListOpen || ReceiptItemTax.IsDropDownOpen || ReceiptItemExpense.IsDropDownOpen || ReceiptItemOccurrence.IsDropDownOpen)
             return;
         if (ReceiptModifier(VirtualKey.Control)) return; // 共通のCtrl+Enterで全体を検証・保存する。
         if (ReceiptModifier(VirtualKey.Menu))

@@ -27,7 +27,7 @@ public partial class App
     {
         var editor = ReceiptEditing!;
         var group = editor.SelectedGroup!;
-        var name = Find<TextBox>(root, "ReceiptItemName");
+        var name = ReceiptHistoryInput(root, "ReceiptItemName");
         var price = Find<TextBox>(root, "ReceiptItemPrice");
         var keyboard = (FormKeyboard)typeof(Monetail.WinUI.Views.Receipts.ReceiptEditorPage).GetField("receiptEditorKeyboard", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ReceiptView)!;
         name.Focus(FocusState.Keyboard);
@@ -48,7 +48,7 @@ public partial class App
         await Settle();
         Check(keyboard.HandleEnter(false, false) is null, "明細税率ComboBox展開中は標準キー操作を優先");
         tax.IsDropDownOpen = false;
-        name.Text = "キー追加";
+        await EnterReceiptHistoryText(root, "ReceiptItemName", "キー追加");
         price.Text = "1";
         tax.SelectedIndex = 0;
         var people = Find<StackPanel>(root, "ReceiptDetailPeople").Children.OfType<CheckBox>().ToArray();

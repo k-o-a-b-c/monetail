@@ -42,7 +42,7 @@ public partial class App
         await ConfirmReceipt(root, true);
         await Wait(() => InvokeTargetReady(Find<Button>(root, "ReceiptRetryWrite")));
         var original = ReceiptView.ViewModel!.PendingRequest;
-        var shop = Find<TextBox>(root, "ReceiptShopName");
+        var shop = ReceiptHistoryInput(root, "ReceiptShopName");
         Check(shop.IsReadOnly && store.Rows.Count == 1 && store.Writes.Count == 1 && original is not null &&
             Find<Button>(root, "ReceiptRegister").Visibility == Visibility.Collapsed &&
             Find<InfoBar>(root, "ReceiptWriteNotice").IsOpen, "応答喪失時は追加入力・別登録を止め、結果を断定しない");
@@ -70,6 +70,14 @@ public partial class App
         Check(input.IsReadOnly && input.Text == "端末にしかない内容" && store.Writes.Count == 3 && store.DetailReads == reads &&
             !Find<Button>(root, "ReceiptDeleteButton").IsEnabled && Find<Button>(root, "ReceiptRetryWrite").Visibility == Visibility.Collapsed,
             "競合時は古い入力を保持して書込を止めるだけで、自動GET・再送をしない");
+        var historyReads = fixture.Requests.Count(path => path.EndsWith("/receipts/suggestions") || path.EndsWith("/receipts/autofill"));
+        var blocked = ReceiptHistoryInput(root, "ReceiptShopName");
+        await FocusTransferControl(blocked);
+        await PressReceiptKey(0x28);
+        await Settle();
+        Check(blocked.IsReadOnly && !Find<AutoSuggestBox>(root, "ReceiptShopName").IsSuggestionListOpen &&
+            fixture.Requests.Count(path => path.EndsWith("/receipts/suggestions") || path.EndsWith("/receipts/autofill")) == historyReads &&
+            store.Writes.Count == 3, "競合後に旧店名へフォーカスしても候補のGET・自動補完・書込を開始しない");
         await InvokeAsync(() => Find<Button>(root, "ReceiptLoadLatest"));
         await Wait(() => ReceiptEditing?.Header.Memo == "別の端末で更新" && !Find<TextBox>(root, "ReceiptMemo").IsReadOnly);
         Check(store.Writes.Count == 3 && store.DetailReads == reads + 1 &&

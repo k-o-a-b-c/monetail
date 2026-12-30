@@ -43,7 +43,7 @@ public sealed partial class ReceiptEditorViewModel
     public bool CanDelete => IsExisting && !IsReadOnly && !IsDialogOpen && !IsTransitioning;
     public bool CanInspectRows => !IsReadOnly || (permissionLost || IsMissing) && !RecoveryBlocked &&
         !IsSending && !IsDialogOpen && PendingRequest is null;
-    public bool NeedsWriteRecovery => changedMasterField is not null || deniedStatus is not null;
+    public bool NeedsWriteRecovery => changedMasterField is not null || deniedStatus is not null || historyPermissionFailed;
     public bool HasRecoveryMessage => RecoveryMessage.Length != 0;
     public bool HasNotice => NoticeMessage.Length != 0;
     public bool HasValidation => !IsReadOnly && ValidationMessage.Length != 0;
@@ -105,6 +105,8 @@ public sealed partial class ReceiptEditorViewModel
     {
         if (IsReadOnly)
             throw new ReceiptInputException("receipt", "現在このレシートを保存できません。");
+        CloseSuggestions();
+        CancelAutofill();
         PendingRequest = prepared.Kind == ReceiptSaveKind.Update
             ? ReceiptWriteRequest.Update(ledgerId, prepared.ReceiptId!.Value, prepared.Revision!.Value, prepared.Snapshot)
             : ReceiptWriteRequest.Create(ledgerId, prepared.Snapshot);
@@ -114,6 +116,8 @@ public sealed partial class ReceiptEditorViewModel
     {
         if (!CanDelete)
             throw new ReceiptInputException("receipt", "現在このレシートを削除できません。");
+        CloseSuggestions();
+        CancelAutofill();
         PendingRequest = ReceiptWriteRequest.Delete(ledgerId, Editor.ReceiptId!.Value, Editor.Revision!.Value);
         Refresh();
     }
@@ -168,6 +172,7 @@ public sealed partial class ReceiptEditorViewModel
             });
             if (!Current())
                 return default;
+            ResetHistoryReads();
             var completed = new ReceiptWriteCompletion(request, request.Snapshot, id ?? request.ReceiptId);
             ClearPending();
             return new(completed);

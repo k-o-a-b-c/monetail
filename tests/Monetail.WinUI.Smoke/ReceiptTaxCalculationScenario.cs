@@ -36,8 +36,10 @@ public partial class App
         await Wait(() => Find<Button>(root, "ReceiptBack").IsLoaded);
         Check(All(root).OfType<TextBlock>().All(t => !t.Text.Contains("税率履歴は未接続")), "接続済みの税率履歴を未接続と説明する旧表示を残さない");
         var date = Find<TextBox>(root, "ReceiptDate"); date.Text = "2026/11/10";
-        Find<TextBox>(root, "ReceiptShopName").Text = "計算確認";
-        Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked = true;
+        await EnterReceiptHistoryText(root, "ReceiptShopName", "計算確認");
+        await PressReceiptKey(0x09);
+        await WaitForHistory(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), ReceiptHistoryInput(root, "ReceiptShopLocation")));
+        await SelectReceiptRadio(root, "ReceiptTaxExcluded", keyboard: true);
         Find<ComboBox>(root, "ReceiptCategoryChoice").SelectedIndex = 0;
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
         var editor = ReceiptEditing!; var tax = Find<ComboBox>(root, "ReceiptItemTax");
@@ -45,29 +47,32 @@ public partial class App
             ReceiptTaxSelection.Exempt, ReceiptTaxSelection.Taxed(8), ReceiptTaxSelection.Taxed(10) }) &&
             editor.Draft!.Tax == ReceiptTaxSelection.Taxed(10) && ((ComboBoxItem)tax.SelectedItem).Content!.ToString() == "10%",
             "全区分の税率候補は非課税と数値昇順・同率除去、初期税率は科目と取引日、末尾ゼロ省略");
-        var name = Find<TextBox>(root, "ReceiptItemName"); var price = Find<TextBox>(root, "ReceiptItemPrice");
-        name.Text = "A"; price.Text = "19"; await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
-        name.Text = "B"; price.Text = "19"; await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
+        var price = Find<TextBox>(root, "ReceiptItemPrice");
+        await EnterReceiptHistoryText(root, "ReceiptItemName", "A");
+        price.Text = "19";
+        await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
+        await EnterReceiptHistoryText(root, "ReceiptItemName", "B");
+        price.Text = "19";
+        await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
         var group = editor.Groups[0];
         Check(editor.Draft!.Tax == ReceiptTaxSelection.Taxed(10) && Find<TextBlock>(root, "ReceiptAccountingTotal").Text.EndsWith("41") &&
             Find<ListView>(root, "ReceiptDetailsList").Items.OfType<ReceiptDetailRow>().All(r => r.ReferenceAmount == "20") &&
             Find<ListView>(root, "ReceiptCategories").Items.OfType<ReceiptCategoryRow>().Single().ReferenceAmount.EndsWith("41"),
             "正式表示は共通計算の明細20円ずつ・グループ41円・会計41円、次の新規も科目初期値");
-        var shop = Find<TextBox>(root, "ReceiptShopName");
-        var location = Find<TextBox>(root, "ReceiptShopLocation");
+        var location = ReceiptHistoryInput(root, "ReceiptShopLocation");
         var total = Find<TextBlock>(root, "ReceiptAccountingTotal");
         var notice = Find<TextBlock>(root, "ReceiptCalculationNotice");
         var padded = " " + new string('地', 100) + " ";
-        location.Text = padded;
+        await EnterReceiptHistoryText(root, "ReceiptShopLocation", padded);
         await Wait(() => editor.Header.ShopLocation == padded && total.Text.EndsWith("41"));
         Check(location.Text == padded, "正規化後100文字の所在地は原入力を保持して正式額を表示");
-        location.Text = new string('地', 101);
+        await EnterReceiptHistoryText(root, "ReceiptShopLocation", new string('地', 101));
         await Wait(() => total.Text.EndsWith("未計算") && notice.Text == "所在地は100文字以内で入力してください。");
-        location.Text = "";
+        await EnterReceiptHistoryText(root, "ReceiptShopLocation", "");
         await Wait(() => total.Text.EndsWith("41"));
-        shop.Text = " ";
+        await EnterReceiptHistoryText(root, "ReceiptShopName", " ");
         await Wait(() => total.Text.EndsWith("未計算") && notice.Text == "店名を入力してください。");
-        shop.Text = "計算確認";
+        await EnterReceiptHistoryText(root, "ReceiptShopName", "計算確認");
         await Wait(() => total.Text.EndsWith("41"));
         var groupMemo = Find<TextBox>(root, "ReceiptCategoryMemo");
         groupMemo.Text = new string('メ', 101);

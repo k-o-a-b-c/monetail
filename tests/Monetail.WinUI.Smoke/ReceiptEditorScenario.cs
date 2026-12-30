@@ -45,7 +45,7 @@ public partial class App
         var editor = ReceiptEditing!;
         var today = DateTime.Today;
         Check(ReceiptView.ViewModel is { } model && ReferenceEquals(model.Editor, editor) && !ReceiptView.IsTabStop &&
-            ReferenceEquals(Find<TextBox>(root, "ReceiptShopName"), ReceiptView.FindName("ReceiptShopName")) &&
+            ReferenceEquals(Find<AutoSuggestBox>(root, "ReceiptShopName"), ReceiptView.FindName("ReceiptShopName")) &&
             ReferenceEquals(Find<Grid>(root, "ReceiptCategoryArea"), ReceiptView.FindName("ReceiptCategoryArea")),
             "親情報は独立Viewの名前スコープと同じ編集モデルを使用し、余分なTab停止を増やさない");
         Check(Find<Button>(root, "ReceiptBack").Command == ReceiptView.ViewModel?.BackCommand &&
@@ -58,7 +58,7 @@ public partial class App
             "新規親情報の空欄・支払未選択・税込/切り捨て・周期なしは未保存変更にしない");
         Check(!Visible(root, "HomePage") && Visible(root, "ReceiptEditorPage") && !Visible(root, "RecordContent") && Find<Button>(root, "LedgerSelector").IsLoaded &&
             !Find<Button>(root, "ReceiptRegister").IsEnabled && Find<Button>(root, "ReceiptUpdate").Visibility == Visibility.Collapsed, "共通ヘッダーを残しメイン領域全体を新規入力へ切替、保存は無効");
-        Find<TextBox>(root, "ReceiptShopName").Text = "未保存店";
+        await EnterReceiptHistoryText(root, "ReceiptShopName", "未保存店");
         await InvokeAsync(() => Find<Button>(root, "ReceiptBack"));
         await ConfirmReceipt(root, false);
         Check(ReferenceEquals(editor, ReceiptEditing) && editor.Header.ShopName == "未保存店" && Visible(root, "ReceiptEditorPage"), "離脱取消は同じ編集モデルと入力を保持");
