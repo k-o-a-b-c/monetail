@@ -164,7 +164,7 @@ public partial class App
         var itemName = ReceiptHistoryInput(root, "ReceiptItemName");
         var itemMemo = Find<TextBox>(root, "ReceiptItemMemo");
 
-        ReceiptHistoryInput(root, "ReceiptShopName").Text = "保持する店";
+        await EnterReceiptHistoryText(root, "ReceiptShopName", "保持する店");
         var payment = Find<ComboBox>(root, "ReceiptEditorPayment");
         payment.SelectedItem = payment.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == server.Payments.ActiveId);
         await Wait(() => editor.Header.ShopName == "保持する店" && editor.Header.PaymentMethodId == server.Payments.ActiveId);
@@ -175,7 +175,7 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
             await Wait(() => editor.SelectedGroup?.CategoryId == categoryId);
             memo.Text = label + "の科目メモ";
-            itemName.Text = label + "の明細";
+            await EnterReceiptHistoryText(root, "ReceiptItemName", label + "の明細");
             itemMemo.Text = label + "の明細メモ";
             Find<TextBox>(root, "ReceiptItemPrice").Text = "100";
             Find<ComboBox>(root, "ReceiptItemTax").SelectedIndex = 0;

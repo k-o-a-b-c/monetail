@@ -18,6 +18,36 @@ public partial class App
         return All(box).OfType<TextBox>().First();
     }
 
+    private async Task EnterReceiptHistoryText(FrameworkElement root, string field, string text)
+    {
+        var box = Find<AutoSuggestBox>(root, field);
+        var input = ReceiptHistoryInput(root, field);
+        if (text.Length == 0)
+        {
+            await FocusTransferControl(input);
+            input.SelectAll();
+            await PressReceiptKey(0x2E);
+        }
+        else
+        {
+            await PasteSavedInput(input, text, text);
+        }
+
+        string? ModelText() => field switch
+        {
+            "ReceiptShopName" => ReceiptEditing?.Header.ShopName,
+            "ReceiptShopLocation" => ReceiptEditing?.Header.ShopLocation ?? "",
+            "ReceiptItemName" => ReceiptView.ViewModel?.DetailInput?.Values.Name,
+            _ => throw new ArgumentOutOfRangeException(nameof(field))
+        };
+        try { await Wait(() => input.Text == text && box.Text == text && ModelText() == text); }
+        catch (OperationCanceledException error)
+        {
+            throw new InvalidOperationException($"レシート実入力が未反映: field={field}; innerMatches={input.Text == text}; " +
+                $"boxMatches={box.Text == text}; modelMatches={ModelText() == text}; readOnly={input.IsReadOnly}", error);
+        }
+    }
+
     private static async Task WaitForHistory(Func<bool> ready, [CallerArgumentExpression(nameof(ready))] string? phase = null)
     {
         try { await Wait(ready); }

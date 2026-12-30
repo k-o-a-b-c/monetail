@@ -93,9 +93,9 @@ public partial class App
         await ActivateReceiptInputWindowAsync();
         itemName.Focus(FocusState.Keyboard);
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), itemName));
-        ReceiptHistoryInput(root, "ReceiptItemName").Text = "一時変更";
+        await EnterReceiptHistoryText(root, "ReceiptItemName", "一時変更");
         await WaitForReceiptInput(root, "ReceiptItemName", () => editor.Draft!.Name == "一時変更");
-        ReceiptHistoryInput(root, "ReceiptItemName").Text = "既存0%";
+        await EnterReceiptHistoryText(root, "ReceiptItemName", "既存0%");
         await WaitForReceiptInput(root, "ReceiptItemName", () => editor.Draft!.Name == "既存0%");
         Check(!editor.NeedsLeaveConfirmation, "フォーム値を元に戻すと未反映変更を解消");
         await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));

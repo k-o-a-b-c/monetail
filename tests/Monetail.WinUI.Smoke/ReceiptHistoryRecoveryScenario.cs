@@ -69,7 +69,7 @@ public partial class App
             composing.Add(shop);
             try
             {
-                shop.Text = "変換途中";
+                await EnterReceiptHistoryText(root, "ReceiptShopName", "変換途中");
                 await PressReceiptKey(0x0D);
                 await Settle();
                 Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), shop) && !searches.Contains("変換途中") && fills.Count == 0,

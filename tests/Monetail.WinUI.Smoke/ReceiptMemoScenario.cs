@@ -188,10 +188,9 @@ public partial class App
         await Wait(() => editor.Header.Memo == parentMemo && parentError.Visibility == Visibility.Collapsed);
         Check(!Dirty(), "親メモを元の値へ戻すとエラーと未保存変更が消える");
         // 他項目のイベント・再描画ではメモの値を変更しない。
-        var shop = ReceiptHistoryInput(root, "ReceiptShopName");
-        shop.Text = "一時変更";
+        await EnterReceiptHistoryText(root, "ReceiptShopName", "一時変更");
         await Wait(() => editor.Header.ShopName == "一時変更");
-        shop.Text = "メモの確認";
+        await EnterReceiptHistoryText(root, "ReceiptShopName", "メモの確認");
         await Wait(() => editor.Header.ShopName == "メモの確認");
         ReceiptView.RenderTaxValues();
         Check(!Dirty() && editor.Header.Memo == parentMemo && group.Memo == groupMemo && editor.Draft!.Memo == detailMemo,

@@ -55,8 +55,8 @@ public partial class App
         await ConfirmReceipt(root, true);
         Check(editor.Groups.Count == 1 && editor.SelectedGroupKey is null && groups.SelectedItem is null && !Find<Button>(root, "ReceiptCategoryRemove").IsEnabled &&
             !Find<TextBox>(root, "ReceiptCategoryMemo").IsEnabled, "科目削除後は自動選択せず、フォームと削除を無効化");
-        ReceiptHistoryInput(root, "ReceiptShopName").Text = "親情報";
-        ReceiptHistoryInput(root, "ReceiptShopLocation").Text = "所在地";
+        await EnterReceiptHistoryText(root, "ReceiptShopName", "親情報");
+        await EnterReceiptHistoryText(root, "ReceiptShopLocation", "所在地");
         Find<TextBox>(root, "ReceiptMemo").Text = "レシートメモ";
         var tax = Find<RadioButton>(root, "ReceiptTaxIncluded");
         tax.IsChecked = true;
