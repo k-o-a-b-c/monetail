@@ -8,7 +8,7 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private async Task CheckRecordWriteRecovery()
+    private async Task CheckRecordWriteRecovery(bool repeatSave)
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer();
@@ -47,7 +47,7 @@ public partial class App
 
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
-        // 全期間からの登録で保存月に切り替え、成功した書込の後に両一覧の読取だけを失敗させる。
+        // 全期間からの登録で保存月に切り替え、成功した書込の後で指定した一覧の読取だけを失敗させる。
         Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
         await Wait(() => window!.ReceiptHomeReady && window.TransferHomeReady &&
             receiptReads == 2 && transferReads == 2);
@@ -55,12 +55,42 @@ public partial class App
         await Wait(() => TransferEditing is not null);
         await FillTransfer(root, masters);
         failReceipts = true;
-        failTransfers = true;
+        failTransfers = !repeatSave;
         var before = (Receipts: receiptReads, Transfers: transferReads);
         await InvokeAsync(() => Find<Button>(root, "TransferSave"));
         InfoBar Notice() => Find<InfoBar>(root, "RecordWriteNotice");
         await Wait(() => Visible(root, "HomePage") && Notice().IsOpen && TransferRuntime("homeResume") is null);
         var id = server.Rows.Values.Single().TransferId;
+        if (repeatSave)
+        {
+            ListView List() => Find<ListView>(root, "TransferList");
+            await Wait(() => List().SelectedItem is TransferListItem saved && saved.TransferId == id);
+            Check(Visible(root, "ReceiptInitialRetry") && !Visible(root, "TransferInitialRetry") &&
+                receiptReads == before.Receipts + 1 && transferReads == before.Transfers + 1 &&
+                server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Post,
+                "保存月への切替後、振替は復旧してもレシートの更新失敗と通知が残る");
+
+            await InvokeAsync(() => Find<Button>(root, "TransferRegisterPlaceholder"));
+            await Wait(() => TransferEditing is not null);
+            await FillTransfer(root, masters, "二回目");
+            await InvokeAsync(() => Find<Button>(root, "TransferSave"));
+            await Wait(() => Visible(root, "HomePage") && TransferRuntime("homeResume") is null &&
+                List().SelectedItem is TransferListItem second && second.TransferId != id && second.Name == "二回目");
+            var secondId = server.Rows.Keys.Single(key => key != id);
+            Check(Notice().IsOpen && Notice().Message == "保存しました。一覧を更新できませんでした" &&
+                Visible(root, "ReceiptInitialRetry") && !Visible(root, "TransferInitialRetry") &&
+                receiptReads == before.Receipts + 1 && transferReads == before.Transfers + 2 &&
+                server.Writes.Count == 2 && server.Writes[1].Method == HttpMethod.Post,
+                "同条件の2回目の保存は振替だけを更新し、未解消のレシート失敗を通知から消さない");
+
+            failReceipts = false;
+            await InvokeAsync(() => Find<Button>(root, "ReceiptInitialRetry"));
+            await Wait(() => !Notice().IsOpen && Visible(root, "ReceiptEmpty"));
+            Check(receiptReads == before.Receipts + 2 && transferReads == before.Transfers + 2 &&
+                server.Writes.Count == 2 && List().SelectedItem is TransferListItem row && row.TransferId == secondId,
+                "レシートの再試行で必要なGETを1回だけ実行し、選択を保ち、確定済みの2回のPOSTを再送しない");
+            return;
+        }
         Check(Notice().Message == "保存しました。一覧を更新できませんでした" && Notice().ActionButton is null &&
             server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Post &&
             receiptReads == before.Receipts + 1 && transferReads == before.Transfers + 1 &&

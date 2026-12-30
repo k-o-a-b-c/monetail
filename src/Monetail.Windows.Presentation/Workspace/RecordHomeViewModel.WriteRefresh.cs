@@ -6,7 +6,7 @@ public sealed partial class RecordHomeViewModel
 {
     private enum ReadState { Unrelated, Pending, Failed }
 
-    // 確定済みの書込は保持しない。今回必要だった一覧の読取結果だけを、その適用条件に結び付ける。
+    // 確定済みの書込は保持しない。必要だった一覧の読取結果を、同じ適用条件で復旧するまで保持する。
     private sealed record WriteRefresh(ReceiptListQuery ReceiptQuery, TransferListQuery TransferQuery,
         bool Deleted, ReadState Receipt, ReadState Transfer);
     private WriteRefresh? writeRefresh;
@@ -24,10 +24,15 @@ public sealed partial class RecordHomeViewModel
 
     private void BeginTransferRefresh(bool deleted)
     {
+        ClearChangedWriteRefresh();
         var receipt = Search.Receipts.Query();
         var readReceipt = receipt != Receipts.Conditions || Receipts.NeedsResume;
-        SetWriteRefresh(new(receipt, Search.TransferQuery(), deleted,
-            readReceipt ? ReadState.Pending : ReadState.Unrelated, ReadState.Pending));
+        // 同じ条件では、直前の書込に伴う一覧の失敗も、実際に取得成功するまでは残す。
+        var receiptState = writeRefresh?.Receipt ?? ReadState.Unrelated;
+        if (readReceipt && receiptState == ReadState.Unrelated)
+            receiptState = ReadState.Pending;
+        var transferState = writeRefresh?.Transfer == ReadState.Failed ? ReadState.Failed : ReadState.Pending;
+        SetWriteRefresh(new(receipt, Search.TransferQuery(), deleted, receiptState, transferState));
     }
 
     private void ClearChangedWriteRefresh()

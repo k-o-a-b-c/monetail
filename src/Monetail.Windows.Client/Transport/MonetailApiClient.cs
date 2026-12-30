@@ -129,10 +129,11 @@ public sealed partial class MonetailApiClient : IDisposable
             using var boundary = Parse(bytes);
             throw requestFailure(response.StatusCode, String(boundary.RootElement, "code"), String(boundary.RootElement, "field"));
         }
-        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
-        catch (HttpRequestException error) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
-        catch (IOException error) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
-        catch (FormatException error) { throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(); }
+        catch (Exception error) when (error is HttpRequestException or IOException or FormatException ||
+            error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            throw connectionFailure?.Invoke(error) ?? new ApiConnectionException(error);
+        }
     }
 
     private Uri ResolveRequestUri(string path)

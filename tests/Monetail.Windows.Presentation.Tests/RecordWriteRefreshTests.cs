@@ -99,6 +99,56 @@ public sealed class RecordWriteRefreshTests
     }
 
     [Theory]
+    [InlineData("save", true)]
+    [InlineData("delete", true)]
+    [InlineData("save", false)]
+    [InlineData("other-month", true)]
+    public async Task ASecondWriteKeepsOnlyUnrecoveredReadsUnderTheSameConditions(string operation, bool receiptFailed)
+    {
+        var rows = TransferListViewModelTests.Rows(0, 2);
+        var receiptReads = 0;
+        var transferReads = 0;
+        var updated = new TaskCompletionSource<TransferListInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var search = new RecordSearchState(new(2026, 11, 1));
+        search.Receipts.AllPeriods = true;
+        using var home = new RecordHomeViewModel(search,
+            new((_, _) => ++receiptReads == 2 && receiptFailed
+                ? Task.FromException<ReceiptListInfo>(new ApiConnectionException())
+                : Task.FromResult(new ReceiptListInfo([], null)), search, _ => ""),
+            new((_, _) => ++transferReads switch
+            {
+                2 => Task.FromException<TransferListInfo>(new ApiConnectionException()),
+                3 => updated.Task,
+                _ => Task.FromResult(new TransferListInfo(rows, null))
+            }, search, _ => ""));
+        Task Saved(TransferSummaryInfo row) => home.ShowSavedTransferAsync(row.TransferId, new(row.TransactionAt,
+            row.Name, row.FromPaymentMethodId, row.ToPaymentMethodId, row.Amount, row.Memo), new([], []));
+        await home.StartAsync();
+        await Saved(rows[0]);
+        Assert.Equal("保存しました。一覧を更新できませんでした", home.WriteNotice);
+        var deleted = operation == "delete";
+        var changed = operation == "other-month";
+        var notice = deleted ? "削除しました。一覧を更新できませんでした" : "保存しました。一覧を更新できませんでした";
+
+        var second = deleted ? home.ShowDeletedTransferAsync() : Saved(changed
+            ? rows[1] with { TransactionAt = rows[1].TransactionAt.AddMonths(1) } : rows[1]);
+        Assert.Equal(changed ? null : notice, home.WriteNotice);
+        Assert.Equal(changed ? 3 : 2, receiptReads);
+        updated.SetResult(new(rows, null));
+        await second;
+        Assert.Equal((!changed && receiptFailed) ? notice : null, home.WriteNotice);
+        Assert.Equal(deleted ? (Guid?)null : rows[1].TransferId, home.Transfers.SelectedTransferId);
+        if (!changed && receiptFailed)
+        {
+            Assert.True(home.Receipts.CanRetry);
+            await home.Receipts.RetryAsync();
+            Assert.Equal(3, receiptReads);
+            Assert.Null(home.WriteNotice);
+        }
+        Assert.Equal(3, transferReads);
+    }
+
+    [Theory]
     [InlineData("timeout", "通信がタイムアウトしました。")]
     [InlineData("network", "サーバーと通信できませんでした。")]
     [InlineData("invalid", "サーバーから正常な応答を取得できませんでした。")]
