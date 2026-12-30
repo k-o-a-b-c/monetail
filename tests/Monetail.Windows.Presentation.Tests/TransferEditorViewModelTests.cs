@@ -82,10 +82,47 @@ public sealed class TransferEditorViewModelTests
         Assert.Equal(saved.Revision, state.Revision);
         Assert.False(model.CanSave);
         Assert.Contains("整数", model.AmountError);
+        Assert.Empty(model.DateError);
+        Assert.Empty(model.TimeError);
+        model.UpdateInput("2026/", "未確定", "1x", " メモ ", confirmDate: true, confirmTime: true);
         Assert.NotEmpty(model.DateError);
         Assert.NotEmpty(model.TimeError);
         Assert.Throws<TransferInputException>(() => model.PrepareSave(false));
         Assert.Equal("1x", state.Draft.UnresolvedAmountText);
+    }
+    [Fact]
+    public void DateAndTimeErrorsAppearOnlyAfterConfirmationWithoutChangingRawInput()
+    {
+        var model = Create(TransferEditorState.Edit(Saved()));
+        model.UpdateMasters(People(), Methods());
+        model.UpdateInput("11/19", "9:15", "1000", "");
+        Assert.Empty(model.DateError);
+        Assert.Empty(model.TimeError);
+        Assert.False(model.CanSave);
+        Assert.Equal("11/19", model.Editor.Draft.UnresolvedDateText);
+        Assert.Equal("9:15", model.Editor.Draft.UnresolvedTimeText);
+
+        // 共通入力コントロールは確定した省略入力を正規形に変換する。
+        model.UpdateInput("2026/11/19", "09:15:00", "1000", "", confirmDate: true, confirmTime: true);
+        Assert.Empty(model.DateError);
+        Assert.Empty(model.TimeError);
+        Assert.True(model.CanSave);
+
+        model.UpdateInput("不正", "未確定", "1000", "");
+        model.UpdateInput("不正", "未確定", "1000", "", confirmDate: true);
+        Assert.NotEmpty(model.DateError);
+        Assert.Empty(model.TimeError);
+        model.UpdateInput("不正", "未確定", "1000", "", confirmTime: true);
+        Assert.NotEmpty(model.DateError);
+        Assert.NotEmpty(model.TimeError);
+        // 他欄の入力や再描画では確定済みエラーを維持し、再入力で解除する。
+        model.UpdateInput("不正", "未確定", "1001", "");
+        Assert.NotEmpty(model.DateError);
+        Assert.NotEmpty(model.TimeError);
+        model.UpdateInput("2026/11", "9:16", "1001", "");
+        Assert.Empty(model.DateError);
+        Assert.Empty(model.TimeError);
+        Assert.False(model.CanSave);
     }
     [Fact]
     public void SamePaymentErrorAndSaveCommandsClearOnlyWhenTheSelectionIsCorrected()

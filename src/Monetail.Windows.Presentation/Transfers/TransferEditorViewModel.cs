@@ -201,7 +201,8 @@ public sealed partial class TransferEditorViewModel(
         IsSending = IsUnknown = IsStopped = RetryAfterLogin = IsPreparingSave = false;
         Refresh();
     }
-    public void UpdateInput(string dateText, string timeText, string amountText, string memoText)
+    private bool dateErrorConfirmed, timeErrorConfirmed;
+    public void UpdateInput(string dateText, string timeText, string amountText, string memoText, bool confirmDate = false, bool confirmTime = false)
     {
         if (IsFrozen)
             return;
@@ -209,6 +210,9 @@ public sealed partial class TransferEditorViewModel(
             ? DateOnly.FromDateTime(day) : (DateOnly?)null;
         var time = TimeOnly.TryParseExact(timeText, "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var clock)
             ? clock : (TimeOnly?)null;
+        // 入力中の未確定文字列は保存と日付依存処理を止めるが、形式エラーは確定時だけ表示する。
+        dateErrorConfirmed = date is null && (confirmDate || dateErrorConfirmed && Editor.Draft.UnresolvedDateText == dateText);
+        timeErrorConfirmed = time is null && (confirmTime || timeErrorConfirmed && Editor.Draft.UnresolvedTimeText == timeText);
         Editor.Draft.SetDate(date, date is null ? dateText : null);
         Editor.Draft.SetTime(time, time is null ? timeText : null);
         var validAmount = int.TryParse(amountText, NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var amount) && amount > 0 &&
@@ -280,8 +284,8 @@ public sealed partial class TransferEditorViewModel(
         RetryMastersCommand.NotifyCanExecuteChanged();
         LoadLatestCommand.NotifyCanExecuteChanged();
     }
-    public string DateError => !Editor.IsReadOnly && Editor.Draft.UnresolvedDateText is not null ? "有効な日付を入力してください。" : "";
-    public string TimeError => !Editor.IsReadOnly && Editor.Draft.UnresolvedTimeText is not null ? "有効な時刻を入力してください。" : "";
+    public string DateError => !Editor.IsReadOnly && dateErrorConfirmed && Editor.Draft.UnresolvedDateText is not null ? "有効な日付を入力してください。" : "";
+    public string TimeError => !Editor.IsReadOnly && timeErrorConfirmed && Editor.Draft.UnresolvedTimeText is not null ? "有効な時刻を入力してください。" : "";
     public string NameError => !Editor.IsReadOnly && !SavedText.TryNormalize(Editor.Draft.Name, required: true, out _)
         ? "振替名は空白のみを避け、必須・100文字以内で入力してください。" : "";
     public string FromError => Editor.IsReadOnly ? "" : PaymentError(Editor.Draft.From.PaymentMethodId);
