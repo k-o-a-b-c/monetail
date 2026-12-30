@@ -134,7 +134,7 @@ public partial class App
             var reopened = dialog.ShowAsync();
             try
             {
-                await Wait(() => shown == 2);
+                await Wait(() => shown == 2 && dialog.IsLoaded);
                 ObserveDialog(dialog);
                 Check(DialogInputReady(dialog),
                     "同一ダイアログの再表示はその回のOpened後に操作でき、表示中の再観測では再待機しない");
