@@ -12,7 +12,7 @@ namespace Monetail.WinUI.Views.Receipts;
 public sealed partial class ReceiptEditorPage
 {
     private CancellationTokenSource? historySearch;
-    private AutoSuggestBox? searchingBox, compositionBox, editedHistory;
+    private AutoSuggestBox? searchingBox, compositionBox, editedHistory, focusedHistory;
     private AutoSuggestBox[] HistoryBoxes => [ReceiptShopName, ReceiptShopLocation, ReceiptItemName];
 
     private void InitializeHistoryInputs()
@@ -82,7 +82,7 @@ public sealed partial class ReceiptEditorPage
 
     private void CloseHistoryInputs()
     {
-        editedHistory = null;
+        editedHistory = focusedHistory = null;
         foreach (var box in HistoryBoxes)
         {
             DismissHistory(box);
@@ -125,9 +125,12 @@ public sealed partial class ReceiptEditorPage
 
     private bool CanEditHistory => !ReadOnly && !rendering && !restoringReceiptFocus && !HasDialog && !leaving;
 
-    private bool CanReadHistory(AutoSuggestBox box)
+    private bool CanReadHistory(AutoSuggestBox box) =>
+        CanEditHistory && box.IsEnabled && !receiptEditorKeyboard.IsComposing && HasHistoryFocus(box);
+
+    private bool HasHistoryFocus(AutoSuggestBox box)
     {
-        if (!CanEditHistory || !box.IsEnabled || receiptEditorKeyboard.IsComposing || XamlRoot is null)
+        if (XamlRoot is null)
             return false;
         for (var element = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
             if (ReferenceEquals(element, box))
@@ -137,8 +140,13 @@ public sealed partial class ReceiptEditorPage
 
     private void HistoryGotFocus(object sender, RoutedEventArgs args)
     {
-        if (CanReadHistory((AutoSuggestBox)sender))
-            _ = SearchHistoryAsync((AutoSuggestBox)sender, debounce: false);
+        var box = (AutoSuggestBox)sender;
+        // Popupを閉じたWinUIが同じ欄にフォーカスを戻しても、新規入場ではない。
+        if (focusedHistory != box && CanReadHistory(box))
+        {
+            focusedHistory = box;
+            _ = SearchHistoryAsync(box, debounce: false);
+        }
     }
 
     private bool SyncChangedHistoryInput(AutoSuggestBox box)
@@ -204,6 +212,10 @@ public sealed partial class ReceiptEditorPage
     private void HistoryLostFocus(object sender, RoutedEventArgs args)
     {
         var box = (AutoSuggestBox)sender;
+        if (HasHistoryFocus(box))
+            return;
+        if (focusedHistory == box)
+            focusedHistory = null;
         DismissHistory(box);
         SyncChangedHistoryInput(box);
         // 店名の未確定状態は候補一覧より長く生き、同一本人の認証・権限確認から復帰しても残る。
@@ -217,12 +229,20 @@ public sealed partial class ReceiptEditorPage
         if (!CanEditHistory || receiptEditorKeyboard.IsComposing)
             return;
         var selected = args.ChosenSuggestion as string;
+        if (selected is not null)
+            focusedHistory = box;
         DismissHistory(box);
         if (selected is not null && box == ReceiptShopLocation)
             ViewModel!.MarkLocationManual();
         ConfirmHistoryInput(box, selected ?? HistoryText(box), explicitConfirmation: true);
         if (selected is null)
             MoveHistoryFocus(previous: false);
+        else if (CanEditHistory && XamlRoot is not null && HistoryTextBox(box) is { } input &&
+            !ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), input))
+        {
+            focusedHistory = box;
+            input.Focus(FocusState.Programmatic);
+        }
     }
 
     private void ConfirmHistoryInput(AutoSuggestBox box, string text, bool explicitConfirmation)

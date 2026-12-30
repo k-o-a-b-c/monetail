@@ -160,7 +160,7 @@ public partial class App
             var actualHandle = WindowFromPoint(new ReceiptScreenPoint { X = point.X, Y = point.Y });
             var geometry = $"scale={scale} root={root.XamlRoot.Size} rowCenter={center} xamlScreen={rootPoint.X},{rootPoint.Y} " +
                 $"aim={point.X},{point.Y} work={area.X},{area.Y},{area.Width},{area.Height} hwnd={handle} foreground={GetForegroundWindow()} hitHwnd={actualHandle} {point.Hit}";
-            TraceInvocation($"history click: {geometry}");
+            TraceInvocation($"history click: sameXamlPoint={point.X == rootPoint.X && point.Y == rootPoint.Y} {geometry}");
             MoveTransferMouse(point.X, point.Y);
             // UIAの公開する子ツリーと実入力のルートは同一とは限らない。候補行への実移動をクリックの前提にする。
             try { await WaitForHistory(() => hovered); }
@@ -270,23 +270,6 @@ public partial class App
         await WaitForHistory(() => Focused(locationInput) && location.IsSuggestionListOpen);
         Check(LastQuery("shopLocation", "") && searches[^1]["shopName"] == shopValue && fills.Count == 2,
             "確定後の次のEnterで所在地へ移り、確定店名だけを条件に検索");
-        var beforeClick = searches.Count;
-        var clickTextDelivered = false;
-        void ObservedClickText(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
-            clickTextDelivered |= args.CheckCurrent() && sender.Text == locationValue;
-        location.TextChanged += ObservedClickText;
-        try
-        {
-            await ClickReceiptCandidate(root, locationValue);
-            await WaitForHistory(() => clickTextDelivered && editor.Header.ShopLocation == locationValue);
-            Check(!location.IsSuggestionListOpen && Focused(locationInput) && searches.Count == beforeClick && fills.Count == 2,
-                "所在地の実クリックは当欄に留まり、標準の遅延通知後も候補を開き直さず再検索・再補完しない");
-        }
-        finally { location.TextChanged -= ObservedClickText; }
-        SendReceiptKey(0x0D);
-        await WaitForHistory(() => Find<ComboBox>(root, "ReceiptEditorPayment").FocusState != FocusState.Unfocused);
-        Check(!location.IsSuggestionListOpen && searches.Count == beforeClick && fills.Count == 2,
-            "候補クリック後の次のEnterは欄を進むだけで、同じ所在地の再検索・店名の再補完を送らない");
         Find<ComboBox>(root, "ReceiptCategoryChoice").SelectedIndex = 0;
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
         await WaitForHistory(() => editor.Groups.Count == 1);
@@ -322,5 +305,30 @@ public partial class App
                 "前後空白付きの入力直後のTabで店名を正規化し、一度だけ確定・補完。遅着通知で未確定に戻らず、離れた店名の候補も検索しない");
         }
         finally { shop.TextChanged -= Observed; }
+
+        await WaitForHistory(() => Focused(locationInput) && location.IsSuggestionListOpen && LastQuery("shopLocation", ""));
+        var beforeClick = searches.Count;
+        var fillsBeforeClick = fills.Count;
+        var clickTextDelivered = false;
+        void ObservedClickText(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+            clickTextDelivered |= args.CheckCurrent() && sender.Text == locationValue;
+        location.TextChanged += ObservedClickText;
+        try
+        {
+            await ClickReceiptCandidate(root, locationValue);
+            await WaitForHistory(() => clickTextDelivered && editor.Header.ShopLocation == locationValue);
+            var focus = FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
+            var state = $"focus={focus?.GetType().Name}/{focus?.Name} open={location.IsSuggestionListOpen} reads={beforeClick}->{searches.Count} " +
+                $"fills={fillsBeforeClick}->{fills.Count} extraKinds={string.Join(",", searches.Skip(beforeClick).Select(q => q["kind"]))}";
+            Check(Focused(locationInput), "所在地を実クリックで採用すると同じ欄に留まる: " + state);
+            Check(!location.IsSuggestionListOpen, "標準の遅延通知後も候補は開かない: " + state);
+            Check(searches.Count == beforeClick, "候補採用だけでは再検索しない: " + state);
+            Check(fills.Count == fillsBeforeClick, "所在地の確定で店名を再補完しない: " + state);
+        }
+        finally { location.TextChanged -= ObservedClickText; }
+        SendReceiptKey(0x0D);
+        await WaitForHistory(() => Find<ComboBox>(root, "ReceiptEditorPayment").FocusState != FocusState.Unfocused);
+        Check(!location.IsSuggestionListOpen && searches.Count == beforeClick && fills.Count == fillsBeforeClick,
+            "候補クリック後の次のEnterは欄を進むだけで、同じ所在地の再検索・店名の再補完を送らない");
     }
 }
