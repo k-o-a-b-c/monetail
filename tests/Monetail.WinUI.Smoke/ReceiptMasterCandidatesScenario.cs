@@ -17,6 +17,26 @@ public partial class App
         await CheckMissingUnsavedReceiptCategory();
     }
 
+    // 明示的に科目を開いたあと、品名欄にフォーカスが移る。日付変更・警告・削除にはGETを許さない。
+    private static List<(HttpMethod Method, Uri Uri)> TrackItemHistory(SyntheticConnection fixture)
+    {
+        var calls = new List<(HttpMethod, Uri)>();
+        fixture.ReceiptHistoryHandler = (request, _) =>
+        {
+            calls.Add((request.Method, request.RequestUri!));
+            return Task.FromResult(PaymentServer.Json(new ReceiptSuggestionsInfo([], false)));
+        };
+        return calls;
+    }
+
+    private static bool IsEmptyItemSearch((HttpMethod Method, Uri Uri) call, SyntheticConnection fixture, string shop, Guid category)
+    {
+        var query = TransferQueryValues(call.Uri);
+        return call.Method == HttpMethod.Get && call.Uri.AbsolutePath == fixture.LedgerDetailsPath + "/receipts/suggestions" &&
+            query.Count == 4 && query.GetValueOrDefault("kind") == "itemName" && query.GetValueOrDefault("shopName") == shop &&
+            query.GetValueOrDefault("categoryId") == category.ToString("D") && query.GetValueOrDefault("q") == "";
+    }
+
     private async Task CheckReceiptMasterCandidates(bool existing)
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
@@ -56,6 +76,7 @@ public partial class App
         await Wait(() => ReceiptEditing is not null && Find<Button>(root, "ReceiptBack").IsLoaded);
         var editor = ReceiptEditing!;
         var requests = fixture.Requests.Count;
+        var history = TrackItemHistory(fixture);
         var pay = Find<ComboBox>(root, "ReceiptEditorPayment");
         var choices = Find<ComboBox>(root, "ReceiptCategoryChoice");
         var day = Find<TextBox>(root, "ReceiptDate");
@@ -101,6 +122,7 @@ public partial class App
         {
             ReceiptView.ActivateReceiptCategory(editor.Groups.Single().Key);
             await Wait(() => editor.SelectedGroup is not null);
+            await WaitForHistory(() => history.Count == 1 && IsEmptyItemSearch(history[0], fixture, "既存", category));
             Find<ListView>(root, "ReceiptDetailsList").SelectedIndex = 0;
         }
         await Wait(() => editor.SelectedGroup is not null && (!existing || editor.SelectedDetailKey is not null));
@@ -141,9 +163,10 @@ public partial class App
         Check(ReceiptView.ViewModel!.DetailInput is { } input && !input.Values.PersonIds.Contains(methods.Mine) &&
             (!existing || group.Details.Single().Values.PersonIds.SequenceEqual(new[] { methods.Mine })),
             "不適合人物をフォームで解除しても、再度選ぶことはできず、反映前の保存済み明細は変えない");
-        Check(fixture.Requests.Count == requests && server.Writes == 0 && server.Details == (existing ? 1 : 0) &&
+        Check(history.Count == (existing ? 1 : 0) && fixture.Requests.Count == requests + history.Count &&
+            server.Writes == 0 && server.Details == (existing ? 1 : 0) &&
             !Find<Button>(root, existing ? "ReceiptUpdate" : "ReceiptRegister").IsEnabled,
-            "候補の絞り込み・警告・解除はキャッシュだけで完了し、追加GETもレシート書込も発生しない");
+            "既存科目を開くと品名の履歴GETだけを1回実行。店名未確定では履歴も取得せず、日付変更・警告・解除は追加通信なし");
     }
 
     private async Task CheckMissingUnsavedReceiptCategory()
@@ -202,6 +225,7 @@ public partial class App
         Check(blocked, "Aを選択中でも消失したBが残っている間は保存準備を拒否する");
         var reads = server.Categories.Reads;
         var requests = fixture.Requests.Count;
+        var history = TrackItemHistory(fixture);
         var warned = groupList.Items.OfType<ReceiptCategoryRow>().Single(r => r.Key == second.Key);
         Check(reads == before + 1 && warned.Name.Contains("要修正") && editor.SelectedGroupKey == first.Key && memo.Text == "Aの科目メモ" &&
             choices.Items.OfType<ReceiptPaymentChoice>().All(c => c.Id != b.CategoryId),
@@ -211,12 +235,14 @@ public partial class App
         await FocusTransferControl((ListViewItem)groupList.ContainerFromItem(warned));
         await PressReceiptKey(0x0D);
         await Wait(() => editor.SelectedGroupKey == second.Key);
+        await WaitForHistory(() => history.Count == 1 && IsEmptyItemSearch(history[0], fixture, "保持する店", b.CategoryId));
         Check(memo.Text == "Bの科目メモ" && detailList.Items.OfType<ReceiptDetailRow>().Single().Name == "Bの明細" &&
             Find<Button>(root, "ReceiptCategoryRemove").IsEnabled,
             "通常のEnterで消失したBを開き、保持したメモ・明細と削除ボタンを表示する");
         detailList.SelectedIndex = 0;
         await Wait(() => editor.SelectedDetailKey == second.Details[0].Key);
         Check(itemName.Text == "Bの明細" && itemMemo.Text == "Bの明細メモ", "消失科目の反映済み明細をフォームでも確認できる");
+        await FocusTransferControl(Find<Button>(root, "ReceiptCategoryRemove"));
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryRemove"));
         await ConfirmReceipt(root, false);
         Check(editor.Groups.Count == 2 && editor.SelectedGroupKey == second.Key && editor.SelectedDetailKey == second.Details[0].Key &&
@@ -229,11 +255,13 @@ public partial class App
             "確認後はBだけを除き、残った科目を勝手に選択しない");
         ReceiptView.ActivateReceiptCategory(first.Key);
         await Wait(() => editor.SelectedGroupKey == first.Key);
+        await WaitForHistory(() => history.Count == 2 && IsEmptyItemSearch(history[1], fixture, "保持する店", a.CategoryId));
         detailList.SelectedIndex = 0;
         await Wait(() => editor.SelectedDetailKey == first.Details[0].Key);
         Check(editor.PrepareSave(ReceiptSaveKind.Register).Snapshot.Groups.Single().CategoryId == a.CategoryId &&
             memo.Text == "Aの科目メモ" && itemName.Text == "Aの明細" && itemMemo.Text == "Aの明細メモ" &&
-            server.Categories.Reads == reads && fixture.Requests.Count == requests && server.Writes == 0 && server.Details == 0,
-            "別科目の入力はそのままで、選択・取消・削除に追加通信もレシート書込も不要");
+            server.Categories.Reads == reads && history.Count == 2 && fixture.Requests.Count == requests + history.Count &&
+            server.Writes == 0 && server.Details == 0,
+            "A/Bの入力を保持し、科目を開いた時の品名履歴GET以外に、マスタ再取得・補完・レシート書込は発生しない");
     }
 }

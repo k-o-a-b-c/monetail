@@ -22,6 +22,20 @@ if ($ListScenarios) {
     return
 }
 
+# PR内の一時診断。新しい入力欄から始まるシナリオを各々のプロセスで検査し、最初の失敗で後続の診断を隠さない。
+if (-not $Scenario) {
+    $failedScenarios = @()
+    foreach ($candidate in @('receipt-history-input', 'receipt-history-recovery', 'receipt-master-candidates', 'receipt-parent-selection', 'receipt-editor-operations', 'receipt-editor-loading', 'receipt-details', 'receipt-stored-details', 'receipt-memos', 'receipt-tax-calculation', 'receipt-tax-loading')) {
+        try {
+            & $PSCommandPath -AppPath $AppPath -SmokePath $SmokePath -OutputPath (Join-Path $OutputPath "diagnostics/$candidate") -Scenario $candidate
+        } catch {
+            Write-Host "Diagnostic failure: $candidate - $_"
+            $failedScenarios += $candidate
+        }
+    }
+    if ($failedScenarios.Count -gt 0) { throw "個別診断の失敗: $($failedScenarios -join ', ')" }
+}
+
 # 製品のエントリーポイントと自己完結した配置で起動することも確認する。
 $app = Start-Process -FilePath $AppPath -PassThru -RedirectStandardError "$OutputPath/app-error.txt"
 try {
