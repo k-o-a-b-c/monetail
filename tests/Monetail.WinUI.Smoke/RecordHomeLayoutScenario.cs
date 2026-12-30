@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Text.Json;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -8,6 +10,7 @@ using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Views.Workspace;
 using Monetail.Windows.Client.Transport;
 using Windows.Graphics;
+using Windows.UI.ViewManagement;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -128,10 +131,67 @@ public partial class App
             Reads() == initialReads && Find<TextBox>(root, "RecordKeyword").Text == draft,
             "ドラッグ・支援技術・リサイズ後も一覧選択、下書き、取得回数を維持");
 
+        // OS全体の設定は変えず、実Pageの通知入口へ別スレッドから倍率を渡す。
+        var page = Find<RecordHomePage>(root, "HomePage");
+        const BindingFlags binding = BindingFlags.Instance | BindingFlags.NonPublic;
+        var sourceField = typeof(RecordHomePage).GetField("uiSettings", binding)!;
+        var source = (UISettings)sourceField.GetValue(page)!;
+        var notify = typeof(RecordHomePage).GetMethod("QueueTextScaleChange", binding)!;
+        var presenter = (OverlappedPresenter)window!.AppWindow.Presenter;
+        var queue = page.DispatcherQueue;
+        var size = window.AppWindow.ClientSize;
+        var limits = (H: presenter.PreferredMinimumHeight, W: presenter.PreferredMinimumWidth,
+            UpperMin: heightRange.Minimum, LeftMin: widthRange.Minimum);
+        var factor = source.TextScaleFactor;
+        var larger = factor * 1.10;
+        var onUI = false;
+        var storedBefore = File.ReadAllBytes(file);
+        async Task NotifyScale(Func<double> readScale)
+        {
+            await Task.Run(() => notify.Invoke(page, new object[] { source, readScale }));
+            // 同じDispatcherの通知に後続する印まで待つ（離脱済み通知には画面変更がない）。
+            var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!queue.TryEnqueue(() => drained.SetResult()))
+                throw new InvalidOperationException("テストWindowのUIキューが終了しました。");
+            await drained.Task;
+        }
+
+        await NotifyScale(() =>
+        {
+            onUI = queue.HasThreadAccess;
+            return larger;
+        });
+        Check(onUI && heightRange.Minimum > limits.UpperMin && widthRange.Minimum > limits.LeftMin &&
+            presenter.PreferredMinimumHeight > limits.H && presenter.PreferredMinimumWidth > limits.W &&
+            window.AppWindow.ClientSize.Equals(size), "Window寸法不変の文字倍率通知をUIスレッドで処理し、両境界とWindowの下限を拡大");
+        // 戻す側はOSの実倍率を読む本来のイベントハンドラーを通す。
+        var actualHandler = typeof(RecordHomePage).GetMethod("TextScaleChanged", binding)!;
+        await Task.Run(() => actualHandler.Invoke(page, new object?[] { source, null }));
+        await Wait(() => CloseRatio(heightRange.Minimum, limits.UpperMin) && CloseRatio(widthRange.Minimum, limits.LeftMin) &&
+            presenter.PreferredMinimumHeight == limits.H && presenter.PreferredMinimumWidth == limits.W &&
+            CloseRatio(Display().Top, savedTop) && CloseRatio(Display().Left, savedLeft));
+        Check(window.AppWindow.ClientSize.Equals(size) && File.ReadAllBytes(file).SequenceEqual(storedBefore) &&
+            ReferenceEquals(list.SelectedItem, selected) && Find<TextBox>(root, "RecordKeyword").Text == draft &&
+            Reads() == initialReads, "元の文字倍率で表示だけを復元し、保存値・選択・下書き・GET回数を維持");
+
         async Task Reset(bool accept)
         {
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
             await Wait(() => Visible(root, "ManagementPage") && Equals(TransferRuntime("busy"), false));
+            if (!accept)
+            {
+                var afterLeave = (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight);
+                var readAfterLeave = false;
+                await NotifyScale(() =>
+                {
+                    readAfterLeave = true;
+                    return larger;
+                });
+                Check(sourceField.GetValue(page) is null && !readAfterLeave &&
+                    (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight) == afterLeave &&
+                    Reads() == initialReads && File.ReadAllBytes(file).SequenceEqual(storedBefore),
+                    "管理への離脱後に届いた旧通知は倍率を読まず、Presenter下限も設定・一覧も更新しない");
+            }
             var item = Find<NavigationViewItem>(root, "ResetLayoutNavigation");
             await FocusTransferControl(item);
             await PressReceiptKey(0x0D);

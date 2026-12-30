@@ -9,7 +9,8 @@ public sealed partial class RecordHomePage
 {
     private HomeLayoutSettings? layout;
     private (double Top, double Left) preferred;
-    private readonly UISettings uiSettings = new();
+    private UISettings? uiSettings;
+    private double textScale;
     private OverlappedPresenter? limitedPresenter;
     private (int? Width, int? Height) previousMinimum;
 
@@ -38,8 +39,26 @@ public sealed partial class RecordHomePage
         if (layout is null || layoutRoot is not null || XamlRoot is not { } root)
             return;
         layoutRoot = root;
+        uiSettings = new UISettings();
+        uiSettings.TextScaleFactorChanged += TextScaleChanged;
+        textScale = Math.Max(1, uiSettings.TextScaleFactor);
         root.Changed += RootLayoutChanged;
         UpdateLayoutBounds();
+    }
+
+    private void TextScaleChanged(UISettings sender, object args) =>
+        QueueTextScaleChange(sender, () => sender.TextScaleFactor);
+
+    private void QueueTextScaleChange(UISettings source, Func<double> readScale)
+    {
+        // OS通知はUIスレッドとは限らない。倍率は処理時に読み、旧表示からの遅着通知は捨てる。
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!ReferenceEquals(uiSettings, source))
+                return;
+            textScale = Math.Max(1, readScale());
+            UpdateLayoutBounds();
+        });
     }
 
     private void RootLayoutChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateLayoutBounds();
@@ -50,7 +69,6 @@ public sealed partial class RecordHomePage
         if (layoutRoot is not { } root || RecordContent.ActualWidth <= 0 || RecordContent.ActualHeight <= 0)
             return;
         var scale = root.RasterizationScale;
-        var textScale = Math.Max(1, uiSettings.TextScaleFactor);
         // DIPで見出し・登録操作・列見出し・標準行1件の余地を確保。文字拡大でも下限を縮めない。
         var cardHeight = Math.Ceiling(172 * textScale);
         var leftWidth = Math.Ceiling(216 * textScale);
@@ -116,6 +134,9 @@ public sealed partial class RecordHomePage
 
     private void DetachLayout()
     {
+        if (uiSettings is not null)
+            uiSettings.TextScaleFactorChanged -= TextScaleChanged;
+        uiSettings = null;
         if (layoutRoot is not null)
             layoutRoot.Changed -= RootLayoutChanged;
         layoutRoot = null;
