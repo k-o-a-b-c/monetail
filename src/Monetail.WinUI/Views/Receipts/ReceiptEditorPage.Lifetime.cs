@@ -211,6 +211,8 @@ public sealed partial class ReceiptEditorPage
                 ReceiptInputScroller.BringIntoViewOnFocusChange = false;
                 if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
                 {
+                    // 標準のGotFocusが遅れて届いても、認証復帰を履歴欄への明示的な再入場としない。
+                    focusedHistory = HistoryBoxes.FirstOrDefault(box => ReferenceEquals(box, focus) || ReferenceEquals(HistoryTextBox(box), focus));
                     focus.Focus(FocusState.Programmatic);
                     if (CanRestore() && focus is TextBox text)
                     {

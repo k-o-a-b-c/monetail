@@ -141,12 +141,16 @@ public sealed partial class RecordEditorLifecycleTests
         }
         if (reason == "close")
             model.Discard();
+        Task<bool>? next = null;
         if (reason == "save")
         {
             f.DelayHistory = _ => Task.FromResult(Fixture.Json(new ReceiptAutofillInfo(null, null, null, null)));
-            Assert.True(await model.ConfirmShopForSaveAsync("次店", default));
+            next = model.ConfirmShopForSaveAsync("次店", default);
         }
+        // セッションは要求を直列化する。取消後も遅着する旧店を解放してから次店の応答を待つ。
         gate.SetResult(Autofilled(f.From, "古い値"));
+        if (next is not null)
+            Assert.True(await next);
         await work;
         Assert.False(await saving);
         Assert.Null(model.Editor.Header.ShopLocation);

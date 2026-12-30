@@ -135,7 +135,8 @@ public partial class App
                 Find<RadioButton>(root, "ReceiptTaxHalfUp").IsChecked == true);
             Check(location.Text == "再取得でも保護" && editor.Header.ShopLocation == location.Text && server.Writes == 0,
                 "同じ店を明示的に再確定したときだけ補完を再試行し、手動所在地を保持する");
-            memo.Text = "認証復帰後も入力を保持";
+            await PasteSavedInput(memo, "認証復帰後も入力を保持", "認証復帰後も入力を保持");
+            await WaitForHistory(() => editor.Header.Memo == "認証復帰後も入力を保持");
             await PasteSavedInput(shop, "認証切れ", "認証切れ");
             await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
             var before = fills.Count;
@@ -143,10 +144,15 @@ public partial class App
             await CompleteReceiptLogin(fixture, root);
             await WaitForHistory(() => Visible(root, "ReceiptEditorPage") && !ReceiptView.ViewModel!.IsReadOnly &&
                 ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), shop));
-            Check(ReferenceEquals(editor, ReceiptEditing) && editor.Header.Memo == "認証復帰後も入力を保持" &&
-                ReceiptHistoryInput(root, "ReceiptShopName").Text == "認証切れ" && editor.Header.ShopLocation == "再取得でも保護" &&
-                searches.Count == searchesBeforeLogin && fills.Count == before && server.Writes == 0,
-                "候補401からの同一本人復帰は未確定の店名・フォーカス・手動所在地を保持し、履歴GET・書込を再送しない");
+            Check(ReferenceEquals(editor, ReceiptEditing), "同一本人で元のレシート編集へ復帰");
+            Check(editor.Header.Memo == "認証復帰後も入力を保持", "認証前に入力したメモを保持");
+            Check(shop.Text == "認証切れ" && editor.Header.ShopName == shop.Text && ReceiptView.ViewModel!.HasUnconfirmedShop,
+                $"候補401後の店名保持: 欄一致={shop.Text == "認証切れ"}, モデル一致={editor.Header.ShopName == shop.Text}, 未確定={ReceiptView.ViewModel!.HasUnconfirmedShop}");
+            Check(editor.Header.ShopLocation == "再取得でも保護" && location.Text == editor.Header.ShopLocation,
+                $"候補401後の手動所在地保持: モデル一致={editor.Header.ShopLocation == "再取得でも保護"}, 欄一致={location.Text == editor.Header.ShopLocation}");
+            Check(searches.Count == searchesBeforeLogin, $"フォーカス復帰で候補を再検索しない（増分: {searches.Count - searchesBeforeLogin}）");
+            Check(fills.Count == before, $"復帰は店名確定ではなく補完を行わない（増分: {fills.Count - before}）");
+            Check(server.Writes == 0, "候補401から復帰しても書込を行わない");
             // 再入力も明示Enterも行わない。復帰した店名欄をTabで離れる通常の確定が1回だけ働く。
             await PressReceiptKey(0x09);
             await WaitForHistory(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), location) &&
