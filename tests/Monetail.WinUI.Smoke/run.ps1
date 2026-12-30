@@ -41,7 +41,7 @@ try {
 }
 
 # カタログ順にプロセスを分け、各120秒の上限と全確認を維持する。
-$suites = if ($Scenario) { @('selected') } else { @('transfer-editor', 'connection-flow', 'existing', 'record-lists', 'receipt-editor') }
+$suites = if ($Scenario) { @('selected') } else { @('transfer-editor', 'connection-flow', 'existing', 'record-lists', 'receipt-editor', 'receipt-history') }
 foreach ($suite in $suites) {
     $suiteOutput = if ($suite -eq 'existing') { $OutputPath } else { Join-Path $OutputPath $suite }
     New-Item -ItemType Directory -Force -Path $suiteOutput | Out-Null

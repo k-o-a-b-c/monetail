@@ -1,0 +1,140 @@
+using System.Net;
+using System.Reflection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Monetail.Domain.Receipts;
+using Monetail.WinUI.Input;
+using Monetail.Windows.Client.Transport;
+
+namespace Monetail.WinUI.Smoke;
+
+public partial class App
+{
+    private async Task CheckReceiptHistoryRecovery()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ReceiptRecoveryServer(fixture);
+        var fills = new List<string>();
+        var searches = new List<string>();
+        var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.ReceiptHistoryHandler = async (request, _) =>
+        {
+            var query = TransferQueryValues(request.RequestUri!);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/suggestions", StringComparison.Ordinal))
+            {
+                var text = query.GetValueOrDefault("q") ?? "";
+                searches.Add(text);
+                if (text == "候補エラー")
+                    return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                if (text == "認証切れ" && searches.Count(x => x == text) == 1)
+                {
+                    fixture.RejectAuthentication = true;
+                    return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+                }
+                return PaymentServer.Json(new ReceiptSuggestionsInfo([], false));
+            }
+            var name = query["shopName"];
+            fills.Add(name);
+            if (name == "到着待ち") await delayed.Task;
+            if (name == "旧店舗") await old.Task;
+            if (name == "再試行店" && fills.Count(n => n == name) == 1)
+                return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            return PaymentServer.Json(new ReceiptAutofillInfo(server.Payments.ActiveId,
+                TaxInclusionMode.Exclusive, TaxRoundingMode.HalfUp, name + "所在地"));
+        };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
+        await WaitForHistory(() => ReceiptEditing is not null && Find<AutoSuggestBox>(root, "ReceiptShopName").IsLoaded);
+        var editor = ReceiptEditing!;
+        var shop = ReceiptHistoryInput(root, "ReceiptShopName");
+        var location = ReceiptHistoryInput(root, "ReceiptShopLocation");
+        var memo = Find<TextBox>(root, "ReceiptMemo");
+        var autofillError = Find<TextBlock>(root, "ReceiptAutofillError");
+        var searchError = Find<TextBlock>(root, "ReceiptShopNameHistoryError");
+        async Task Confirm(string name)
+        {
+            await PasteSavedInput(shop, name, name);
+            await PressReceiptKey(0x0D);
+            await WaitForHistory(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), location));
+        }
+        try
+        {
+            // IMEの実装差に依存しないよう、変換セッションだけを合成。文字列とEnterは実コントロールから渡す。
+            await FocusTransferControl(shop);
+            var keyboard = (FormKeyboard)ReceiptView.GetType().GetField("receiptEditorKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(ReceiptView)!;
+            var composing = (HashSet<TextBox>)typeof(FormKeyboard).GetField("composing", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(keyboard)!;
+            composing.Add(shop);
+            try
+            {
+                shop.Text = "変換途中";
+                await PressReceiptKey(0x0D);
+                await Settle();
+                Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), shop) && !searches.Contains("変換途中") && fills.Count == 0,
+                    "合成IMEの未確定文字では検索・補完をせず、Enterでフォーカスを動かさない");
+            }
+            finally { composing.Remove(shop); }
+
+            await PasteSavedInput(shop, "候補エラー", "候補エラー");
+            await WaitForHistory(() => searchError.Visibility == Visibility.Visible && !string.IsNullOrEmpty(searchError.Text));
+            Check(shop.Text == "候補エラー" && !Find<AutoSuggestBox>(root, "ReceiptShopName").IsSuggestionListOpen && fills.Count == 0 &&
+                searches.Count(t => t == "候補エラー") == 1, "候補429は非モーダル。文字入力を保ち、補完や自動再試行は行わない");
+            // 現在値と同じ選択を明示して、もう一方の税設定だけが自動変更されることを確認する。
+            await PasteSavedInput(shop, "到着待ち", "到着待ち");
+            await WaitForHistory(() => searches.Contains("到着待ち") && searchError.Visibility != Visibility.Visible);
+            await PressReceiptKey(0x0D);
+            await WaitForHistory(() => fills.SequenceEqual(["到着待ち"]) && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), location));
+            await SelectReceiptRadio(root, "ReceiptTaxIncluded", keyboard: true);
+            await PasteSavedInput(location, "手動入力", "手動入力");
+            location.SelectAll();
+            await PressReceiptKey(0x2E);
+            await WaitForHistory(() => string.IsNullOrEmpty(editor.Header.ShopLocation) && location.Text == "");
+            var date = Find<DateInputBox>(root, "ReceiptDate");
+            var tomorrow = server.Payments.Tomorrow.ToString("yyyy/MM/dd");
+            await PasteSavedInput(date, tomorrow, tomorrow);
+            await FocusTransferControl(memo);
+            delayed.SetResult();
+            await WaitForHistory(() => Find<RadioButton>(root, "ReceiptTaxHalfUp").IsChecked == true);
+            Check(Find<RadioButton>(root, "ReceiptTaxIncluded").IsChecked == true && location.Text == "" &&
+                editor.Header.PaymentMethodId is null && editor.Header.TransactionAt is { } at &&
+                DateOnly.FromDateTime(at) == server.Payments.Tomorrow && fills.Count == 1,
+                "遅着補完は手動消去・税込の同値手動選択を保護し、日付変更で失効した支払方法を適用せず、再取得もしない");
+            await Confirm("旧店舗");
+            await WaitForHistory(() => fills.Count == 2);
+            await Confirm("新店舗");
+            old.SetResult();
+            await WaitForHistory(() => location.Text == "新店舗所在地");
+            Check(fills.SequenceEqual(["到着待ち", "旧店舗", "新店舗"]) && editor.Header.ShopName == "新店舗" &&
+                editor.Header.ShopLocation == "新店舗所在地" && server.Writes == 0, "新店確定後はキャンセルに遅れて届いた旧店の所在地を適用しない");
+
+            await Confirm("再試行店");
+            await WaitForHistory(() => autofillError.Visibility == Visibility.Visible && !string.IsNullOrEmpty(autofillError.Text));
+            await PasteSavedInput(location, "再取得でも保護", "再取得でも保護");
+            await FocusTransferControl(memo);
+            Check(fills.Count(n => n == "再試行店") == 1 && editor.Header.ShopLocation == "再取得でも保護",
+                "補完失敗は旧自動値を復活させず、手動入力中の自動再試行もしない");
+            await FocusTransferControl(shop);
+            await PressReceiptKey(0x0D);
+            await WaitForHistory(() => fills.Count(n => n == "再試行店") == 2 && autofillError.Visibility != Visibility.Visible &&
+                Find<RadioButton>(root, "ReceiptTaxHalfUp").IsChecked == true);
+            Check(location.Text == "再取得でも保護" && editor.Header.ShopLocation == location.Text && server.Writes == 0,
+                "同じ店を明示的に再確定したときだけ補完を再試行し、手動所在地を保持する");
+            memo.Text = "認証復帰後も入力を保持";
+            await PasteSavedInput(shop, "認証切れ", "認証切れ");
+            await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            var before = fills.Count;
+            await CompleteReceiptLogin(fixture, root);
+            await WaitForHistory(() => Visible(root, "ReceiptEditorPage") && !ReceiptView.ViewModel!.IsReadOnly);
+            Check(ReferenceEquals(editor, ReceiptEditing) && editor.Header.Memo == "認証復帰後も入力を保持" &&
+                ReceiptHistoryInput(root, "ReceiptShopName").Text == "認証切れ" && editor.Header.ShopLocation == "再取得でも保護" &&
+                fills.Count == before && server.Writes == 0, "候補401は同一本人の復帰で未確定の店名と手動入力を保持し、旧補完・書込を再送しない");
+        }
+        finally
+        {
+            delayed.TrySetResult();
+            old.TrySetResult();
+        }
+    }
+}

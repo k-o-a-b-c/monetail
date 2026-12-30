@@ -88,14 +88,14 @@ public partial class App
         Check(rows[0].ReferenceAmount == 2396.ToString("N0") && rows[1].ReferenceAmount == (-30).ToString("N0") &&
             Find<TextBlock>(root, "ReceiptAccountingTotal").Text.EndsWith(2366.ToString("N0")),
             "保存済みの金額値引/率値引・正負・0%/非課税を共通計算で3桁区切り表示");
-        var itemName = Find<TextBox>(root, "ReceiptItemName");
+        var itemName = ReceiptHistoryInput(root, "ReceiptItemName");
         await Wait(() => itemName.IsLoaded && itemName.ActualWidth > 0);
         await ActivateReceiptInputWindowAsync();
         itemName.Focus(FocusState.Keyboard);
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), itemName));
-        Find<TextBox>(root, "ReceiptItemName").Text = "一時変更";
+        ReceiptHistoryInput(root, "ReceiptItemName").Text = "一時変更";
         await WaitForReceiptInput(root, "ReceiptItemName", () => editor.Draft!.Name == "一時変更");
-        Find<TextBox>(root, "ReceiptItemName").Text = "既存0%";
+        ReceiptHistoryInput(root, "ReceiptItemName").Text = "既存0%";
         await WaitForReceiptInput(root, "ReceiptItemName", () => editor.Draft!.Name == "既存0%");
         Check(!editor.NeedsLeaveConfirmation, "フォーム値を元に戻すと未反映変更を解消");
         await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));

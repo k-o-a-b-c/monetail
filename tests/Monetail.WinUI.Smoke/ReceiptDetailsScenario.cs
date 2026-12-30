@@ -27,7 +27,7 @@ public partial class App
         await Wait(() => ReceiptEditing!.Groups.Count == 1 && Find<Button>(root, "ReceiptDetailApply").IsLoaded);
         var editor = ReceiptEditing!;
         var group = editor.Groups[0];
-        var name = Find<TextBox>(root, "ReceiptItemName");
+        var name = ReceiptHistoryInput(root, "ReceiptItemName");
         var price = Find<TextBox>(root, "ReceiptItemPrice");
         var tax = Find<ComboBox>(root, "ReceiptItemTax");
         Check(Find<TextBox>(root, "ReceiptItemQuantity").Text == "1" && Find<TextBox>(root, "ReceiptItemDiscount").Text == "0" &&

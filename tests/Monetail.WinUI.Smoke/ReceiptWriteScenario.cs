@@ -32,10 +32,6 @@ public partial class App
         {
             var uri = request.RequestUri!;
             var list = uri.AbsolutePath.EndsWith("/receipts", StringComparison.Ordinal);
-            if (uri.AbsolutePath.EndsWith("/suggestions", StringComparison.Ordinal))
-                return PaymentServer.Json(new ReceiptSuggestionsInfo([], false));
-            if (uri.AbsolutePath.EndsWith("/autofill", StringComparison.Ordinal))
-                return PaymentServer.Json(new ReceiptAutofillInfo(null, null, null, null));
             if (request.Method == HttpMethod.Get && list)
             {
                 ListReads++;
@@ -99,7 +95,7 @@ public partial class App
 
     private async Task FillReceiptForWrite(FrameworkElement root, PaymentServer payments)
     {
-        var shop = Find<TextBox>(root, "ReceiptShopName");
+        var shop = ReceiptHistoryInput(root, "ReceiptShopName");
         shop.Text = "日用品店";
         var choice = Find<ComboBox>(root, "ReceiptEditorPayment");
         choice.SelectedItem = choice.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == payments.ActiveId);
@@ -109,7 +105,7 @@ public partial class App
         Find<ComboBox>(root, "ReceiptCategoryChoice").SelectedIndex = 0;
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
         await Wait(() => ReceiptEditing!.Groups.Count == 1);
-        Find<TextBox>(root, "ReceiptItemName").Text = "品物";
+        ReceiptHistoryInput(root, "ReceiptItemName").Text = "品物";
         Find<TextBox>(root, "ReceiptItemPrice").Text = "100";
         SelectReceiptTax(Find<ComboBox>(root, "ReceiptItemTax"), null);
         await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
@@ -154,8 +150,8 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
         await Wait(() => ReceiptEditing is not null);
         await FillReceiptForWrite(root, master.Payments);
-        Find<TextBox>(root, "ReceiptShopName").Text = " 店 ";
-        var name = Find<TextBox>(root, "ReceiptItemName");
+        ReceiptHistoryInput(root, "ReceiptShopName").Text = " 店 ";
+        var name = ReceiptHistoryInput(root, "ReceiptItemName");
         name.Text = "未反映";
         await FocusTransferControl(name);
         await PressReceiptKey(0x0D, 0x11);
@@ -176,12 +172,12 @@ public partial class App
             string.IsNullOrEmpty(server.LastShopQuery) && string.IsNullOrEmpty(Find<TextBox>(root, "RecordKeyword").Text) && !Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked.GetValueOrDefault(),
             "「 店 」は1 POSTで「店」として保存し、「 店」の検索条件を解除した月一覧GETで保存行を選択。振替GETの失敗で再送しない");
         await OpenSelected();
-        Find<TextBox>(root, "ReceiptShopName").Text = "更新した店名";
+        ReceiptHistoryInput(root, "ReceiptShopName").Text = "更新した店名";
         await InvokeAsync(() => Find<Button>(root, "ReceiptUpdate"));
         await ConfirmReceipt(root, false);
         Check(server.Writes.Count == 1 && ReceiptEditing!.Header.ShopName == "更新した店名",
             "更新確認を取り消すと要求を送らず編集を保持する");
-        await FocusTransferControl(Find<TextBox>(root, "ReceiptShopName"));
+        await FocusTransferControl(ReceiptHistoryInput(root, "ReceiptShopName"));
         await PressReceiptKey(0x0D, 0x11);
         await ConfirmReceipt(root, true);
         await Saved();

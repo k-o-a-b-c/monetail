@@ -188,7 +188,7 @@ public partial class App
         await Wait(() => editor.Header.Memo == parentMemo && parentError.Visibility == Visibility.Collapsed);
         Check(!Dirty(), "親メモを元の値へ戻すとエラーと未保存変更が消える");
         // 他項目のイベント・再描画ではメモの値を変更しない。
-        var shop = Find<TextBox>(root, "ReceiptShopName");
+        var shop = ReceiptHistoryInput(root, "ReceiptShopName");
         shop.Text = "一時変更";
         await Wait(() => editor.Header.ShopName == "一時変更");
         shop.Text = "メモの確認";
@@ -202,7 +202,7 @@ public partial class App
         await PressReceiptKey(0x0D, 0x12);
         await Wait(() => editor.SelectedDetailKey is null && group.Details[0].Values.Memo == "ショートカット更新");
         Check(group.Details.Count == 1 && group.Details[0].DetailId == detailId && editor.Revision == revision && writes == 0 &&
-            ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Find<TextBox>(root, "ReceiptItemName")),
+            ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), ReceiptHistoryInput(root, "ReceiptItemName")),
             "明細メモのAlt+Enterは既存の画面内更新だけ実行し、ID/版と全体保存禁止を維持");
         await InvokeAsync(() => Find<Button>(root, "ReceiptBack"));
         await ConfirmReceipt(root, true);
@@ -219,7 +219,7 @@ public partial class App
             var flags = BindingFlags.NonPublic | BindingFlags.Instance;
             var input = ReceiptView.ViewModel?.DetailInput;
             var rendering = (bool)typeof(Monetail.WinUI.Views.Receipts.ReceiptEditorPage).GetField("rendering", flags)!.GetValue(ReceiptView)!;
-            var box = Find<TextBox>(root, name);
+            var box = Find<Control>(root, name);
             var parsed = "none";
             try
             {

@@ -12,6 +12,7 @@ public sealed class SmokeScenarioExecutionTests
         new("third", "existing", () => Task.CompletedTask),
         new("lists", "record-lists", () => Task.CompletedTask),
         new("fourth", "receipt-editor", () => Task.CompletedTask),
+        new("history", "receipt-history", () => Task.CompletedTask),
     ];
     [Fact]
     public void DefaultIncludesEveryScenarioInOrderAndLegacySuitesPartitionIt()
@@ -21,7 +22,8 @@ public sealed class SmokeScenarioExecutionTests
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--scenario", "connection-flow"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--existing-only"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--record-lists-only"]))
-            .Concat(SmokeScenarioExecution.Select(Catalog, ["--receipt-editor-only"]));
+            .Concat(SmokeScenarioExecution.Select(Catalog, ["--receipt-editor-only"]))
+            .Concat(SmokeScenarioExecution.Select(Catalog, ["--receipt-history-only"]));
         Assert.Equal(Catalog, fullRun);
         Assert.Equal(Catalog[3], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "lists"])));
         Assert.Equal(Catalog[4], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "fourth"])));
@@ -35,6 +37,7 @@ public sealed class SmokeScenarioExecutionTests
     [InlineData("--scenario", "first", "--list-scenarios")]
     [InlineData("--transfer-editor-only", "--existing-only")]
     [InlineData("--receipt-editor-only", "--existing-only")]
+    [InlineData("--receipt-editor-only", "--receipt-history-only")]
     [InlineData("--record-lists-only", "--existing-only")]
     [InlineData("--scenario", "fourth", "--receipt-editor-only")]
     public void InvalidSelectionNeverExecutesAnything(params string[] args) =>

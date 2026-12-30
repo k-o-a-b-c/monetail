@@ -1,0 +1,139 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using System.Runtime.CompilerServices;
+using Monetail.Windows.Client.Transport;
+
+namespace Monetail.WinUI.Smoke;
+
+public partial class App
+{
+    // AutoSuggestBox.Text のプログラム設定ではなく、テンプレートの実入力欄を操作する。
+    private static TextBox ReceiptHistoryInput(FrameworkElement root, string name)
+    {
+        var box = Find<AutoSuggestBox>(root, name);
+        box.ApplyTemplate();
+        return All(box).OfType<TextBox>().First();
+    }
+
+    private static async Task WaitForHistory(Func<bool> ready, [CallerArgumentExpression(nameof(ready))] string? phase = null)
+    {
+        try { await Wait(ready); }
+        catch (OperationCanceledException error) { throw new InvalidOperationException($"レシート履歴の操作待機: {phase}", error); }
+    }
+
+    private static ListViewBase? ReceiptCandidates(FrameworkElement root, string value) =>
+        VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+            .Where(p => p.IsOpen && p.Child is not null)
+            .SelectMany(p => All(p.Child).OfType<ListViewBase>()).FirstOrDefault(list => list.Items.Contains(value));
+
+    private async Task ClickReceiptCandidate(FrameworkElement root, string value)
+    {
+        await ActivateReceiptInputWindowAsync();
+        await WaitForHistory(() => ReceiptCandidates(root, value)?.ContainerFromItem(value) is ListViewItem { IsLoaded: true, ActualHeight: > 0 });
+        var row = (ListViewItem)ReceiptCandidates(root, value)!.ContainerFromItem(value);
+        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(row)!;
+        await WaitForHistory(() => !peer.IsOffscreen() && peer.GetBoundingRectangle().Height > 0);
+        // 標準項目のUI Automation画面座標で実クリック。ItemClickやViewの確定処理を直接呼ばない。
+        var target = peer.GetBoundingRectangle();
+        MoveTransferMouse((int)Math.Round(target.X + target.Width / 2), (int)Math.Round(target.Y + target.Height / 2));
+        SendTransferMouse(0x0002);
+        SendTransferMouse(0x0004);
+    }
+
+    private async Task CheckReceiptHistoryInput()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ReceiptRecoveryServer(fixture);
+        const string shopValue = "商店Ａ", locationValue = "中央通り", itemValue = "商品一号";
+        var searches = new List<Dictionary<string, string>>();
+        var fills = new List<string>();
+        fixture.ReceiptHistoryHandler = (request, _) =>
+        {
+            var query = TransferQueryValues(request.RequestUri!);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/autofill", StringComparison.Ordinal))
+            {
+                fills.Add(query["shopName"]);
+                return Task.FromResult(PaymentServer.Json(new ReceiptAutofillInfo(null, null, null, null)));
+            }
+            searches.Add(query);
+            var value = query["kind"] switch { "shopName" => shopValue, "shopLocation" => locationValue, "itemName" => itemValue, _ => throw new InvalidOperationException() };
+            return Task.FromResult(PaymentServer.Json(new ReceiptSuggestionsInfo(
+                value.Contains(query.GetValueOrDefault("q") ?? "", StringComparison.Ordinal) ? [value] : [], false)));
+        };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
+        await WaitForHistory(() => ReceiptEditing is not null && Find<AutoSuggestBox>(root, "ReceiptShopName").IsLoaded);
+        var editor = ReceiptEditing!;
+        var shop = Find<AutoSuggestBox>(root, "ReceiptShopName");
+        var location = Find<AutoSuggestBox>(root, "ReceiptShopLocation");
+        var item = Find<AutoSuggestBox>(root, "ReceiptItemName");
+        bool Focused(TextBox input) => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input);
+        bool LastQuery(string kind, string input) => searches.LastOrDefault() is { } q &&
+            q["kind"] == kind && (q.GetValueOrDefault("q") ?? "") == input;
+        var shopInput = ReceiptHistoryInput(root, shop.Name);
+        var locationInput = ReceiptHistoryInput(root, location.Name);
+        await FocusTransferControl(locationInput);
+        await FocusTransferControl(shopInput);
+        await WaitForHistory(() => shop.IsSuggestionListOpen && LastQuery("shopName", ""));
+        Check(!shop.UpdateTextOnSelect && !location.UpdateTextOnSelect && !item.UpdateTextOnSelect &&
+            searches.All(q => q["kind"] == "shopName") && !editor.NeedsLeaveConfirmation && fills.Count == 0,
+            "店名未確定の所在地は検索せず、空欄フォーカスの店名候補だけでは変更・補完しない");
+
+        await PasteSavedInput(shopInput, "商\r\n店", "商店");
+        await WaitForHistory(() => shop.IsSuggestionListOpen && LastQuery("shopName", "商店"));
+        var reads = searches.Count;
+        await PressReceiptKey(0x28);
+        await WaitForHistory(() => Equals(ReceiptCandidates(root, shopValue)?.SelectedItem, shopValue));
+        Check(shop.Text == "商店" && editor.Header.ShopName == "商店" && searches.Count == reads && fills.Count == 0,
+            "候補の矢印は元の入力・業務値を変えず再検索・補完もしない");
+        await PressReceiptKey(0x1B);
+        await WaitForHistory(() => !shop.IsSuggestionListOpen);
+        Check(Focused(shopInput) && shop.Text == "商店" && fills.Count == 0, "Escは候補だけ閉じる");
+        await FocusTransferControl(locationInput);
+        await WaitForHistory(() => fills.SequenceEqual(["商店"]));
+        await FocusTransferControl(shopInput);
+        await WaitForHistory(() => shop.IsSuggestionListOpen);
+        await PressReceiptKey(0x28);
+        await WaitForHistory(() => Equals(ReceiptCandidates(root, shopValue)?.SelectedItem, shopValue));
+        await PressReceiptKey(0x09);
+        await WaitForHistory(() => Focused(locationInput) && !shop.IsSuggestionListOpen);
+        Check(shop.Text == "商店" && editor.Header.ShopName == "商店" && fills.Count == 1,
+            "選択中のTabでは候補を採用せず、同一店の成功済み補完も繰り返さない");
+        await FocusTransferControl(shopInput);
+        await WaitForHistory(() => shop.IsSuggestionListOpen);
+        await PressReceiptKey(0x28);
+        await WaitForHistory(() => Equals(ReceiptCandidates(root, shopValue)?.SelectedItem, shopValue));
+        await PressReceiptKey(0x0D);
+        await WaitForHistory(() => !shop.IsSuggestionListOpen && editor.Header.ShopName == shopValue && fills.Count == 2);
+        Check(Focused(shopInput) && fills[^1] == shopValue, "Enterの候補確定は元表記で1回だけ補完し、店名に留まる");
+        await PressReceiptKey(0x0D);
+        await WaitForHistory(() => Focused(locationInput) && location.IsSuggestionListOpen);
+        Check(LastQuery("shopLocation", "") && searches[^1]["shopName"] == shopValue && fills.Count == 2,
+            "確定後の次のEnterで所在地へ移り、確定店名だけを条件に検索");
+        await ClickReceiptCandidate(root, locationValue);
+        await WaitForHistory(() => !location.IsSuggestionListOpen && editor.Header.ShopLocation == locationValue);
+        Check(Focused(locationInput) && fills.Count == 2, "所在地の実クリックは当欄に留まり、基本情報を補完し直さない");
+        await PressReceiptKey(0x0D);
+        await WaitForHistory(() => Find<ComboBox>(root, "ReceiptEditorPayment").FocusState != FocusState.Unfocused);
+        Find<ComboBox>(root, "ReceiptCategoryChoice").SelectedIndex = 0;
+        await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
+        await WaitForHistory(() => editor.Groups.Count == 1);
+        var itemInput = ReceiptHistoryInput(root, item.Name);
+        await FocusTransferControl(itemInput);
+        await WaitForHistory(() => item.IsSuggestionListOpen && LastQuery("itemName", ""));
+        Check(searches[^1]["shopName"] == shopValue && Guid.Parse(searches[^1]["categoryId"]) == editor.SelectedGroup!.CategoryId,
+            "品名の履歴は確定店名と選択中の科目で絞る");
+        await PressReceiptKey(0x28);
+        await WaitForHistory(() => Equals(ReceiptCandidates(root, itemValue)?.SelectedItem, itemValue));
+        await PressReceiptKey(0x0D);
+        await WaitForHistory(() => !item.IsSuggestionListOpen && editor.Draft!.Name == itemValue);
+        Check(Focused(itemInput) && editor.SelectedGroup!.Details.Count == 0 && server.Writes == 0 && fills.Count == 2,
+            "品名の候補確定は未反映フォームだけ変え、明細追加・補完・レシート保存をしない");
+        await PressReceiptKey(0x0D);
+        await WaitForHistory(() => Focused(Find<TextBox>(root, "ReceiptItemPrice")));
+    }
+}

@@ -1,0 +1,262 @@
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Monetail.Domain.Text;
+using Monetail.Windows.Client.Ledgers;
+using Monetail.WinUI.Input;
+using Windows.System;
+
+namespace Monetail.WinUI.Views.Receipts;
+
+public sealed partial class ReceiptEditorPage
+{
+    private CancellationTokenSource? historySearch;
+    private AutoSuggestBox? searchingBox, compositionBox, editedHistory;
+    private AutoSuggestBox[] HistoryBoxes => [ReceiptShopName, ReceiptShopLocation, ReceiptItemName];
+
+    private void InitializeHistoryInputs()
+    {
+        foreach (var box in HistoryBoxes)
+        {
+            box.TextChanged += HistoryTextChanged;
+            box.QuerySubmitted += HistorySubmitted;
+            box.PreviewKeyDown += HistoryKeyDown;
+            box.GotFocus += HistoryGotFocus;
+            box.LostFocus += HistoryLostFocus;
+            box.Loaded += ObserveHistoryTextBox;
+        }
+    }
+
+    private static TextBox? HistoryTextBox(AutoSuggestBox box) => Visuals(box).OfType<TextBox>().FirstOrDefault();
+
+    private void ObserveHistoryTextBox(object sender, RoutedEventArgs args)
+    {
+        var box = (AutoSuggestBox)sender;
+        if (HistoryTextBox(box) is not { } input)
+            return;
+        box.Loaded -= ObserveHistoryTextBox;
+        input.IsReadOnly = ReadOnly;
+        receiptEditorKeyboard.ObserveInput(input);
+        SingleLineTextPaste.Attach(input);
+        input.TextCompositionStarted += (_, _) =>
+        {
+            DismissHistory(box);
+            compositionBox = box;
+        };
+        input.TextCompositionEnded += (_, _) => QueueAfterComposition(box);
+        box.AddHandler(KeyUpEvent, new KeyEventHandler((_, _) => QueueAfterComposition(box)), true);
+    }
+
+    private void QueueAfterComposition(AutoSuggestBox box)
+    {
+        if (compositionBox != box)
+            return;
+        // IMEの確定Enterは共通キーボードがKeyUpまで保持する。
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (compositionBox == box && !receiptEditorKeyboard.IsComposing)
+            {
+                compositionBox = null;
+                if (CanReadHistory(box))
+                    _ = SearchHistoryAsync(box, debounce: true);
+            }
+        });
+    }
+
+    private void UpdateHistoryReadOnly(bool readOnly)
+    {
+        foreach (var box in HistoryBoxes)
+            if (HistoryTextBox(box) is { } input)
+                input.IsReadOnly = readOnly;
+        if (readOnly)
+            CloseHistoryInputs();
+    }
+
+    private void CloseHistoryInputs()
+    {
+        editedHistory = null;
+        foreach (var box in HistoryBoxes)
+        {
+            DismissHistory(box);
+            SetHistoryError(box, null);
+        }
+    }
+
+    private void DismissHistory(AutoSuggestBox box)
+    {
+        if (box == searchingBox)
+        {
+            historySearch?.Cancel();
+            historySearch = null;
+            searchingBox = null;
+        }
+        if (compositionBox == box)
+            compositionBox = null;
+        box.IsSuggestionListOpen = false;
+        box.ItemsSource = null;
+    }
+
+    private ReceiptSuggestionKind HistoryKind(AutoSuggestBox box) => box == ReceiptShopName ? ReceiptSuggestionKind.ShopName :
+        box == ReceiptShopLocation ? ReceiptSuggestionKind.ShopLocation : ReceiptSuggestionKind.ItemName;
+
+    private Visibility ShowHistoryError(string? value) => Show(!string.IsNullOrEmpty(value));
+
+    private void RefreshHistoryErrors()
+    {
+        foreach (var box in HistoryBoxes)
+            SetHistoryError(box, ViewModel?.HistoryError(HistoryKind(box)));
+    }
+
+    private void SetHistoryError(AutoSuggestBox box, string? error)
+    {
+        var notice = box == ReceiptShopName ? ReceiptShopNameHistoryError :
+            box == ReceiptShopLocation ? ReceiptShopLocationHistoryError : ReceiptItemNameHistoryError;
+        notice.Text = error ?? "";
+        notice.Visibility = ShowHistoryError(error);
+    }
+
+    private bool CanEditHistory => !ReadOnly && !rendering && !restoringReceiptFocus && !HasDialog && !leaving;
+
+    private bool CanReadHistory(AutoSuggestBox box)
+    {
+        if (!CanEditHistory || !box.IsEnabled || receiptEditorKeyboard.IsComposing || XamlRoot is null)
+            return false;
+        for (var element = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
+            if (ReferenceEquals(element, box))
+                return true;
+        return false;
+    }
+
+    private void HistoryGotFocus(object sender, RoutedEventArgs args)
+    {
+        if (CanReadHistory((AutoSuggestBox)sender))
+            _ = SearchHistoryAsync((AutoSuggestBox)sender, debounce: false);
+    }
+
+    private void HistoryTextChanged(AutoSuggestBox box, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (!CanEditHistory || args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+            return;
+        editedHistory = box;
+        if (box == ReceiptShopName)
+            ViewModel!.ShopTextEdited();
+        else if (box == ReceiptShopLocation)
+            ViewModel!.MarkLocationManual();
+        SyncHistoryInput(box);
+        if (CanReadHistory(box))
+            _ = SearchHistoryAsync(box, debounce: true);
+    }
+
+    private void SyncHistoryInput(AutoSuggestBox box)
+    {
+        if (box == ReceiptItemName)
+            SyncReceiptDetailInput();
+        else
+            SynchronizeParent();
+    }
+
+    private async Task SearchHistoryAsync(AutoSuggestBox box, bool debounce)
+    {
+        if (ViewModel is not { } model)
+            return;
+        if (searchingBox is { } previous && previous != box)
+            DismissHistory(previous);
+        DismissHistory(box);
+        var text = box.Text;
+        var kind = HistoryKind(box);
+        using var request = new CancellationTokenSource();
+        searchingBox = box;
+        historySearch = request;
+        bool Current() => !request.IsCancellationRequested && ReferenceEquals(model, ViewModel) && box.Text == text && CanReadHistory(box);
+        try
+        {
+            if (debounce)
+                await Task.Delay(250, request.Token);
+            if (!Current())
+                return;
+            var items = await model.SearchHistoryAsync(kind, text, request.Token);
+            if (!Current())
+                return;
+            SetHistoryError(box, model.HistoryError(kind));
+            if (items.Count != 0)
+            {
+                box.ItemsSource = items;
+                box.IsSuggestionListOpen = true;
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(request, historySearch))
+            {
+                historySearch = null;
+                searchingBox = null;
+            }
+        }
+    }
+
+    private void HistoryLostFocus(object sender, RoutedEventArgs args)
+    {
+        var box = (AutoSuggestBox)sender;
+        DismissHistory(box);
+        if (editedHistory == box && CanEditHistory)
+            ConfirmHistoryInput(box, box.Text, explicitConfirmation: false);
+    }
+
+    private void HistorySubmitted(AutoSuggestBox box, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        if (!CanEditHistory || receiptEditorKeyboard.IsComposing)
+            return;
+        var selected = args.ChosenSuggestion as string;
+        DismissHistory(box);
+        if (selected is not null && box == ReceiptShopLocation)
+            ViewModel!.MarkLocationManual();
+        ConfirmHistoryInput(box, selected ?? box.Text, explicitConfirmation: true);
+        if (selected is null)
+            MoveHistoryFocus(previous: false);
+    }
+
+    private void ConfirmHistoryInput(AutoSuggestBox box, string text, bool explicitConfirmation)
+    {
+        editedHistory = null;
+        if (SavedText.TryNormalize(text, required: box != ReceiptShopLocation, out var normalized))
+            text = normalized ?? "";
+        if (box.Text != text)
+            box.Text = text;
+        SyncHistoryInput(box);
+        if (box == ReceiptShopName)
+            _ = ViewModel!.ConfirmShopAsync(text, explicitConfirmation, CancellationToken.None);
+    }
+
+    private void HistoryKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (!CanEditHistory || receiptEditorKeyboard.IsComposing)
+            return;
+        var box = (AutoSuggestBox)sender;
+        if (args.Key == VirtualKey.Escape && (box.IsSuggestionListOpen || searchingBox == box))
+        {
+            args.Handled = true;
+            DismissHistory(box);
+        }
+        else if (args.Key == VirtualKey.Tab || args.Key == VirtualKey.Enter && ReceiptModifier(VirtualKey.Shift))
+        {
+            // 選択候補を確定せず、入力済みの自由文字列で標準のTab順に進む。
+            args.Handled = true;
+            DismissHistory(box);
+            MoveHistoryFocus(ReceiptModifier(VirtualKey.Shift));
+        }
+        else if (args.Key == VirtualKey.Enter && (ReceiptModifier(VirtualKey.Control) || ReceiptModifier(VirtualKey.Menu)))
+        {
+            args.Handled = true;
+            if (!box.IsSuggestionListOpen && ReceiptModifier(VirtualKey.Control) && ViewModel?.CanSave == true)
+                _ = SaveReceiptAsync(false);
+        }
+        // 通常のEnterと矢印は標準AutoSuggestBoxが処理する。選択移動ではTextを変更しない。
+    }
+
+    private void MoveHistoryFocus(bool previous) => FocusManager.TryMoveFocus(
+        previous ? FocusNavigationDirection.Previous : FocusNavigationDirection.Next,
+        new FindNextElementOptions { SearchRoot = XamlRoot.Content });
+}

@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Monetail.Windows.Presentation.Tests;
 
-public sealed class RecordEditorLifecycleTests
+public sealed partial class RecordEditorLifecycleTests
 {
     [Theory]
     [InlineData(TransferWriteOperation.Create)]
@@ -961,6 +961,7 @@ public sealed class RecordEditorLifecycleTests
         internal Func<HttpRequestMessage, HttpResponseMessage>? Write;
         internal Func<HttpResponseMessage>? TransferGet;
         internal Func<string, HttpResponseMessage?>? ReceiptRead;
+        internal Func<HttpRequestMessage, Task<HttpResponseMessage>?>? DelayHistory;
         internal int PermissionReads;
         internal HttpStatusCode PermissionStatus = HttpStatusCode.OK;
         internal bool FailMasters;
@@ -1022,7 +1023,7 @@ public sealed class RecordEditorLifecycleTests
                         rates = Array.Empty<object>()
                     });
                 throw new InvalidOperationException(path);
-            }, () => DelayTax, () => DelayTransfer));
+            }, () => DelayTax, () => DelayTransfer, request => DelayHistory?.Invoke(request)));
             var api = NewApi();
             api.Masters.ConfirmPermissions(api.Masters.Capture(), ledger, new(LedgerRole.Admin, Person), default);
             Context = new(api, ledger, Guid.NewGuid(), endpoint.Value, default);
@@ -1061,11 +1062,14 @@ public sealed class RecordEditorLifecycleTests
         internal static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: ManagementTestContext.BusinessJson) };
         public void Dispose() => http.Dispose();
         private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send,
-            Func<Func<Task<HttpResponseMessage>>?> delayTax, Func<Func<Task<HttpResponseMessage>>?> delayTransfer) : HttpMessageHandler
+            Func<Func<Task<HttpResponseMessage>>?> delayTax, Func<Func<Task<HttpResponseMessage>>?> delayTransfer,
+            Func<HttpRequestMessage, Task<HttpResponseMessage>?> delayHistory) : HttpMessageHandler
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             {
                 var path = request.RequestUri!.AbsolutePath;
+                if (path.Contains("/receipts/", StringComparison.Ordinal) && delayHistory(request) is { } history)
+                    return history;
                 if (path == "/tax-rates" && delayTax() is { } wait)
                     return wait();
                 if (request.Method == HttpMethod.Get && path.Contains("/transfers/", StringComparison.Ordinal) && delayTransfer() is { } transfer)

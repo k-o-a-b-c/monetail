@@ -36,7 +36,7 @@ public partial class App
         await Wait(() => Find<Button>(root, "ReceiptBack").IsLoaded);
         Check(All(root).OfType<TextBlock>().All(t => !t.Text.Contains("税率履歴は未接続")), "接続済みの税率履歴を未接続と説明する旧表示を残さない");
         var date = Find<TextBox>(root, "ReceiptDate"); date.Text = "2026/11/10";
-        Find<TextBox>(root, "ReceiptShopName").Text = "計算確認";
+        ReceiptHistoryInput(root, "ReceiptShopName").Text = "計算確認";
         Find<RadioButton>(root, "ReceiptTaxExcluded").IsChecked = true;
         Find<ComboBox>(root, "ReceiptCategoryChoice").SelectedIndex = 0;
         await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
@@ -45,7 +45,7 @@ public partial class App
             ReceiptTaxSelection.Exempt, ReceiptTaxSelection.Taxed(8), ReceiptTaxSelection.Taxed(10) }) &&
             editor.Draft!.Tax == ReceiptTaxSelection.Taxed(10) && ((ComboBoxItem)tax.SelectedItem).Content!.ToString() == "10%",
             "全区分の税率候補は非課税と数値昇順・同率除去、初期税率は科目と取引日、末尾ゼロ省略");
-        var name = Find<TextBox>(root, "ReceiptItemName"); var price = Find<TextBox>(root, "ReceiptItemPrice");
+        var name = ReceiptHistoryInput(root, "ReceiptItemName"); var price = Find<TextBox>(root, "ReceiptItemPrice");
         name.Text = "A"; price.Text = "19"; await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
         name.Text = "B"; price.Text = "19"; await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
         var group = editor.Groups[0];
@@ -53,8 +53,8 @@ public partial class App
             Find<ListView>(root, "ReceiptDetailsList").Items.OfType<ReceiptDetailRow>().All(r => r.ReferenceAmount == "20") &&
             Find<ListView>(root, "ReceiptCategories").Items.OfType<ReceiptCategoryRow>().Single().ReferenceAmount.EndsWith("41"),
             "正式表示は共通計算の明細20円ずつ・グループ41円・会計41円、次の新規も科目初期値");
-        var shop = Find<TextBox>(root, "ReceiptShopName");
-        var location = Find<TextBox>(root, "ReceiptShopLocation");
+        var shop = ReceiptHistoryInput(root, "ReceiptShopName");
+        var location = ReceiptHistoryInput(root, "ReceiptShopLocation");
         var total = Find<TextBlock>(root, "ReceiptAccountingTotal");
         var notice = Find<TextBlock>(root, "ReceiptCalculationNotice");
         var padded = " " + new string('地', 100) + " ";

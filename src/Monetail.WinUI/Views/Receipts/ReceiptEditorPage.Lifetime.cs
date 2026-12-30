@@ -14,6 +14,7 @@ public sealed partial class ReceiptEditorPage
 {
     private ContentDialog? confirmation;
     private bool leaving;
+    private bool restoringReceiptFocus;
     private sealed record EditPosition(Control? Focus, int SelectionStart, int SelectionLength, (ScrollViewer Viewer, double X, double Y)[] Scrolls)
     {
         public bool Retained { get; set; }
@@ -145,6 +146,7 @@ public sealed partial class ReceiptEditorPage
     {
         cancelRecoveryCaretScroll?.Invoke();
         RememberPosition();
+        CloseHistoryInputs();
         if (position is { } saved)
             saved.Retained = true;
         SuppressCompletion(true);
@@ -203,6 +205,7 @@ public sealed partial class ReceiptEditorPage
             var bringIntoView = ReceiptInputScroller.BringIntoViewOnFocusChange;
             try
             {
+                restoringReceiptFocus = true;
                 ReceiptInputScroller.BringIntoViewOnFocusChange = false;
                 if (saved.Focus is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } focus)
                 {
@@ -221,6 +224,7 @@ public sealed partial class ReceiptEditorPage
             finally
             {
                 ReceiptInputScroller.BringIntoViewOnFocusChange = bringIntoView;
+                restoringReceiptFocus = false;
             }
             // フォーカスと文字選択による表示更新のあとで、保存した位置を適用する。
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RestoreScroll);
@@ -250,6 +254,7 @@ public sealed partial class ReceiptEditorPage
         cancelRecoveryCaretScroll = null;
         if (ViewModel is not { } model)
             return;
+        CloseHistoryInputs();
         ViewModel = null;
         ModelChanged(model, null);
         Bindings.StopTracking();

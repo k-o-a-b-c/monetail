@@ -27,7 +27,7 @@ public partial class App
     {
         var editor = ReceiptEditing!;
         var group = editor.SelectedGroup!;
-        var name = Find<TextBox>(root, "ReceiptItemName");
+        var name = ReceiptHistoryInput(root, "ReceiptItemName");
         var price = Find<TextBox>(root, "ReceiptItemPrice");
         var keyboard = (FormKeyboard)typeof(Monetail.WinUI.Views.Receipts.ReceiptEditorPage).GetField("receiptEditorKeyboard", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ReceiptView)!;
         name.Focus(FocusState.Keyboard);

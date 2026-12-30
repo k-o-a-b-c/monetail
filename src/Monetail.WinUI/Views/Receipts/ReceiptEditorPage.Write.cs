@@ -41,6 +41,8 @@ public sealed partial class ReceiptEditorPage
         }
         try
         {
+            CloseHistoryInputs();
+            model.ConfirmShopForSave(ReceiptShopName.Text);
             var prepared = model.PrepareSave(reuse);
             var warnings = new List<string>();
             if (reuse)
@@ -129,6 +131,7 @@ public sealed partial class ReceiptEditorPage
                 await back(true); // 入力の破棄は再読込ボタンで明示済み。
             return;
         }
+        CloseHistoryInputs();
         cancelRecoveryCaretScroll?.Invoke();
         position = null;
         ViewModel = latest;

@@ -42,6 +42,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
         Func<Guid, string>? paymentName = null)
     {
         Editor = editor;
+        confirmedShop = editor.ReceiptId is null ? null : editor.Header.ShopName;
         ConfirmedDate = editor.Header.TransactionAt is DateTime initialDate ? DateOnly.FromDateTime(initialDate) : null;
         ParentInput = new(editor.Header, editor.ReceiptId is not null);
         initialLocation = editor.Header.ShopLocation;
@@ -61,7 +62,7 @@ public sealed partial class ReceiptEditorViewModel : ObservableObject
     {
         RecordEditorRecovery.Phase.Login => "入力を保持しています。再ログインしてください。",
         RecordEditorRecovery.Phase.Loading => "マスタ情報を読み込み中…",
-        RecordEditorRecovery.Phase.Failed => deniedStatus is not null ? "家計簿への参加状態と権限を確認できませんでした。" : "マスタ情報を取得できませんでした",
+        RecordEditorRecovery.Phase.Failed => deniedStatus is not null || historyPermissionFailed ? "家計簿への参加状態と権限を確認できませんでした。" : "マスタ情報を取得できませんでした",
         _ => permissionLost ? "編集権限がなくなったため、保存できません" : availability().Message ?? ""
     };
     public bool ShowRetryMasters => recovery.State == RecordEditorRecovery.Phase.Failed || availability().RetryMasters;

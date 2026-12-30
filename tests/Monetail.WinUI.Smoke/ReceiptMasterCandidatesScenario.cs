@@ -161,10 +161,10 @@ public partial class App
         var detailList = Find<ListView>(root, "ReceiptDetailsList");
         var choices = Find<ComboBox>(root, "ReceiptCategoryChoice");
         var memo = Find<TextBox>(root, "ReceiptCategoryMemo");
-        var itemName = Find<TextBox>(root, "ReceiptItemName");
+        var itemName = ReceiptHistoryInput(root, "ReceiptItemName");
         var itemMemo = Find<TextBox>(root, "ReceiptItemMemo");
 
-        Find<TextBox>(root, "ReceiptShopName").Text = "保持する店";
+        ReceiptHistoryInput(root, "ReceiptShopName").Text = "保持する店";
         var payment = Find<ComboBox>(root, "ReceiptEditorPayment");
         payment.SelectedItem = payment.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == server.Payments.ActiveId);
         await Wait(() => editor.Header.ShopName == "保持する店" && editor.Header.PaymentMethodId == server.Payments.ActiveId);
