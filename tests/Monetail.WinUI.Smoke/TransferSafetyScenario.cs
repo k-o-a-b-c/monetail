@@ -68,7 +68,7 @@ public partial class App
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await window!.OpenTransferEditorAsync(saved.TransferId);
-            Find<TextBox>(root, "TransferAmount").Text = "2000";
+            await SetAndLeaveTransferAmount(root, 2000);
             server.WriteError = error;
             if (error == HttpStatusCode.Unauthorized)
                 fixture.RejectSession = true;
@@ -77,12 +77,12 @@ public partial class App
             if (error == HttpStatusCode.Unauthorized)
             {
                 await Wait(() => Visible(root, "LoginPage"));
-                Check(Find<TextBox>(root, "TransferAmount").Text == "2000" && TransferEditing?.Revision == saved.Revision && !VisibleAncestors(Find<Monetail.WinUI.Views.Transfers.TransferEditorPage>(root, "TransferEditorPage")), "401は入力と旧版を保持して専用の再ログイン画面へ退避する");
+                Check(Find<TextBox>(root, "TransferAmount").Text == "2,000" && TransferEditing?.Revision == saved.Revision && !VisibleAncestors(Find<Monetail.WinUI.Views.Transfers.TransferEditorPage>(root, "TransferEditorPage")), "401は入力と旧版を保持して専用の再ログイン画面へ退避する");
                 await CompleteTransferLogin(fixture, root);
                 Check(Equals(TransferView.ViewModel?.IsUnknown, false) && Find<Button>(root, "TransferWriteRetry").Visibility == Visibility.Visible, "確定401の復帰は結果不明にせず、保持した要求の明示再試行を提示する");
             }
             await Wait(() => Find<InfoBar>(root, "TransferEditorNotice").IsOpen && Find<TextBox>(root, "TransferAmount").IsReadOnly);
-            Check(TransferEditing!.Revision == saved.Revision && Find<TextBox>(root, "TransferAmount").Text == "2000" && !Find<Button>(root, "TransferSave").IsEnabled && !Find<Button>(root, "TransferDelete").IsEnabled,
+            Check(TransferEditing!.Revision == saved.Revision && Find<TextBox>(root, "TransferAmount").Text == "2,000" && !Find<Button>(root, "TransferSave").IsEnabled && !Find<Button>(root, "TransferDelete").IsEnabled,
                 $"振替{(int)error}は入力と旧版を保持し書込を安全に停止");
             Check(Find<Monetail.WinUI.Views.Transfers.TransferEditorPage>(root, "TransferEditorPage").Visibility == Visibility.Visible && (Find<Button>(root, "TransferWriteRetry").Visibility == Visibility.Visible) == (error == HttpStatusCode.Unauthorized), $"確定した{(int)error}を結果不明の再送や自動ログインと混同しない");
             Check((Find<Button>(root, "TransferLoadLatest").Visibility == Visibility.Visible) == (error == HttpStatusCode.Conflict), "最新版の採用はrevision_conflictだけに提示する");
@@ -156,7 +156,7 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "TransferMasterRetry"));
         await Wait(() => !amount.IsReadOnly && CurrentTransferPage?.ViewModel?.RecoveryBlocked == false);
         Check(editor.Draft.To.PaymentMethodId == saved.ToPaymentMethodId && editor.Draft.Amount == 2000 &&
-            !Find<Button>(root, "TransferSave").IsEnabled && !string.IsNullOrEmpty(CurrentTransferPage!.ViewModel!.ValidationMessage),
+            !Find<Button>(root, "TransferSave").IsEnabled && Find<TextBlock>(root, "TransferToError").Visibility == Visibility.Visible && !string.IsNullOrEmpty(Find<TextBlock>(root, "TransferToError").Text),
             "再取得後は編集に戻り、期限外の振替先を保持してエラーを表示し、修正まで保存を禁止");
         Check(server.Writes.Count == 1 && server.Reads.Count == reads && people == beforePeople + 2 && masters.Reads == beforePayments + 1,
             "マスタ再試行は人物・支払方法のみを取得し、詳細GET・自動PUTをしない");
@@ -179,7 +179,7 @@ public partial class App
             var root = await OpenSyntheticWindow(fixture);
             await StartSyntheticAsync();
             await window!.OpenTransferEditorAsync(saved.TransferId);
-            Find<TextBox>(root, "TransferAmount").Text = "2000";
+            await SetAndLeaveTransferAmount(root, 2000);
             if (!save)
                 fixture.LedgerSwitchGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var menu = await OpenManagementLedgerMenuAsync(root);
@@ -205,7 +205,7 @@ public partial class App
                     SendEditorWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(window!), 0x0010, IntPtr.Zero, IntPtr.Zero);
                     await Settle();
                     Check(Equals(TransferRuntime("closed"), false) && ReferenceEquals(editor, CurrentTransferPage) && !editor.HasDialog &&
-                        Find<TextBox>(root, "TransferAmount").Text == "2000" && server.Writes.Count == 0,
+                        Find<TextBox>(root, "TransferAmount").Text == "2,000" && server.Writes.Count == 0,
                         "切替先openの待機中はWindow終了を取り消し、再確認・振替保存・元編集の解放をしない");
                 }
                 finally

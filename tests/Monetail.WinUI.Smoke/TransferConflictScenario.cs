@@ -52,8 +52,8 @@ public partial class App
             var editor = TransferEditing ?? throw new InvalidOperationException("振替の編集状態がありません。");
             if (!deleting) await CheckTransferNormalTabOrder(root);
             var amount = Find<TextBox>(root, "TransferAmount"); var memo = Find<TextBox>(root, "TransferMemo");
-            await FocusTransferControl(amount); await Wait(() => memo.IsLoaded && memo.ActualWidth > 0);
-            amount.Text = "2000"; memo.Text = "未保存のメモ";
+            await SetAndLeaveTransferAmount(root, 2000);
+            memo.Text = "未保存のメモ";
             await Wait(() => editor.Draft.Amount == 2000 && editor.Draft.Memo == "未保存のメモ");
             var latest = saved with { TransactionAt = saved.TransactionAt.AddDays(1).AddSeconds(1), Name = "サーバーの最新振替", FromPaymentMethodId = saved.ToPaymentMethodId,
                 ToPaymentMethodId = saved.FromPaymentMethodId, Amount = 3210, Memo = "サーバーのメモ", Revision = Guid.NewGuid() };
@@ -87,7 +87,7 @@ public partial class App
                 await ActivateReceiptInputWindowAsync();
                 await FocusTransferControl(amount);
                 amount.SelectAll();
-                await Wait(() => amount.SelectedText == "2000");
+                await Wait(() => amount.SelectedText == "2,000");
                 try
                 {
                     Clipboard.Clear();
@@ -99,7 +99,7 @@ public partial class App
                         copied = Clipboard.GetContent();
                         return copied.Contains(StandardDataFormats.Text);
                     });
-                    Check(await copied!.GetTextAsync() == "2000", "競合後も実Ctrl+Cで未保存金額をコピーしスクロールできる");
+                    Check(await copied!.GetTextAsync() == "2,000", "競合後も実Ctrl+Cで未保存金額をコピーしスクロールできる");
                 }
                 finally
                 {
@@ -131,7 +131,7 @@ public partial class App
             var snapshot = new TransferSnapshot(latest.TransactionAt, latest.Name, latest.FromPaymentMethodId, latest.ToPaymentMethodId, latest.Amount, latest.Memo);
             Check(editor.PrepareSave(TransferSaveKind.Update).Snapshot == snapshot && !editor.HasUnsavedChanges && server.Reads.Count == reads + 1 && server.Writes.Count == 1 && EditorDialog(root, "TransferConfirmationDialog") is null,
                 "明示GETだけで最新8項目を編集基準へ採用し、保存・未保存変更を発生させない");
-            Check(Find<AutoSuggestBox>(root, "TransferName").Text == latest.Name && amount.Text == "3210" && memo.Text == latest.Memo &&
+            Check(Find<AutoSuggestBox>(root, "TransferName").Text == latest.Name && amount.Text == "3,210" && memo.Text == latest.Memo &&
                 Find<DateInputBox>(root, "TransferDate").Text == latest.TransactionAt.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture) &&
                 !Find<InfoBar>(root, "TransferEditorNotice").IsOpen && Find<Button>(root, "TransferLoadLatest").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferSave").IsEnabled,
                 "最新採用は表示も同期し警告を解除、通常編集と保存操作を復元する");
@@ -185,10 +185,10 @@ public partial class App
             fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(masters.People())); fixture.UsePaymentPermissions(masters); fixture.PaymentsHandler = masters.HandleAsync; fixture.TransfersHandler = server.HandleAsync;
             var root = await OpenSyntheticWindow(fixture); await StartSyntheticAsync();
             var editorWindow = window ?? throw new InvalidOperationException("振替入力のWindowがありません。"); await editorWindow.OpenTransferEditorAsync(saved.TransferId);
-            await FocusTransferControl(Find<TextBox>(root, "TransferAmount")); Find<TextBox>(root, "TransferAmount").Text = "2000";
+            await SetAndLeaveTransferAmount(root, 2000);
             await Wait(() => TransferEditing?.Draft.Amount == 2000);
             await InvokeAsync(() => Find<Button>(root, "TransferSave")); await ConfirmTransfer(root, ContentDialogResult.Primary);
-            Check(TransferEditing is { ReadOnlyReason: TransferReadOnlyReason.None } && Find<TextBox>(root, "TransferAmount").IsReadOnly && Find<TextBox>(root, "TransferAmount").Text == "2000" &&
+            Check(TransferEditing is { ReadOnlyReason: TransferReadOnlyReason.None } && Find<TextBox>(root, "TransferAmount").IsReadOnly && Find<TextBox>(root, "TransferAmount").Text == "2,000" &&
                 Find<Button>(root, "TransferLoadLatest").Visibility == Visibility.Collapsed && Find<Button>(root, "TransferWriteRetry").Visibility == Visibility.Collapsed,
                 "request_conflictは版競合や結果不明と混同せず最新採用・同一要求再送を提示しない");
             await InvokeAsync(() => Find<Button>(root, "TransferBack")); await ConfirmTransfer(root, ContentDialogResult.Primary); await Wait(() => TransferEditing is null);

@@ -19,6 +19,7 @@ public partial class App
         new("transfer-editor", "transfer-editor", CheckTransferEditor),
         new("transfer-safety", "transfer-editor", CheckTransferSafety),
         new("transfer-suggestions", "transfer-editor", CheckTransferSuggestions),
+        new("transfer-autofill-save", "transfer-editor", CheckTransferAutofillSave),
         new("transfer-saved-month", "transfer-editor", CheckTransferSavedMonth),
         new("transfer-opening", "transfer-editor", CheckTransferOpening),
         new("editor-page-lifetime", "transfer-editor", CheckEditorPageLifetime),

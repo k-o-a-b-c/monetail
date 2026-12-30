@@ -124,6 +124,15 @@ public partial class App
         await InvokeAsync(() => TransferDialogFooter(root, action));
         await Wait(() => !(CurrentTransferPage?.HasDialog ?? false));
     }
+    private async Task SetAndLeaveTransferAmount(FrameworkElement root, int value)
+    {
+        var amount = Find<TextBox>(root, "TransferAmount");
+        await FocusTransferControl(amount);
+        amount.Text = value.ToString(CultureInfo.InvariantCulture);
+        await Wait(() => TransferEditing?.Draft.Amount == value);
+        await FocusTransferControl(Find<TextBox>(root, "TransferMemo"));
+        await Wait(() => amount.Text == value.ToString("N0", CultureInfo.InvariantCulture));
+    }
     private async Task FillTransfer(FrameworkElement root, PaymentServer masters, string name = "ATM")
     {
         Find<TimeInputBox>(root, "TransferTime").Text = "12:34:56"; await TypeTransferName(root, name);
@@ -210,11 +219,13 @@ public partial class App
         var editor = TransferEditing ?? throw new InvalidOperationException("振替の編集状態がありません。");
         var to = Find<ComboBox>(root, "TransferTo");
         to.SelectedItem = to.Items.Cast<Monetail.Windows.Presentation.Transfers.TransferPaymentChoice>().Single(c => c.Id == masters.ActiveId);
-        var error = Find<TextBlock>(root, "TransferToError");
+        TextBlock FieldError(string name) => Find<TextBlock>(root, $"Transfer{name}Error");
+        var errors = new[] { "Date", "Time", "Name", "From", "To", "Amount", "Memo" }.Select(FieldError).ToArray();
+        var error = FieldError("To");
         var amount = Find<TextBox>(root, "TransferAmount");
         await Wait(() => error.Visibility == Visibility.Visible && error.ActualHeight > 0);
         Check(editor.Draft.From.PaymentMethodId == masters.ActiveId && editor.Draft.To.PaymentMethodId == masters.ActiveId &&
-            error.Text == "振替元と振替先は異なる支払方法を選択してください。" && Find<TextBlock>(root, "TransferValidity").Text == "", "同一支払方法は選択を保持し、専用の振替先エラーだけを表示");
+            error.Text == "振替元と振替先は異なる支払方法を選択してください。" && errors.All(e => ReferenceEquals(e, error) || e.Visibility == Visibility.Collapsed), "同一支払方法は選択を保持し、専用の振替先エラーだけを表示");
         var errorTop = error.TransformToVisual(root).TransformPoint(new(0, 0)).Y;
         Check(errorTop >= to.TransformToVisual(root).TransformPoint(new(0, to.ActualHeight)).Y && errorTop < amount.TransformToVisual(root).TransformPoint(new(0, 0)).Y, "同一支払方法のエラーを振替先の直下・金額より前に配置");
         await FocusTransferControl(amount);
@@ -224,7 +235,53 @@ public partial class App
         to.SelectedItem = to.Items.Cast<Monetail.Windows.Presentation.Transfers.TransferPaymentChoice>().Single(c => c.Id == masters.OtherActiveId);
         await Wait(() => error.Visibility == Visibility.Collapsed && Find<Button>(root, "TransferSave").IsEnabled);
         Check(editor.Draft.From.PaymentMethodId == masters.ActiveId && editor.Draft.To.PaymentMethodId == masters.OtherActiveId && error.Text == "", "振替先の修正で専用エラーを消し、両選択と保存可否を反映");
+        var date = Find<DateInputBox>(root, "TransferDate");
+        var time = Find<TimeInputBox>(root, "TransferTime");
+        var from = Find<ComboBox>(root, "TransferFrom");
+        var selectedFrom = editor.Draft.From;
+        var selectedTo = editor.Draft.To;
+        var beforeFills = server.Autofills;
+        await PasteSavedInput(date, "未確定", "未確定");
+        await FocusTransferControl(time);
+        await Wait(() => editor.Draft.UnresolvedDateText == "未確定" && !Find<Button>(root, "TransferSave").IsEnabled);
+        Check(date.Text == "未確定" && FieldError("Date").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(FieldError("Date").Text) && editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo &&
+            (from.SelectedItem as Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)?.Id == selectedFrom.PaymentMethodId &&
+            (to.SelectedItem as Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)?.Id == selectedTo.PaymentMethodId,
+            "不正日付から離れても生入力・画面の選択・手動指定を保持する");
+        await PasteSavedInput(time, "不正時刻", "不正時刻");
+        await FocusTransferControl(amount);
+        await PressReceiptKey(0x0D, 0x11);
+        await Settle();
+        Check(date.Text == "未確定" && time.Text == "不正時刻" && FieldError("Time").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(FieldError("Time").Text) &&
+            editor.Draft.UnresolvedTimeText == time.Text &&
+            !Find<Button>(root, "TransferSave").IsEnabled && server.Writes.Count == 0 && !TransferView.HasDialog,
+            "不正な日時ではCtrl+Enterで確認も保存も行わず、生入力を保持する");
+        var yesterday = masters.Today.AddDays(-1).ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+        await PasteSavedInput(time, "12:34:56", "12:34:56");
+        await PasteSavedInput(date, yesterday, yesterday);
+        await FocusTransferControl(amount);
+        await Wait(() => editor.Draft.TransactionDate == masters.Today.AddDays(-1) &&
+            from.SelectedItem is TransferPaymentChoice { CanSelect: false } blocked && blocked.Id == masters.ActiveId);
+        Check(editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo && !Find<Button>(root, "TransferSave").IsEnabled &&
+            from.SelectedItem is TransferPaymentChoice unavailable && unavailable.Name.Contains("要再選択") &&
+            FieldError("From").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(FieldError("From").Text) &&
+            to.Items.Cast<TransferPaymentChoice>().All(c => c.Id != masters.ActiveId),
+            "期間外になった元のID・由来は保持し、元先の選択可能候補から除外して保存を止める");
+        var today = masters.Today.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+        await PasteSavedInput(date, today, today);
+        await FocusTransferControl(amount);
+        await Wait(() => Find<Button>(root, "TransferSave").IsEnabled);
+        Check(errors.All(e => e.Visibility == Visibility.Collapsed) && editor.Draft.From == selectedFrom && editor.Draft.To == selectedTo &&
+            (from.SelectedItem as Monetail.Windows.Presentation.Transfers.TransferPaymentChoice)?.Id == masters.ActiveId &&
+            server.Autofills == beforeFills && server.Writes.Count == 0,
+            "元の日付に戻すと同じ選択で保存可能。日付だけの変更では補完GETや書込なし");
         var memo = Find<TextBox>(root, "TransferMemo");
+        await FocusTransferControl(memo);
+        await Wait(() => amount.Text == "1,000");
+        await FocusTransferControl(amount);
+        await Wait(() => amount.Text == "1000");
+        Check(editor.Draft.Amount == 1000 && editor.Draft.UnresolvedAmountText is null && Find<Button>(root, "TransferSave").IsEnabled,
+            "金額は離脱時だけ桁区切りで表示し、編集値と保存可否を変えない");
         try
         {
             foreach (var raw in new[] { "前\r後", "前\n後", "前\r\n後" })
@@ -239,10 +296,10 @@ public partial class App
                 await Settle();
                 await Wait(() => memo.Text == "前後" && editor.Draft.Memo == "前後");
                 Check(memo.Text == "前後" && editor.Draft.Memo == "前後" && editor.HasUnsavedChanges && !memo.AcceptsReturn && memo.TextWrapping == TextWrapping.NoWrap, "CR/LF貼り付けは1行入力を維持して全行を反映");
-                Check(Find<Button>(root, "TransferSave").IsEnabled && Find<TextBlock>(root, "TransferValidity").Visibility == Visibility.Collapsed && server.Writes.Count == 0 && await Clipboard.GetContent().GetTextAsync() == raw, "全行の連結後も保存可能・自動送信なし、クリップボードの元文字列は変更しない");
+                Check(Find<Button>(root, "TransferSave").IsEnabled && errors.All(e => e.Visibility == Visibility.Collapsed) && server.Writes.Count == 0 && await Clipboard.GetContent().GetTextAsync() == raw, "全行の連結後も保存可能・自動送信なし、クリップボードの元文字列は変更しない");
                 memo.Text = "";
                 await Wait(() => editor.Draft.Memo is null);
-                Check(Find<Button>(root, "TransferSave").IsEnabled && Find<TextBlock>(root, "TransferValidity").Visibility == Visibility.Collapsed, "貼り付け後の全削除は従来どおりメモnullとして扱う");
+                Check(Find<Button>(root, "TransferSave").IsEnabled && errors.All(e => e.Visibility == Visibility.Collapsed), "貼り付け後の全削除は従来どおりメモnullとして扱う");
             }
         }
         finally { Clipboard.Clear(); }
@@ -290,7 +347,8 @@ public partial class App
         var input = TransferEditing;
         Find<TextBox>(root, "TransferAmount").Text = "2147483648";
         await Wait(() => input!.Draft.UnresolvedAmountText == "2147483648" && !Find<Button>(root, "TransferSave").IsEnabled);
-        Check(!Find<Button>(root, "TransferSave").IsEnabled && TransferEditing == input && input.Draft.UnresolvedAmountText == "2147483648", "Int32超過の生入力を保持し保存不可");
+        Check(Find<TextBlock>(root, "TransferAmountError").Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(Find<TextBlock>(root, "TransferAmountError").Text) &&
+            !Find<Button>(root, "TransferSave").IsEnabled && TransferEditing == input && input.Draft.UnresolvedAmountText == "2147483648", "Int32超過の生入力を保持し保存不可");
         Find<TextBox>(root, "TransferAmount").Text = "1000";
         Find<TextBox>(root, "TransferMemo").Text = " ";
         await Wait(() => TransferEditing!.Draft.Amount == 1000 && TransferEditing.Draft.Memo == " " && Find<Button>(root, "TransferSave").IsEnabled);
@@ -316,7 +374,7 @@ public partial class App
         Check(server.Details == 1, "振替行の実ダブルクリックは詳細GETを1回だけ実行する");
         Check(!TransferEditing!.HasUnsavedChanges && TransferEditing.Revision == saved.Revision && Equals(Find<Button>(root, "TransferSave").Content, "更新"), "既存編集はID・版・保存値と更新操作を復元");
         Check(Find<Button>(root, "TransferSave").IsEnabled, "業務値が未変更でも更新の確認・無変更PUTを利用可能");
-        Find<TextBox>(root, "TransferAmount").Text = "2000";
+        await SetAndLeaveTransferAmount(root, 2000);
         Find<DateInputBox>(root, "TransferDate").Text = DateTime.Today.AddDays(1).ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
         Find<TimeInputBox>(root, "TransferTime").Text = "00:00:00";
         await Wait(() => TransferEditing is { HasSavedDateChanged: true, IsMidnight: true } && Find<Button>(root, "TransferSave").IsEnabled);
@@ -325,7 +383,7 @@ public partial class App
         var confirmation = Find<ContentDialog>(root, "TransferConfirmationDialog").Content.ToString()!;
         Check(confirmation.Contains("00:00:00") && confirmation.Contains("日付"), "更新・日付変更・0時の警告は同じ確認ダイアログへ統合");
         await ConfirmTransfer(root, ContentDialogResult.None);
-        Check(server.Writes.Count == 1 && Find<TextBox>(root, "TransferAmount").Text == "2000", "更新確認の取消は入力と既存振替を保持");
+        Check(server.Writes.Count == 1 && Find<TextBox>(root, "TransferAmount").Text == "2,000", "更新確認の取消は入力と既存振替を保持");
         await InvokeAsync(() => Find<Button>(root, "TransferSave"));
         await ConfirmTransfer(root, ContentDialogResult.Primary);
         await Wait(() => TransferEditing is null);
