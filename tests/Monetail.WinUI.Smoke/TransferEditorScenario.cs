@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
@@ -432,28 +433,62 @@ public partial class App
         await Wait(() => editorWindow.ReceiptHomeReady);
         await editorWindow.OpenTransferEditorAsync(saved.TransferId);
         await Wait(() => TransferEditing is not null);
+        var reuse = TransferView.ViewModel!.ReuseCommand;
         await InvokeAsync(() => Find<Button>(root, "TransferReuse"));
         await ConfirmTransfer(root, ContentDialogResult.Primary);
-        await Wait(() => TransferEditing is null && server.Rows.Count == 2);
-        Check(server.Rows[saved.TransferId].Amount == 2000 && server.Writes[^1].Method == HttpMethod.Post, "無変更の流用登録も現在値で別POSTを送り元振替は変更しない");
-        await Wait(() => editorWindow.ReceiptHomeReady);
-        var home = Find<Monetail.WinUI.Views.Workspace.RecordHomePage>(root, "HomePage").ViewModel!;
-        var receiptReads = new List<Dictionary<string, string>>();
+        await (reuse.ExecutionTask ?? throw new InvalidOperationException("流用登録が開始されませんでした。"));
+        Check(TransferEditing is null && server.Rows.Count == 2 && server.Rows[saved.TransferId].Amount == 2000 &&
+            server.Writes[^1].Method == HttpMethod.Post, "無変更の流用登録も現在値で別POSTを送り元振替は変更しない");
+
+        var homePage = Find<Monetail.WinUI.Views.Workspace.RecordHomePage>(root, "HomePage");
+        var home = homePage.ViewModel!;
+        // 書込後の一覧更新とは別に、新PageのLoadedが初回Resumeを予約する。旧GETの人工中断より先に完了させる。
+        await Wait(() => homePage.IsLoaded && TransferRuntime("homeResume") is null &&
+            home.Receipts is { HasLoaded: true, IsLoading: false, Failure: null } &&
+            home.Transfers is { HasLoaded: true, IsLoading: false, Failure: null });
+
+        var receiptReads = new ConcurrentQueue<Uri>();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ownerId = masters.Mine.ToString("D");
+        var month = home.Search.Receipts.Query().Month;
+        string State() => $"GET=[{string.Join("; ", receiptReads.Select(u => u.Query))}]; owner={home.Search.Receipts.OwnerPersonId}; " +
+            $"receipts(loading={home.Receipts.IsLoading},loaded={home.Receipts.HasLoaded}); " +
+            $"transfers(loading={home.Transfers.IsLoading},loaded={home.Transfers.HasLoaded}); cancelled={cancelled.Task.IsCompleted}; " +
+            $"editor={TransferEditing is not null}; homeLoaded={homePage.IsLoaded}";
+        async Task Observe(Func<bool> condition, string stage)
+        {
+            try { await Wait(condition); }
+            catch (OperationCanceledException error) { throw new InvalidOperationException($"{stage}: {State()}", error); }
+        }
         fixture.ReceiptsHandler = async (request, token) =>
         {
-            receiptReads.Add(TransferQueryValues(request.RequestUri!));
+            receiptReads.Enqueue(request.RequestUri!);
             if (receiptReads.Count == 1)
-                await Task.Delay(Timeout.Infinite, token);
+            {
+                try { await Task.Delay(Timeout.Infinite, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { cancelled.SetResult(); throw; }
+            }
             return PaymentServer.Json(new ReceiptListInfo([], null));
         };
         var owner = Find<ComboBox>(root, "ReceiptOwner");
         owner.SelectedItem = owner.Items.Cast<RecordFilterChoice>().Single(choice => choice.Id == masters.Mine);
-        await Wait(() => receiptReads.Count == 1 && home.Receipts.IsLoading);
-        // 認証通信は直列。実GETの到達後にVM境界で離脱時と同じ中断を作り、振替詳細GETの枠を空ける。
+        await Observe(() => !receiptReads.IsEmpty, "支払者変更後のレシートGETが未到達");
+        var applied = home.SetOwnerCommand.ExecutionTask ?? throw new InvalidOperationException($"支払者の変更が未開始: {State()}");
+        var firstQuery = TransferQueryValues(receiptReads.First());
+        if (receiptReads.Count != 1 || firstQuery.GetValueOrDefault("month") != month ||
+            firstQuery.GetValueOrDefault("ownerPersonId") != ownerId || firstQuery.ContainsKey("cursor") ||
+            home.Search.Receipts.OwnerPersonId != masters.Mine || !home.Receipts.IsLoading || applied.IsCompleted || cancelled.Task.IsCompleted)
+            throw new InvalidOperationException($"中断対象が選択した支払者の読込中の先頭GETではありません: {State()}");
+        // 認証通信は直列。通信側が旧GETの取消を受け、同じ変更で起動した振替一覧も読み終えてから編集する。
         home.Receipts.Suspend();
-        await Wait(() => home.Transfers.HasLoaded && !home.Receipts.IsLoading);
+        await Observe(() => cancelled.Task.IsCompleted && applied.IsCompleted, "旧レシートGETの取消・支払者変更の完了待ち");
+        await applied;
+        if (receiptReads.Count != 1 || home.Search.Receipts.OwnerPersonId != masters.Mine || home.Receipts.IsLoading ||
+            home.Transfers is not { HasLoaded: true, IsLoading: false, Failure: null })
+            throw new InvalidOperationException($"振替編集に入る前の検索状態が不一致: {State()}");
         await editorWindow.OpenTransferEditorAsync(saved.TransferId);
-        await Wait(() => TransferEditing is not null);
+        await Observe(() => TransferEditing is not null, "削除対象の振替編集を開けません");
+        var delete = TransferView.ViewModel!.DeleteCommand;
         var context = TransferView.ViewModel!.Context!;
         var people = masters.People();
         fixture.PeopleHandler = (_, _) => Task.FromResult(PaymentServer.Json(people with
@@ -462,18 +497,24 @@ public partial class App
                 ? person with { ValidTo = home.Search.Receipts.Month.AddDays(-1) } : person).ToArray()
         }));
         await context.Api.ListPeopleAsync(context.LedgerId);
-        await Wait(() => home.Search.Receipts.OwnerPersonId is null);
-        Check(receiptReads.Count == 1 && !home.Receipts.IsLoading, "振替編集中のマスタ更新は対象外の支払者だけ解除し、非表示のレシートを再取得しない");
+        await Observe(() => home.Search.Receipts.OwnerPersonId is null, "マスタ更新で対象外の支払者が未解除");
+        Check(receiptReads.Count == 1 && !home.Receipts.IsLoading,
+            $"振替編集中のマスタ更新は対象外の支払者だけ解除し、非表示のレシートを再取得しない: {State()}");
         await InvokeAsync(() => Find<Button>(root, "TransferDelete"));
         await ConfirmTransfer(root, ContentDialogResult.None);
         Check(server.Rows.Count == 2, "振替削除の取消はAPIを呼ばない");
         await InvokeAsync(() => Find<Button>(root, "TransferDelete"));
         await ConfirmTransfer(root, ContentDialogResult.Primary);
-        await Wait(() => TransferEditing is null && !server.Rows.ContainsKey(saved.TransferId));
-        await Wait(() => editorWindow.ReceiptHomeReady);
-        Check(Find<ListView>(root, "TransferList").SelectedItem is null && server.Writes[^1].Method == HttpMethod.Delete, "削除成功後は一覧から除外して選択を解除する");
-        Check(receiptReads.Count == 2 && receiptReads[0]["ownerPersonId"] == masters.Mine.ToString("D") &&
-            !receiptReads[1].ContainsKey("ownerPersonId") && !receiptReads[1].ContainsKey("cursor"),
-            "振替削除後のレシートGETは新条件の先頭1回だけで、中断した旧条件を送らない");
+        await (delete.ExecutionTask ?? throw new InvalidOperationException("振替削除が開始されませんでした。"));
+        var returnedPage = Find<Monetail.WinUI.Views.Workspace.RecordHomePage>(root, "HomePage");
+        await Observe(() => returnedPage.IsLoaded && TransferRuntime("homeResume") is null &&
+            home.Receipts is { HasLoaded: true, IsLoading: false, Failure: null } &&
+            home.Transfers is { HasLoaded: true, IsLoading: false, Failure: null }, "削除後の一覧再取得が未完了");
+        Check(TransferEditing is null && !server.Rows.ContainsKey(saved.TransferId) && Find<ListView>(root, "TransferList").SelectedItem is null &&
+            server.Writes[^1].Method == HttpMethod.Delete, "削除成功後は一覧から除外して選択を解除する");
+        var reads = receiptReads.Select(TransferQueryValues).ToArray();
+        Check(reads.Length == 2 && reads[0].GetValueOrDefault("ownerPersonId") == ownerId &&
+            reads[1].GetValueOrDefault("month") == month && !reads[1].ContainsKey("ownerPersonId") && !reads[1].ContainsKey("cursor"),
+            $"振替削除後のレシートGETは新条件の先頭1回だけで、中断した旧条件を送らない: {State()}");
     }
 }
