@@ -20,6 +20,8 @@ public partial class App
         const string pendingName = "7";
         var pendingQuery = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var expireQuery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var expireCandidates = true;
+        var expiredResponses = 0;
         var searches = new List<string>();
         var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var old = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -32,11 +34,13 @@ public partial class App
                 searches.Add(text);
                 if (text == "候補エラー")
                     return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-                if (text == pendingName && pendingQuery.TrySetResult(query["kind"]))
+                if (text == pendingName && expireCandidates)
                 {
-                    // 要求を実際に観測し、未確定の店名にフォーカスがある間にだけ401を返す。
+                    // 未確定店名を観測してから失効させる。置換されたGETだけでなく、現在のGETにも同じ認証状態を返す。
+                    pendingQuery.TrySetResult(query["kind"]);
                     await expireQuery.Task.WaitAsync(token);
                     fixture.RejectAuthentication = true;
+                    Interlocked.Increment(ref expiredResponses);
                     return new HttpResponseMessage(HttpStatusCode.Unauthorized);
                 }
                 return PaymentServer.Json(new ReceiptSuggestionsInfo([], false));
@@ -155,8 +159,16 @@ public partial class App
                 model.HasUnconfirmedShop && fills.Count == before,
                 $"401前の実入力: kind={kind}, q={pendingName}, 欄一致={shop.Text == pendingName}, " +
                 $"モデル一致={editor.Header.ShopName == pendingName}, 未確定={model.HasUnconfirmedShop}, フォーカス={focused}, 補完増分={fills.Count - before}");
+            var refreshBefore = fixture.Requests.Count(r => r == "/connect/token");
             expireQuery.SetResult();
-            await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            try { await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled); }
+            catch (InvalidOperationException error)
+            {
+                throw new InvalidOperationException($"候補401の認証復帰を開始できない: GET={searches.Count(s => s == pendingName)}, 401={expiredResponses}, " +
+                    $"refresh={fixture.Requests.Count(r => r == "/connect/token") - refreshBefore}, 退避={model.AwaitingLogin}, login={Visible(root, "LoginPage")}, " +
+                    $"未確定={model.HasUnconfirmedShop}, 欄通知={model.HistoryError(ReceiptSuggestionKind.ShopName)}", error);
+            }
+            expireCandidates = false;
             Check(model.HasUnconfirmedShop && fills.Count == before, "候補401による退避は入力中の店名を確定・補完しない");
             var searchesBeforeLogin = searches.Count;
             await CompleteReceiptLogin(fixture, root);
