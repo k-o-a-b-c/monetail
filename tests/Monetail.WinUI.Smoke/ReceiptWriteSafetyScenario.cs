@@ -19,6 +19,17 @@ public partial class App
         await Wait(() => ReceiptEditing is not null);
         await FillReceiptForWrite(root, masters.Payments);
         var time = Find<TimeInputBox>(root, "ReceiptTime");
+        await FocusTransferControl(time);
+        time.Text = "9:x";
+        await Wait(() => !Find<Button>(root, "ReceiptRegister").IsEnabled);
+        await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
+        await Wait(() => DialogInputReady(EditorDialog(root, "ReceiptConfirmationDialog")));
+        var leave = Find<ContentDialog>(root, "ReceiptConfirmationDialog");
+        Check(leave.PrimaryButtonText == "保存して移動" && leave.SecondaryButtonText == "破棄して移動" &&
+            leave.DefaultButton == ContentDialogButton.Close, "通常編集の離脱は保存・破棄・編集に戻るの3択");
+        await InvokeAsync(() => All(leave).OfType<Button>().Single(b => Equals(b.Content, leave.PrimaryButtonText) && b.IsLoaded && b.ActualWidth > 0));
+        await Wait(() => ReceiptEditing is not null && !ReceiptView.HasDialog && time.Text == "9:x" && time.Description is not null);
+        Check(!Visible(root, "ManagementPage") && store.Writes.Count == 0, "不正時刻を保存して移動しても0時に直さず、書込も遷移もしない");
         time.Text = "00:00:00";
         time.Complete();
         await InvokeAsync(() => Find<Button>(root, "ReceiptRegister"));
@@ -63,5 +74,30 @@ public partial class App
             Find<Button>(root, "ReceiptLoadLatest").Visibility == Visibility.Collapsed &&
             ReceiptEditing!.SelectedGroupKey is null && ReceiptEditing.SelectedDetailKey is null,
             "明示再読込に成功して初めて最新入力に置換し、選択を初期化して編集を再開");
+
+        Find<TextBox>(root, "ReceiptMemo").Text = "認証後も保持";
+        string? rejected = null;
+        fixture.ReceiptsHandler = async (request, token) =>
+        {
+            if (request.Method == HttpMethod.Put && rejected is null)
+            {
+                rejected = await WriteRequestCapture.ReadReplayBodyAsync(request, token);
+                fixture.RejectSession = true;
+                return new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized);
+            }
+            return await store.HandleAsync(request, token);
+        };
+        await InvokeAsync(() => Find<Button>(root, "ReceiptUpdate"));
+        await ConfirmReceipt(root, true);
+        await Wait(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+        await CompleteReceiptLogin(fixture, root);
+        await Wait(() => InvokeTargetReady(Find<Button>(root, "ReceiptRetryWrite")));
+        Check(ReceiptView.ViewModel is { HasUnknownWrite: false, PendingRequest: not null } &&
+            Find<TextBox>(root, "ReceiptMemo").Text == "認証後も保持" && store.Writes.Count == 3,
+            "確定401は結果不明と区別し、同一本人の再ログイン後も入力・元要求を保持して自動書込しない");
+        await InvokeAsync(() => Find<Button>(root, "ReceiptRetryWrite"));
+        await Wait(() => Visible(root, "HomePage") && Find<ListView>(root, "ReceiptList").SelectedItem is ReceiptListItem);
+        Check(store.Writes.Count == 4 && store.Writes[^1].Method == HttpMethod.Put && store.Writes[^1].Body.ToJsonString() == rejected &&
+            store.Rows.Count == 1, "再認証後の明示再試行だけが同じ対象・版・要求IDと本文で保存する");
     }
 }

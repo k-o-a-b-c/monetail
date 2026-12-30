@@ -83,8 +83,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
     [Theory]
     [InlineData(ReceiptDraftChoice.Stay)]
     [InlineData(ReceiptDraftChoice.DiscardAndMove)]
-    [InlineData(ReceiptDraftChoice.ApplyAndMove)]
-    public async Task ThreeChoicesPreserveOrApplyOnlyTheOriginalDraft(ReceiptDraftChoice choice)
+    public async Task TwoChoicesPreserveOrDiscardOnlyTheOriginalDraft(ReceiptDraftChoice choice)
     {
         var model = Create();
         await Add(model);
@@ -109,7 +108,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
             Assert.Equal(OtherCategory, model.Editor.SelectedGroup!.CategoryId);
             Assert.NotSame(input, model.DetailInput);
         }
-        Assert.Equal(choice == ReceiptDraftChoice.ApplyAndMove ? 1 : 0, first.Details.Count);
+        Assert.Empty(first.Details);
     }
     [Fact]
     public async Task InvalidRawInputCannotMoveAndNoConfirmationResultDestroysIt()
@@ -119,7 +118,7 @@ public sealed class ReceiptEditorDetailsViewModelTests
         Fill(model, price: "123x");
         var input = model.DetailInput;
         var key = model.Editor.SelectedGroupKey;
-        model.ConfirmationRequested += _ => Task.FromResult(ReceiptDraftChoice.ApplyAndMove);
+        model.ConfirmationRequested += _ => Task.FromResult(ReceiptDraftChoice.Stay);
         await Add(model, OtherCategory);
         Assert.Same(input, model.DetailInput);
         Assert.Equal("123x", input!.UnitPrice);
@@ -218,8 +217,10 @@ public sealed class ReceiptEditorDetailsViewModelTests
         Assert.False(model.DeleteDetail());
         Assert.Single(model.Editor.SelectedGroup!.Details);
     }
-    [Fact]
-    public async Task CategoryDeleteResolvesDraftBeforeTheSeparateDeleteConfirmation()
+    [Theory]
+    [InlineData(ReceiptDraftChoice.Stay)]
+    [InlineData(ReceiptDraftChoice.DiscardAndMove)]
+    public async Task CategoryDeleteWithDraftUsesOnlyOneConfirmation(ReceiptDraftChoice choice)
     {
         var model = Create();
         await Add(model);
@@ -228,12 +229,17 @@ public sealed class ReceiptEditorDetailsViewModelTests
         model.ConfirmationRequested += kind =>
         {
             prompts.Add(kind);
-            return Task.FromResult(kind == ReceiptEditorConfirmation.UnappliedDetail ? ReceiptDraftChoice.ApplyAndMove : ReceiptDraftChoice.Stay);
+            return Task.FromResult(choice);
         };
         await model.TransitionCommand.ExecuteAsync(new ReceiptEditTransition(ReceiptTransitionKind.RemoveGroup));
-        Assert.Equal(new[] { ReceiptEditorConfirmation.UnappliedDetail, ReceiptEditorConfirmation.RemoveCategory }, prompts);
-        Assert.Single(model.Editor.Groups);
-        Assert.Single(model.Editor.SelectedGroup!.Details);
+        Assert.Equal(new[] { ReceiptEditorConfirmation.RemoveCategoryWithUnapplied }, prompts);
+        if (choice == ReceiptDraftChoice.Stay)
+        {
+            Assert.Empty(Assert.Single(model.Editor.Groups).Details);
+            Assert.Equal("明細", model.DetailInput!.Values.Name);
+        }
+        else
+            Assert.Empty(model.Editor.Groups);
         Assert.Null(model.Editor.SelectedDetailKey);
     }
     [Fact]
