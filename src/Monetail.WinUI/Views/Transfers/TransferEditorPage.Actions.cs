@@ -110,8 +110,9 @@ public sealed partial class TransferEditorPage
         bool Current() => ReferenceEquals(model, ViewModel) && version == model.RecoveryVersion;
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(model.Context.WindowToken);
         transferSaveWait = wait;
+        // 保存可否の変更や保留中のTextChangedより前に、利用者の元の編集位置を記録する。
+        var forgetPosition = state.IsExisting ? null : RememberProvisionalPosition();
         model.SetPreparingSave(true);
-        Action? forgetPosition = null;
         try
         {
             var delivered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -128,10 +129,7 @@ public sealed partial class TransferEditorPage
                 var applying = model.ConfirmAutofillAsync(confirmName: true);
                 RestoreTransferTypedName();
                 if (!applying.IsCompleted && Current())
-                {
-                    forgetPosition = RememberProvisionalPosition();
                     IsEnabled = false;
-                }
                 if (!await applying.WaitAsync(wait.Token) || !Current() || TransferFrozen)
                     return false;
             }

@@ -1,6 +1,9 @@
 using System.Net;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;
@@ -43,13 +46,14 @@ public partial class App
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
+        Func<string>? observation = null;
         async Task Until(Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string? phase = null)
         {
             try { await Wait(condition); }
             catch (OperationCanceledException error)
             {
                 throw new InvalidOperationException($"保存時の振替補完: {phase}; gets={currentGets}; writes={server.Writes.Count}; " +
-                    $"name={TransferEditing?.Draft.Name}; pending={CurrentTransferPage?.ViewModel?.IsPreparingSave}; status={(int)status}", error);
+                    $"name={TransferEditing?.Draft.Name}; pending={CurrentTransferPage?.ViewModel?.IsPreparingSave}; status={(int)status}; {observation?.Invoke()}", error);
             }
         }
         void Select(string field, Guid id)
@@ -60,6 +64,7 @@ public partial class App
 
         async Task Save(bool immediate, bool manualBefore, HttpStatusCode result)
         {
+            observation = null;
             await InvokeAsync(() => Find<Button>(root, "TransferRegisterPlaceholder"));
             await Until(() => TransferEditing is not null && Find<AutoSuggestBox>(root, "TransferName").IsLoaded);
             var editor = TransferEditing!;
@@ -67,6 +72,22 @@ public partial class App
             var save = Find<Button>(root, "TransferSave");
             var name = Find<AutoSuggestBox>(root, "TransferName");
             var from = Find<ComboBox>(root, "TransferFrom");
+            var page = TransferView;
+            var positionField = page.GetType().GetField("position", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new InvalidOperationException("振替の編集位置がありません。");
+            object? Saved() => positionField.GetValue(page);
+            static object? Part(object? saved, string property) => saved?.GetType().GetProperty(property)?.GetValue(saved);
+            static string Label(object? control) => control is FrameworkElement item ? $"{item.GetType().Name}:{item.Name}" : "<なし>";
+            string State()
+            {
+                var saved = Saved();
+                return $"pageEnabled={page.IsEnabled},focus={Label(FocusManager.GetFocusedElement(root.XamlRoot))},amount='{amount.Text}'," +
+                    $"selection={amount.SelectionStart}/{amount.SelectionLength}:'{amount.SelectedText}'," +
+                    $"savedFocus={Label(Part(saved, "Focus"))},savedSelection={Part(saved, "SelectionStart")}/{Part(saved, "SelectionLength")}," +
+                    $"retained={Part(saved, "Retained")}";
+            }
+            string beforeSave = "-", whileWaiting = "-", atLogin = "-";
+            observation = () => $"保存前[{beforeSave}] 補完待ち[{whileWaiting}] 認証退避[{atLogin}] 現在[{State()}]";
             await Until(() => All(name).OfType<TextBox>().Any(t => t.IsLoaded) &&
                 from.Items.Cast<TransferPaymentChoice>().Any(row => row.Id == masters.OtherActiveId) &&
                 Find<ComboBox>(root, "TransferTo").Items.Cast<TransferPaymentChoice>().Any(row => row.Id == manualTo));
@@ -115,10 +136,19 @@ public partial class App
                     }
                 }
                 // 即時保存では最後の1文字とCtrl+Enterの間でUIターンを挟まない。
+                beforeSave = State();
                 SendReceiptKey(0x0D, 0x11);
+                object? waitingPosition = null;
                 if (!manualBefore)
                 {
-                    await Until(() => currentGets == preGets + 1 && TransferView.ViewModel!.IsPreparingSave && !save.IsEnabled);
+                    await Until(() => currentGets == preGets + 1 && page.ViewModel!.IsPreparingSave && !save.IsEnabled &&
+                        !page.IsEnabled && Saved() is not null);
+                    waitingPosition = Saved();
+                    whileWaiting = State();
+                    if (result == HttpStatusCode.Unauthorized)
+                        Check(ReferenceEquals(Part(waitingPosition, "Focus"), amount) && Equals(Part(waitingPosition, "SelectionStart"), 1) &&
+                            Equals(Part(waitingPosition, "SelectionLength"), 2) && amount.Text == "1200",
+                            $"401を返す前に金額の原文と選択位置1/2を一時退避: {observation()}");
                     Check(server.Writes.Count == before && editor.Draft.Name == "7", "登録は現条件の補完を1件だけ待ち、受信前にPOSTしない");
                     gate.SetResult();
                 }
@@ -126,9 +156,12 @@ public partial class App
                 if (result == HttpStatusCode.Unauthorized)
                 {
                     await Until(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+                    atLogin = State();
+                    Check(ReferenceEquals(waitingPosition, Saved()) && Equals(Part(waitingPosition, "Retained"), true),
+                        $"ログイン表示時まで補完待ちの同じ位置を保持: {observation()}");
                     status = HttpStatusCode.OK;
                     await CompleteTransferLogin(fixture, root);
-                    await Until(() => ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), amount) &&
+                    await Until(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), amount) &&
                         amount.Text == "1200" && amount.SelectionStart == 1 && amount.SelectionLength == 2 && amount.SelectedText == "20");
                     Check(currentGets == preGets + 1 && server.Writes.Count == before && ReferenceEquals(editor, TransferEditing) &&
                         editor.Draft.Name == "7" && editor.Draft.From.PaymentMethodId == masters.OtherActiveId &&

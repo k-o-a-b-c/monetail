@@ -536,6 +536,10 @@ public sealed partial class TransferEditorPage : Page
         // TextChangedの遅延中に直前の未確定入力を上書きしない。
         SynchronizeInput();
         if (transferEditor?.Draft is { UnresolvedAmountText: null, Amount: int amount })
-            TransferAmount.Text = amount.ToString(format, CultureInfo.InvariantCulture);
+        {
+            var formatted = amount.ToString(format, CultureInfo.InvariantCulture);
+            if (TransferAmount.Text != formatted)
+                TransferAmount.Text = formatted;
+        }
     }
 }
