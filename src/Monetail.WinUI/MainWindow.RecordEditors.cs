@@ -194,10 +194,10 @@ public sealed partial class MainWindow
         return Task.CompletedTask;
     }
     private void StopEditorAuthentication() => NavigateToLogin("ログインを継続できません。入力を保持しています。もう一度ログインしてください。");
-    private async Task BackFromReceiptEditorAsync()
+    private async Task BackFromReceiptEditorAsync(bool discardedOnReload)
     {
         var missing = ReceiptPage?.ViewModel?.IsMissing == true;
-        if (!await LeaveReceiptEditorAsync() || IsRecordPageVisible)
+        if (!await LeaveReceiptEditorAsync(discardedOnReload && missing) || IsRecordPageVisible)
             return;
         NavigateWorkspace(WorkspaceScreen.HomePage);
         if (missing && recordHome is { } home)
@@ -206,11 +206,11 @@ public sealed partial class MainWindow
             await home.Receipts.StartAsync(home.Search.Receipts.Query(), lifetime.Token);
         }
     }
-    private async Task<bool> LeaveReceiptEditorAsync()
+    private async Task<bool> LeaveReceiptEditorAsync(bool discardConfirmed = false)
     {
         if (ReceiptPage is { } page)
         {
-            if (!await page.TryLeaveAsync())
+            if (!discardConfirmed && !await page.TryLeaveAsync())
                 return false;
             page.Release();
             return true;

@@ -99,5 +99,38 @@ public partial class App
         await Wait(() => Visible(root, "HomePage") && Find<ListView>(root, "ReceiptList").SelectedItem is ReceiptListItem);
         Check(store.Writes.Count == 4 && store.Writes[^1].Method == HttpMethod.Put && store.Writes[^1].Body.ToJsonString() == rejected &&
             store.Rows.Count == 1, "再認証後の明示再試行だけが同じ対象・版・要求IDと本文で保存する");
+
+        await DoubleClickRecordRow(root, "ReceiptList");
+        await Wait(() => ReceiptEditing?.ReceiptId == id);
+        var missingMemo = Find<TextBox>(root, "ReceiptMemo");
+        missingMemo.Text = "対象不在でも破棄しない";
+        var membershipGets = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
+        var rejectedUpdates = 0;
+        fixture.ReceiptsHandler = (request, token) =>
+        {
+            if (request.Method != HttpMethod.Put) return store.HandleAsync(request, token);
+            rejectedUpdates++;
+            return Task.FromResult(NotFoundProblem());
+        };
+        await InvokeAsync(() => Find<Button>(root, "ReceiptUpdate"));
+        await ConfirmReceipt(root, true);
+        await Wait(() => ReceiptView.ViewModel?.IsMissing == true &&
+            Equals(Find<Button>(root, "ReceiptBack").Content, "一覧に戻る"));
+        Check(rejectedUpdates == 1 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == membershipGets + 1 &&
+            missingMemo.IsReadOnly && missingMemo.Text == "対象不在でも破棄しない",
+            "更新404の後は所属を1回確認し、参加が継続していれば編集内容を読み取り専用で保持");
+        await InvokeAsync(() => Find<Button>(root, "ReceiptBack"));
+        await Wait(() => DialogInputReady(EditorDialog(root, "ReceiptConfirmationDialog")));
+        var discard = Find<ContentDialog>(root, "ReceiptConfirmationDialog");
+        Check(discard.PrimaryButtonText == "破棄して閉じる" && string.IsNullOrEmpty(discard.SecondaryButtonText) &&
+            discard.CloseButtonText == "編集に戻る" && discard.DefaultButton == ContentDialogButton.Close,
+            "対象不在でも未保存の変更があれば破棄確認を表示し、既定は編集に戻る");
+        await ConfirmReceipt(root, false);
+        Check(Visible(root, "ReceiptEditorPage") && missingMemo.Text == "対象不在でも破棄しない" &&
+            missingMemo.IsReadOnly && rejectedUpdates == 1, "取消は変更した入力を保持し、再送しない");
+        await InvokeAsync(() => Find<Button>(root, "ReceiptBack"));
+        await ConfirmReceipt(root, true);
+        await Wait(() => Visible(root, "HomePage") && ReceiptEditing is null);
+        Check(rejectedUpdates == 1 && store.Writes.Count == 4, "明示破棄だけが一覧へ戻り、POSTもPUTも再送しない");
     }
 }

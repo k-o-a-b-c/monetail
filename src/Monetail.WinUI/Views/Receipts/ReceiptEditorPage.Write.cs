@@ -9,13 +9,14 @@ namespace Monetail.WinUI.Views.Receipts;
 public sealed partial class ReceiptEditorPage
 {
     public event Func<ReceiptWriteCompletion, Task<bool>>? Saved;
-    public event Func<Task>? ReturnRequested, RetryMastersRequested, CategoryUnavailable;
+    public event Func<bool, Task>? ReturnRequested;
+    public event Func<Task>? RetryMastersRequested, CategoryUnavailable;
     public event Action? AuthenticationRequired;
     private void RequireLogin() => AuthenticationRequired?.Invoke();
     private Task RetryMastersAsync() => RetryMastersRequested?.Invoke() ?? Task.CompletedTask;
     private Task RunActionAsync(ReceiptEditorAction action) => action switch
     {
-        ReceiptEditorAction.Back => ReturnRequested?.Invoke() ?? Task.CompletedTask,
+        ReceiptEditorAction.Back => ReturnRequested?.Invoke(false) ?? Task.CompletedTask,
         ReceiptEditorAction.CategoryUnavailable => CategoryUnavailable?.Invoke() ?? Task.CompletedTask,
         ReceiptEditorAction.RetryMasters => RetryMastersAsync(),
         ReceiptEditorAction.Save => SaveReceiptAsync(false),
@@ -125,7 +126,7 @@ public sealed partial class ReceiptEditorPage
             if (context.Api.LedgerPermissions(context.LedgerId) is { CurrentRole: null })
                 await RetryMastersAsync();
             else if (model.IsMissing && ReturnRequested is { } back)
-                await back();
+                await back(true); // 入力の破棄は再読込ボタンで明示済み。
             return;
         }
         cancelRecoveryCaretScroll?.Invoke();

@@ -76,7 +76,7 @@ public sealed partial class ReceiptEditorPage
     {
         if (leaving || HasDialog || ViewModel is { IsTransitioning: true } or { IsSending: true } or { IsReloadingConflict: true })
             return false;
-        if (ViewModel is not { } model || model.IsMissing)
+        if (ViewModel is not { } model)
             return true;
         Synchronize();
         var version = model.RecoveryVersion;
@@ -252,7 +252,8 @@ public sealed partial class ReceiptEditorPage
         confirmation?.Hide();
         Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
         IsCancellationTarget = null;
-        ReturnRequested = RetryMastersRequested = CategoryUnavailable = null;
+        ReturnRequested = null;
+        RetryMastersRequested = CategoryUnavailable = null;
         AuthenticationRequired = null;
         Saved = null;
         position = null;
