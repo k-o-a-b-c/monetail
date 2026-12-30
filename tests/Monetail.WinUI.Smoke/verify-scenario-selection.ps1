@@ -10,7 +10,7 @@ $catalog = @(Get-Content "$selectionPath/scenario-list.json" -Raw | ConvertFrom-
 if ($catalog.Count -eq 0 -or @($catalog.name | Select-Object -Unique).Count -ne $catalog.Count) { throw 'シナリオ一覧が空または重複しています。' }
 # 通常CIの全件結果が、一覧に登録されたシナリオを順番どおり全て実行していることを確認する。
 $completed = @()
-foreach ($suitePath in @("$OutputPath/transfer-editor", "$OutputPath/connection-flow", $OutputPath, "$OutputPath/receipt-editor")) {
+foreach ($suitePath in @("$OutputPath/transfer-editor", "$OutputPath/connection-flow", $OutputPath, "$OutputPath/record-lists", "$OutputPath/receipt-editor")) {
     $result = Get-Content "$suitePath/smoke-result.json" -Raw | ConvertFrom-Json
     if (-not $result.passed -or @($result.scenarios | Where-Object { -not $_.passed -or -not [double]::IsFinite($_.elapsedMilliseconds) -or $_.elapsedMilliseconds -lt 0 }).Count) { throw '全件結果の成功/計測が不正です。' }
     if (($result.scenarios | Measure-Object checks -Sum).Sum -ne @($result.checks).Count) { throw '確認件数とシナリオ集計が一致しません。' }

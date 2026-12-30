@@ -10,6 +10,7 @@ public sealed class SmokeScenarioExecutionTests
         new("first", "transfer-editor", () => Task.CompletedTask),
         new("connection-flow", "connection-flow", () => Task.CompletedTask),
         new("third", "existing", () => Task.CompletedTask),
+        new("lists", "record-lists", () => Task.CompletedTask),
         new("fourth", "receipt-editor", () => Task.CompletedTask),
     ];
     [Fact]
@@ -19,9 +20,11 @@ public sealed class SmokeScenarioExecutionTests
         var fullRun = SmokeScenarioExecution.Select(Catalog, ["--transfer-editor-only"])
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--scenario", "connection-flow"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--existing-only"]))
+            .Concat(SmokeScenarioExecution.Select(Catalog, ["--record-lists-only"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--receipt-editor-only"]));
         Assert.Equal(Catalog, fullRun);
-        Assert.Equal(Catalog[3], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "fourth"])));
+        Assert.Equal(Catalog[3], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "lists"])));
+        Assert.Equal(Catalog[4], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "fourth"])));
     }
     [Theory]
     [InlineData("--scenario")]
@@ -32,6 +35,7 @@ public sealed class SmokeScenarioExecutionTests
     [InlineData("--scenario", "first", "--list-scenarios")]
     [InlineData("--transfer-editor-only", "--existing-only")]
     [InlineData("--receipt-editor-only", "--existing-only")]
+    [InlineData("--record-lists-only", "--existing-only")]
     [InlineData("--scenario", "fourth", "--receipt-editor-only")]
     public void InvalidSelectionNeverExecutesAnything(params string[] args) =>
         Assert.Throws<ArgumentException>(() => SmokeScenarioExecution.Select(Catalog, args));

@@ -11,7 +11,7 @@ internal static class SmokeScenarioExecution
     internal static SmokeScenario[] Select(SmokeScenario[] catalog, string[] arguments)
     {
         var index = Array.IndexOf(arguments, "--scenario");
-        var suites = new[] { "transfer-editor", "existing", "receipt-editor" }
+        var suites = new[] { "transfer-editor", "existing", "record-lists", "receipt-editor" }
             .Where(suite => arguments.Contains($"--{suite}-only")).ToArray();
         if (arguments.Count(a => a == "--scenario") > 1 || suites.Length > 1 ||
             index >= 0 && (suites.Length != 0 || arguments.Contains("--list-scenarios")))
