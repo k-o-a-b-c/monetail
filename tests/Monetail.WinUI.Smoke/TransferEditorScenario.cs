@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Windowing;
 using Monetail.WinUI.Input;
 using Monetail.WinUI.Views.Transfers;
@@ -14,6 +15,7 @@ using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Workspace;
+using Windows.Foundation;
 using Windows.Graphics;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -139,26 +141,53 @@ public partial class App
         TraceInvocation($"{listName}DoubleClick: position={editorWindow.AppWindow.Position.X},{editorWindow.AppWindow.Position.Y}; workArea={area.X},{area.Y},{area.Width},{area.Height}");
         editorWindow.AppWindow.Move(new PointInt32(area.X, area.Y));
         await Wait(() => editorWindow.AppWindow.Position.X == area.X && editorWindow.AppWindow.Position.Y == area.Y);
-        var list = Find<ListView>(root, listName); list.ScrollIntoView(list.SelectedItem);
-        await Wait(() => list.ContainerFromItem(list.SelectedItem) is FrameworkElement { IsLoaded: true, ActualWidth: > 0 });
-        var item = (FrameworkElement)list.ContainerFromItem(list.SelectedItem);
-        var label = All(item).OfType<TextBlock>().First(t => t.ActualWidth > 0);
-        var scroller = All(list).OfType<ScrollViewer>().First();
-        await Wait(() => { var p = label.TransformToVisual(scroller).TransformPoint(new(label.ActualWidth / 2, label.ActualHeight / 2)); return p.X >= 0 && p.X < scroller.ViewportWidth && p.Y >= 0 && p.Y < scroller.ViewportHeight; });
         await ActivateReceiptInputWindowAsync();
-        // 狭い一覧で横スクロールバーがホバー表示されても重ならないよう、行の上寄りを操作する。
-        var logical = label.TransformToVisual(root).TransformPoint(new(label.ActualWidth / 2, Math.Min(2, label.ActualHeight / 2))); var scale = root.XamlRoot.RasterizationScale;
-        var point = new ReceiptScreenPoint { X = (int)Math.Round(logical.X * scale), Y = (int)Math.Round(logical.Y * scale) };
-        if (!ClientToScreen(WinRT.Interop.WindowNative.GetWindowHandle(editorWindow), ref point)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        TraceInvocation($"{listName}DoubleClick: point={point.X},{point.Y}; scale={scale}");
-        if (point.X < area.X || point.Y < area.Y || point.X >= area.X + area.Width || point.Y >= area.Y + area.Height) throw new InvalidOperationException("記録のクリック対象が画面外です。");
-        if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        await Task.Delay(80);
-        var hit = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(logical, root).FirstOrDefault();
-        bool overItem = false;
-        for (var source = hit as DependencyObject; source is not null; source = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(source))
-            if (source is ListViewItem) { overItem = true; break; }
-        if (!overItem) throw new InvalidOperationException($"ダブルクリックの対象が一覧行ではありません: hit={hit?.GetType().Name}, y={logical.Y}");
+        var list = Find<ListView>(root, listName);
+        var selected = list.SelectedItem ?? throw new InvalidOperationException("ダブルクリック対象が未選択です。");
+        list.ScrollIntoView(selected, ScrollIntoViewAlignment.Leading);
+        var host = root.XamlRoot.Content;
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(editorWindow);
+        ReceiptScreenPoint? cursor = null;
+        // 読込完了直後は通知・スクロール位置の復元で行が動く。実現済みの「同じ行」を
+        // その時点の可視領域で探し、ポインター移動後にも同じ物理画素でヒットを確認して初めて押す。
+        await Wait(() =>
+        {
+            if (!ReferenceEquals(list.SelectedItem, selected) ||
+                list.ContainerFromItem(selected) is not ListViewItem { IsLoaded: true } item ||
+                !ReferenceEquals(list.ItemFromContainer(item), selected) ||
+                All(list).OfType<ScrollViewer>().FirstOrDefault() is not { } scroller)
+                return false;
+            var viewport = scroller.TransformToVisual(host).TransformBounds(new Rect(0, 0, scroller.ViewportWidth, scroller.ViewportHeight));
+            var scale = root.XamlRoot.RasterizationScale;
+            foreach (var label in All(item).OfType<TextBlock>().Where(t => t.IsLoaded && !string.IsNullOrEmpty(t.Text)))
+            {
+                var bounds = label.TransformToVisual(host).TransformBounds(new Rect(0, 0, label.ActualWidth, label.ActualHeight));
+                bounds.Intersect(viewport);
+                if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+                    continue;
+                var point = new ReceiptScreenPoint { X = (int)Math.Round((bounds.X + bounds.Width / 2) * scale),
+                    Y = (int)Math.Round((bounds.Y + bounds.Height / 2) * scale) };
+                var logical = new Point(point.X / scale, point.Y / scale);
+                var hit = VisualTreeHelper.FindElementsInHostCoordinates(logical, root).FirstOrDefault();
+                DependencyObject? row = hit;
+                while (row is not null && row is not ListViewItem)
+                    row = VisualTreeHelper.GetParent(row);
+                if (!ReferenceEquals(row, item)) continue;
+                if (!ClientToScreen(handle, ref point)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (point.X < area.X || point.Y < area.Y || point.X >= area.X + area.Width || point.Y >= area.Y + area.Height)
+                    continue;
+                if (cursor is { } previous && previous.X == point.X && previous.Y == point.Y && GetForegroundWindow() == handle)
+                {
+                    TraceInvocation($"{listName}DoubleClick: selectedIndex={list.SelectedIndex}; hit={hit?.GetType().Name}; point={point.X},{point.Y}; scale={scale}");
+                    return true;
+                }
+                if (!SetCursorPos(point.X, point.Y)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                cursor = point;
+                return false;
+            }
+            cursor = null;
+            return false;
+        });
         var events = new uint[] { 2, 4 }.Select(flag => new ReceiptNativeInput { Type = 0, Data = new() { Mouse = new() { Flags = flag } } }).ToArray();
         if (SendInput(2, events, Marshal.SizeOf<ReceiptNativeInput>()) != 2) throw new Win32Exception(Marshal.GetLastWin32Error());
         // 2回の押下を別の入力ターンで配信し、同一タイムスタンプの合成クリックにしない。
