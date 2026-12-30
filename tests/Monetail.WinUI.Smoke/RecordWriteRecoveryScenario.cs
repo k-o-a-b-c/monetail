@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Transfers;
@@ -64,24 +65,31 @@ public partial class App
         if (repeatSave)
         {
             ListView List() => Find<ListView>(root, "TransferList");
-            await Wait(() => List().SelectedItem is TransferListItem saved && saved.TransferId == id);
-            Check(Visible(root, "ReceiptInitialRetry") && !Visible(root, "TransferInitialRetry") &&
+            // 復帰直後は新PageのLoaded前にもhomeResumeはnull。画面が接続されてから各状態を読む。
+            bool Returned() => Find<Page>(root, "HomePage").IsLoaded && List().IsLoaded &&
+                TransferRuntime("homeResume") is null;
+            bool ReceiptRetryReady() => InvokeTargetReady(Find<Button>(root, "ReceiptInitialRetry"));
+            bool TransferRetryHidden() => Find<StackPanel>(root, "TransferInitialFailure").Visibility == Visibility.Collapsed;
+            string State() => $"receiptRetryReady={ReceiptRetryReady()}, transferFailure={Find<StackPanel>(root, "TransferInitialFailure").Visibility}, " +
+                $"GET(receipt,transfer)=({receiptReads - before.Receipts},{transferReads - before.Transfers}), writes={string.Join(",", server.Writes.Select(write => write.Method.Method))}";
+            await Wait(() => Returned() && List().SelectedItem is TransferListItem saved && saved.TransferId == id);
+            Check(ReceiptRetryReady() && TransferRetryHidden() &&
                 receiptReads == before.Receipts + 1 && transferReads == before.Transfers + 1 &&
                 server.Writes.Count == 1 && server.Writes[0].Method == HttpMethod.Post,
-                "保存月への切替後、振替は復旧してもレシートの更新失敗と通知が残る");
+                $"保存月への切替後、振替は復旧してもレシートの更新失敗と通知が残る：{State()}");
 
             await InvokeAsync(() => Find<Button>(root, "TransferRegisterPlaceholder"));
             await Wait(() => TransferEditing is not null);
             await FillTransfer(root, masters, "二回目");
             await InvokeAsync(() => Find<Button>(root, "TransferSave"));
-            await Wait(() => Visible(root, "HomePage") && TransferRuntime("homeResume") is null &&
+            await Wait(() => Visible(root, "HomePage") && Returned() &&
                 List().SelectedItem is TransferListItem second && second.TransferId != id && second.Name == "二回目");
             var secondId = server.Rows.Keys.Single(key => key != id);
             Check(Notice().IsOpen && Notice().Message == "保存しました。一覧を更新できませんでした" &&
-                Visible(root, "ReceiptInitialRetry") && !Visible(root, "TransferInitialRetry") &&
+                ReceiptRetryReady() && TransferRetryHidden() &&
                 receiptReads == before.Receipts + 1 && transferReads == before.Transfers + 2 &&
                 server.Writes.Count == 2 && server.Writes[1].Method == HttpMethod.Post,
-                "同条件の2回目の保存は振替だけを更新し、未解消のレシート失敗を通知から消さない");
+                $"同条件の2回目の保存は振替だけを更新し、未解消のレシート失敗を通知から消さない：{State()}");
 
             failReceipts = false;
             await InvokeAsync(() => Find<Button>(root, "ReceiptInitialRetry"));
