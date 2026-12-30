@@ -79,6 +79,12 @@ public partial class App
             await FocusTransferControl(price);
             price.Text = "12x";
             price.Select(1, 2);
+            var peoplePanel = Find<StackPanel>(root, "ReceiptDetailPeople");
+            var people = peoplePanel.Children.OfType<CheckBox>().ToArray();
+            Check(people.Length == server.Payments.People().People.Length, "確定日の人物候補をすべて表示する");
+            // 未確定の日付では未選択の人物は候補外。認証による再生成と候補の脱落を混同しないよう全員を選ぶ。
+            foreach (var person in people)
+                person.IsChecked = true;
             var date = Find<DateInputBox>(root, "ReceiptDate");
             var focusChanges = new List<string>();
             date.LosingFocus += (_, args) => focusChanges.Add($"losing:suppress={date.SuppressCompletion},readonly={date.IsReadOnly},enabled={date.IsEnabled},target={args.NewFocusedElement?.GetType().Name}");
@@ -88,7 +94,8 @@ public partial class App
             Find<TextBox>(root, "ReceiptInterval").Text = "2x";
             Find<TextBox>(root, "ReceiptItemMemo").Text = "未反映メモ";
             var tax = editor.Draft?.Tax;
-            var people = Find<StackPanel>(root, "ReceiptDetailPeople").Children.OfType<CheckBox>().ToArray();
+            await Wait(() => editorModel!.ConfirmedDate is null &&
+                input!.Values.PersonIds.Count == people.Length && people.All(p => p.IsChecked == true && peoplePanel.Children.Contains(p)));
             var scroller = Find<ScrollViewer>(root, "ReceiptInputScroller");
             scroller.UpdateLayout();
             scroller.ChangeView(null, Math.Min(150, scroller.ScrollableHeight), null, true);
@@ -126,9 +133,16 @@ public partial class App
                 var captured = positions?.FirstOrDefault(position => ReferenceEquals(position.Viewer, scroller));
                 throw new InvalidOperationException($"レシート復帰位置: focus={(FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement)?.Name}; selection={price.SelectionStart},{price.SelectionLength}; offset={scroller.VerticalOffset}/{offset}; capturedOffset={captured?.Y}; capturedFocus={(view?.GetProperty("Focus")?.GetValue(context) as FrameworkElement)?.Name}; capturedSelection={view?.GetProperty("SelectionStart")?.GetValue(context)},{view?.GetProperty("SelectionLength")?.GetValue(context)}; recovery={ReceiptRecoveryMessage}; loaded={price.IsLoaded}; readonly={price.IsReadOnly}", error);
             }
-            Check(ReferenceEquals(originalWindow, window) && ReferenceEquals(editor, ReceiptEditing) && ReferenceEquals(draft, editor.Draft) &&
-                ReferenceEquals(price, Find<TextBox>(root, "ReceiptItemPrice")) && people.All(p => Find<StackPanel>(root, "ReceiptDetailPeople").Children.Contains(p)),
-                "同じ本人への復帰は元のWindow/モデル/フォーム/人物チェックボックスを再利用する");
+            var sameWindow = ReferenceEquals(originalWindow, window);
+            var sameEditor = ReferenceEquals(editor, ReceiptEditing);
+            var sameDraft = ReferenceEquals(draft, editor.Draft);
+            var samePrice = ReferenceEquals(price, Find<TextBox>(root, "ReceiptItemPrice"));
+            var restoredPeople = Find<StackPanel>(root, "ReceiptDetailPeople").Children.OfType<CheckBox>().ToArray();
+            Check(sameWindow && sameEditor && sameDraft && samePrice && people.SequenceEqual(restoredPeople) && restoredPeople.All(p => p.IsChecked == true),
+                $"同じ本人への復帰は元のWindow/モデル/フォーム/人物チェックボックスとチェックを再利用する: existing={existing}; " +
+                $"window={sameWindow}; editor={sameEditor}; draft={sameDraft}; price={samePrice}; " +
+                $"people(original/restored)={people.Length}/{restoredPeople.Length}; " +
+                string.Join(",", people.Select(p => $"{p.Tag}:same={restoredPeople.Contains(p)}:checked={p.IsChecked}")));
             Check(price.Text == "12x" && date.Text == "2026/" && Find<TimeInputBox>(root, "ReceiptTime").Text == "9:" && Find<TextBox>(root, "ReceiptInterval").Text == "2x" &&
                 Find<TextBox>(root, "ReceiptItemMemo").Text == "未反映メモ" && editor.Draft?.Tax == tax && editor.Revision == revision &&
                 editor.SelectedGroupKey == groupKey && editor.SelectedDetailKey == detailKey && editor.NeedsLeaveConfirmation == dirty,

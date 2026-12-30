@@ -2,6 +2,8 @@ using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Client.Ledgers;
+using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Presentation.Receipts;
 
 namespace Monetail.WinUI.Smoke;
@@ -12,6 +14,7 @@ public partial class App
     {
         await CheckReceiptMasterCandidates(existing: false);
         await CheckReceiptMasterCandidates(existing: true);
+        await CheckMissingUnsavedReceiptCategory();
     }
 
     private async Task CheckReceiptMasterCandidates(bool existing)
@@ -119,5 +122,96 @@ public partial class App
         Check(fixture.Requests.Count == requests && server.Writes == 0 && server.Details == (existing ? 1 : 0) &&
             !Find<Button>(root, existing ? "ReceiptUpdate" : "ReceiptRegister").IsEnabled,
             "候補の絞り込み・警告・解除はキャッシュだけで完了し、追加GETもレシート書込も発生しない");
+    }
+
+    private async Task CheckMissingUnsavedReceiptCategory()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var server = new ReceiptRecoveryServer(fixture);
+        var a = server.Categories.Rows[0];
+        var b = server.Categories.Rows[1];
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
+        await Wait(() => ReceiptEditing is not null && Find<Button>(root, "ReceiptBack").IsLoaded);
+        var editor = ReceiptEditing!;
+        var groupList = Find<ListView>(root, "ReceiptCategories");
+        var detailList = Find<ListView>(root, "ReceiptDetailsList");
+        var choices = Find<ComboBox>(root, "ReceiptCategoryChoice");
+        var memo = Find<TextBox>(root, "ReceiptCategoryMemo");
+        var itemName = Find<TextBox>(root, "ReceiptItemName");
+        var itemMemo = Find<TextBox>(root, "ReceiptItemMemo");
+
+        Find<TextBox>(root, "ReceiptShopName").Text = "保持する店";
+        var payment = Find<ComboBox>(root, "ReceiptEditorPayment");
+        payment.SelectedItem = payment.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == server.Payments.ActiveId);
+        await Wait(() => editor.Header.ShopName == "保持する店" && editor.Header.PaymentMethodId == server.Payments.ActiveId);
+
+        async Task AddGroup(Guid categoryId, string label)
+        {
+            choices.SelectedItem = choices.Items.OfType<ReceiptPaymentChoice>().Single(c => c.Id == categoryId);
+            await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryAdd"));
+            await Wait(() => editor.SelectedGroup?.CategoryId == categoryId);
+            memo.Text = label + "の科目メモ";
+            itemName.Text = label + "の明細";
+            itemMemo.Text = label + "の明細メモ";
+            Find<TextBox>(root, "ReceiptItemPrice").Text = "100";
+            Find<ComboBox>(root, "ReceiptItemTax").SelectedIndex = 0;
+            await InvokeAsync(() => Find<Button>(root, "ReceiptDetailApply"));
+            await Wait(() => editor.SelectedGroup!.Details.Count == 1);
+        }
+
+        await AddGroup(a.CategoryId, "A");
+        var first = editor.SelectedGroup!;
+        await AddGroup(b.CategoryId, "B");
+        var second = editor.SelectedGroup!;
+        ReceiptView.ActivateReceiptCategory(first.Key);
+        await Wait(() => editor.SelectedGroupKey == first.Key);
+        Check(editor.PrepareSave(ReceiptSaveKind.Register).Snapshot.Groups.Count == 2,
+            "マスタ消失前はA/Bを含めて保存準備できる");
+        await ExpireReceiptLogin(fixture);
+        var before = server.Categories.Reads;
+        server.Categories.RemoveInOtherSession(b);
+        await CompleteReceiptLogin(fixture, root);
+        await Wait(() => ReceiptRecoveryPosition is null);
+        var blocked = false;
+        try { editor.PrepareSave(ReceiptSaveKind.Register); }
+        catch (ReceiptInputException error) when (error.Field == "groups[1].categoryId") { blocked = true; }
+        Check(blocked, "Aを選択中でも消失したBが残っている間は保存準備を拒否する");
+        var reads = server.Categories.Reads;
+        var requests = fixture.Requests.Count;
+        var warned = groupList.Items.OfType<ReceiptCategoryRow>().Single(r => r.Key == second.Key);
+        Check(reads == before + 1 && warned.Name.Contains("要修正") && editor.SelectedGroupKey == first.Key && memo.Text == "Aの科目メモ" &&
+            choices.Items.OfType<ReceiptPaymentChoice>().All(c => c.Id != b.CategoryId),
+            "再取得で不在が確定した未保存科目は新規候補に戻らず、警告付きで残り、Aの選択とメモは変わらない");
+        groupList.ScrollIntoView(warned);
+        await Wait(() => groupList.ContainerFromItem(warned) is ListViewItem { IsLoaded: true });
+        await FocusTransferControl((ListViewItem)groupList.ContainerFromItem(warned));
+        await PressReceiptKey(0x0D);
+        await Wait(() => editor.SelectedGroupKey == second.Key);
+        Check(memo.Text == "Bの科目メモ" && detailList.Items.OfType<ReceiptDetailRow>().Single().Name == "Bの明細" &&
+            Find<Button>(root, "ReceiptCategoryRemove").IsEnabled,
+            "通常のEnterで消失したBを開き、保持したメモ・明細と削除ボタンを表示する");
+        detailList.SelectedIndex = 0;
+        await Wait(() => editor.SelectedDetailKey == second.Details[0].Key);
+        Check(itemName.Text == "Bの明細" && itemMemo.Text == "Bの明細メモ", "消失科目の反映済み明細をフォームでも確認できる");
+        await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryRemove"));
+        await ConfirmReceipt(root, false);
+        Check(editor.Groups.Count == 2 && editor.SelectedGroupKey == second.Key && editor.SelectedDetailKey == second.Details[0].Key &&
+            memo.Text == "Bの科目メモ" && itemMemo.Text == "Bの明細メモ",
+            "削除確認のキャンセルではBの科目・明細・メモ・選択を保持する");
+        await InvokeAsync(() => Find<Button>(root, "ReceiptCategoryRemove"));
+        await ConfirmReceipt(root, true);
+        Check(editor.Groups.Single().Key == first.Key && groupList.Items.OfType<ReceiptCategoryRow>().Single().Key == first.Key &&
+            editor.SelectedGroupKey is null && editor.SelectedDetailKey is null,
+            "確認後はBだけを除き、残った科目を勝手に選択しない");
+        ReceiptView.ActivateReceiptCategory(first.Key);
+        await Wait(() => editor.SelectedGroupKey == first.Key);
+        detailList.SelectedIndex = 0;
+        await Wait(() => editor.SelectedDetailKey == first.Details[0].Key);
+        Check(editor.PrepareSave(ReceiptSaveKind.Register).Snapshot.Groups.Single().CategoryId == a.CategoryId &&
+            memo.Text == "Aの科目メモ" && itemName.Text == "Aの明細" && itemMemo.Text == "Aの明細メモ" &&
+            server.Categories.Reads == reads && fixture.Requests.Count == requests && server.Writes == 0 && server.Details == 0,
+            "別科目の入力はそのままで、選択・取消・削除に追加通信もレシート書込も不要");
     }
 }

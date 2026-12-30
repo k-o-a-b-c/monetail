@@ -141,8 +141,8 @@ public sealed partial class ReceiptEditorPage : Page
             ReceiptInterval.Text, Choice(ReceiptUnit), ReceiptProvisional.IsChecked == true);
         if (changed)
             RefreshMasters();
-        RefreshReceiptTaxChoices();
-        RefreshReceiptCalculation();
+        else
+            RefreshReceiptCalculation();
     }
     private void UpdatePaymentChoices(ReceiptPaymentChoice[] choices)
     {

@@ -134,7 +134,8 @@ public sealed partial class ReceiptEditorViewModel
             if (HasUnappliedInput)
             {
                 var choice = ConfirmationRequested is { } confirm ? await confirm(ReceiptEditorConfirmation.UnappliedDetail) : ReceiptDraftChoice.Stay;
-                if (IsReadOnly || choice == ReceiptDraftChoice.Stay)
+                if (IsReadOnly || choice == ReceiptDraftChoice.Stay ||
+                    target.Kind == ReceiptTransitionKind.AddGroup && !CanAddCategory(target.CategoryId))
                     return;
                 if (choice == ReceiptDraftChoice.ApplyAndMove)
                 {
