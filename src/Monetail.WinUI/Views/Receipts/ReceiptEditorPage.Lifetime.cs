@@ -145,6 +145,8 @@ public sealed partial class ReceiptEditorPage
     private Action? cancelRecoveryCaretScroll;
     public void SuspendForAuthentication()
     {
+        // 退避からフォーカスの復元までの一時的なLostFocusは、利用者による店名確定ではない。
+        restoringReceiptFocus = true;
         cancelRecoveryCaretScroll?.Invoke();
         RememberPosition();
         CloseHistoryInputs();
@@ -189,7 +191,10 @@ public sealed partial class ReceiptEditorPage
             RefreshMasters();
         RefreshRecovery();
         if (position is not { } saved)
+        {
+            restoringReceiptFocus = false;
             return;
+        }
         saved.Retained = true;
         var completed = loaded && !model.ShowRetryMasters;
         if (schedule is null)

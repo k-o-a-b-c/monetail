@@ -7,6 +7,7 @@ using Monetail.Domain.Receipts;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
+using Monetail.Windows.Presentation.Receipts;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -17,6 +18,8 @@ public partial class App
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var server = new ReceiptRecoveryServer(fixture);
         var fills = new List<string>();
+        var dirtyAtResponse = false;
+        ReceiptEditorViewModel? model = null;
         var searches = new List<string>();
         var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var old = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,6 +34,7 @@ public partial class App
                     return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
                 if (text == "認証切れ" && searches.Count(x => x == text) == 1)
                 {
+                    dirtyAtResponse = model!.HasUnconfirmedShop;
                     fixture.RejectAuthentication = true;
                     return new HttpResponseMessage(HttpStatusCode.Unauthorized);
                 }
@@ -50,7 +54,8 @@ public partial class App
         await StartSyntheticAsync();
         await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
         await WaitForHistory(() => ReceiptEditing is not null && Find<AutoSuggestBox>(root, "ReceiptShopName").IsLoaded);
-        var editor = ReceiptEditing!;
+        model = ReceiptView.ViewModel!;
+        var editor = model.Editor;
         var shop = ReceiptHistoryInput(root, "ReceiptShopName");
         var location = ReceiptHistoryInput(root, "ReceiptShopLocation");
         var memo = Find<TextBox>(root, "ReceiptMemo");
@@ -139,6 +144,8 @@ public partial class App
             await WaitForHistory(() => editor.Header.Memo == "認証復帰後も入力を保持");
             await PasteSavedInput(shop, "認証切れ", "認証切れ");
             await WaitForHistory(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
+            Check(dirtyAtResponse && model.HasUnconfirmedShop,
+                $"店名候補の401は店名を確定しない（取得時={dirtyAtResponse}、退避後={model.HasUnconfirmedShop}）");
             var before = fills.Count;
             var searchesBeforeLogin = searches.Count;
             await CompleteReceiptLogin(fixture, root);
