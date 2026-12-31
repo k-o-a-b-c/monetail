@@ -89,7 +89,7 @@ public sealed partial class ReceiptEditorPage : Page
         InitializeComponent();
         foreach (var input in new[] { ReceiptMemo, ReceiptCategoryMemo, ReceiptItemMemo })
             SingleLineTextPaste.Attach(input);
-        receiptEditorKeyboard = FormKeyboard.ForPage(this, () => ViewModel is { IsReadOnly: false, IsTransitioning: false } && !HasDialog, () => SaveReceiptAsync(false), TextInputs);
+        receiptEditorKeyboard = FormKeyboard.ForPage(this, () => ViewModel?.CanSave == true && !HasDialog, () => SaveReceiptAsync(false), TextInputs);
         InitializeHistoryInputs();
         ReceiptDate.IsCancellationTarget = ReceiptTime.IsCancellationTarget = element =>
         {
