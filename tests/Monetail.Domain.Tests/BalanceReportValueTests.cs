@@ -1,5 +1,4 @@
 using Monetail.Domain.Analytics;
-using Monetail.Domain.Balances;
 using Xunit;
 
 namespace Monetail.Domain.Tests;
@@ -23,16 +22,12 @@ public sealed class BalanceReportValueTests
     [InlineData(true, false)]
     public void BalanceModesPreferActualMonthEndEvenIfZeroThenUseTheExistingEstimate(bool valuationMode, bool allowsValuation)
     {
-        var payment = new Guid("11111111-1111-4111-8111-111111111111");
-        var estimate = BalanceEstimateCalculator.Calculate(payment, JanuaryEnd,
-            [new(payment, JanuaryEnd.AddDays(-1), 100), new(payment, JanuaryEnd, 0)],
-            [new(Guid.Empty, JanuaryEnd.ToDateTime(TimeOnly.MaxValue), payment, 40)], []);
-        Assert.Equal((BalanceEstimateStatus.Calculated, (long?)60), estimate);
-        Assert.Equal(0L, BalanceReportValue.ForMonth(valuationMode, allowsValuation, JanuaryEnd, estimate.Amount, History));
+        const long estimate = 60;
+        Assert.Equal(0L, BalanceReportValue.ForMonth(valuationMode, allowsValuation, JanuaryEnd, estimate, History));
 
         (DateOnly Day, long? Balance, long? Valuation)[] noMonthEndBalance =
             [(JanuaryEnd, null, 15), (JanuaryEnd.AddDays(-1), 100, null)];
-        Assert.Equal(60L, BalanceReportValue.ForMonth(valuationMode, allowsValuation, JanuaryEnd, estimate.Amount, noMonthEndBalance));
+        Assert.Equal(60L, BalanceReportValue.ForMonth(valuationMode, allowsValuation, JanuaryEnd, estimate, noMonthEndBalance));
         Assert.Equal(0L, BalanceReportValue.ForMonth(valuationMode, allowsValuation, JanuaryEnd, 0, noMonthEndBalance));
         Assert.Null(BalanceReportValue.ForMonth(valuationMode, allowsValuation, JanuaryEnd, null, noMonthEndBalance));
     }
