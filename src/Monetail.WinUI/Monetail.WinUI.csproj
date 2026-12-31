@@ -5,9 +5,8 @@
   </PropertyGroup>
   <!-- 製品配布だけに適用する。非パッケージの開発・スモーク構成には影響しない。 -->
   <PropertyGroup Condition="'$(MonetailMsix)' == 'true'">
-    <!-- コンパイルは共通の26100を使用し、配布先の最低OSはPackage.appxmanifestに従う。 -->
-    <AppxOSMinVersionReplaceManifestVersion>false</AppxOSMinVersionReplaceManifestVersion>
-    <AppxOSMaxVersionTestedReplaceManifestVersion>false</AppxOSMaxVersionTestedReplaceManifestVersion>
+    <!-- コンパイル用SDKの版ではなく、下記の配布要件をパッケージ生成に使う。 -->
+    <AppxAddDefaultTargetDeviceFamilyItem>false</AppxAddDefaultTargetDeviceFamilyItem>
     <WindowsPackageType>MSIX</WindowsPackageType>
     <EnableMsixTooling>true</EnableMsixTooling>
     <DefineConstants>$(DefineConstants);MONETAIL_MSIX</DefineConstants>
@@ -15,6 +14,7 @@
     <MonetailAppxManifest Condition="'$(MonetailAppxManifest)' == ''">Packaging/Package.appxmanifest</MonetailAppxManifest>
   </PropertyGroup>
   <ItemGroup Condition="'$(MonetailMsix)' == 'true'">
+    <TargetDeviceFamily Include="Windows.Desktop" TargetPlatformMinVersion="10.0.26300.0" TargetPlatformVersion="10.0.28000.0" />
     <AppxManifest Include="$(MonetailAppxManifest)" />
     <Content Include="Assets/*.png" />
   </ItemGroup>

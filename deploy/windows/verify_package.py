@@ -40,8 +40,9 @@ def check_package(bundle, entry, identity):
             require(all(actual.get(key) == value for key, value in identity.items()) and
                     actual["ProcessorArchitecture"].lower() == arch, f"{arch}: パッケージ識別子または版が不一致です。")
             families = root.findall("./{*}Dependencies/{*}TargetDeviceFamily")
-            require(len(families) == 1 and families[0].attrib["MinVersion"] == "10.0.26300.0",
-                    f"{arch}: 製品の最低OSが不一致です。")
+            actual_families = [(f.get("Name"), f.get("MinVersion")) for f in families]
+            require(actual_families == [("Windows.Desktop", "10.0.26300.0")],
+                    f"{arch}: 製品の対象OSと最低ビルドが不一致です: {actual_families}")
             apps = root.findall("./{*}Applications/{*}Application")
             require(len(apps) == 1 and apps[0].attrib["Id"] == "App", f"{arch}: Application.Idが不一致です。")
             executable = apps[0].attrib["Executable"].replace("\\", "/")
