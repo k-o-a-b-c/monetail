@@ -61,7 +61,9 @@ public partial class App
             var page = TransferView;
             object? Field(string field) => page.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(page);
             var popup = CandidateList();
-            return $"text='{name.Text}'; draft='{TransferEditing?.Draft.Name}'; selected='{popup?.SelectedItem}'({popup?.SelectedIndex}); open={name.IsSuggestionListOpen}; query='{lastSearch}'; " +
+            var rows = popup is null ? "なし" : string.Join(", ", Enumerable.Range(0, popup.Items.Count).Select(i =>
+                $"{i}:{popup.Items[i]}:{(popup.ContainerFromIndex(i) as FrameworkElement)?.ActualHeight}"));
+            return $"rows=[{rows}]; text='{name.Text}'; draft='{TransferEditing?.Draft.Name}'; selected='{popup?.SelectedItem}'({popup?.SelectedIndex}); open={name.IsSuggestionListOpen}; query='{lastSearch}'; " +
                 $"focus={focused?.GetType().Name}:{focused?.Name}; hasNameFocus={HasNameFocus()}; fromFocus={from.FocusState}; " +
                 $"nameFocusFlag={Field("transferNameHasFocus")}; suppressed={Field("transferSuggestionsSuppressed")}; generation={Field("transferSuggestionGeneration")}; " +
                 $"searchPending={Field("transferSuggestionCancellation") is not null}; requests={server.Suggestions}; autofills={server.Autofills}; error={Find<TextBlock>(root, "TransferSuggestionError").Text}";
@@ -81,11 +83,13 @@ public partial class App
 
         async Task<string> PreviewCandidate(string phase)
         {
-            await WaitForNameState(phase, () => HasNameFocus() && name.IsSuggestionListOpen && CandidateList() is { } popup &&
-                popup.Items.Count == matches.Length &&
-                Enumerable.Range(0, matches.Length).All(i => Equals(popup.Items[i], matches[i])) && matches.Any(label =>
-                    popup.ContainerFromItem(label) is ListViewItem { IsLoaded: true, ActualHeight: > 0 }));
+            await WaitForNameState($"{phase}の候補一覧", () => HasNameFocus() && name.IsSuggestionListOpen && CandidateList() is { } popup &&
+                popup.Items.Count == matches.Length && Enumerable.Range(0, matches.Length).All(i => Equals(popup.Items[i], matches[i])));
             var list = CandidateList()!;
+            list.UpdateLayout();
+            // 合成HTTP応答の期待文字列から行を逆引きせず、表示中の一覧のインデックスで実行時の行を確認する。
+            await WaitForNameState($"{phase}の行生成", () => ReferenceEquals(list, CandidateList()) &&
+                Enumerable.Range(0, matches.Length).Any(i => list.ContainerFromIndex(i) is ListViewItem { IsLoaded: true, ActualHeight: > 0 }));
             var previous = list.SelectedItem as string;
             var previousIndex = list.SelectedIndex;
             var searches = server.Suggestions;
@@ -95,7 +99,7 @@ public partial class App
             SendReceiptKey(previousIndex == list.Items.Count - 1 ? (ushort)0x26 : (ushort)0x28);
             await WaitForNameState($"{phase}（移動前={previousIndex}:{previous}）", () => ReferenceEquals(list, CandidateList()) &&
                 list.SelectedIndex != previousIndex && list.SelectedItem is string current && current != previous &&
-                list.ContainerFromItem(current) is ListViewItem { IsLoaded: true, ActualHeight: > 0 } row && Equals(list.ItemFromContainer(row), current));
+                list.ContainerFromIndex(list.SelectedIndex) is ListViewItem { IsLoaded: true, ActualHeight: > 0 } row && Equals(list.ItemFromContainer(row), current));
             var selected = (string)list.SelectedItem;
             Check(!name.UpdateTextOnSelect && HasNameFocus() && nameInput.Text == typedName && name.Text == typedName &&
                 TransferEditing!.Draft.Name == typedName && server.Suggestions == searches && server.Autofills == fills && server.Writes.Count == writes,
