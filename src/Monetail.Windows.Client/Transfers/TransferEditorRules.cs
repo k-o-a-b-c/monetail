@@ -14,18 +14,26 @@ public static class TransferEditorRules
         LedgerWriteRules.CanWriteForPaymentOwner(permissions?.CurrentRole, permissions?.MyPersonId, payment.OwnerPersonId);
     public static bool CanEdit(PeoplePermissions? permissions, PaymentMethodsInfo methods, Guid from, Guid to) =>
         CanUse(permissions, methods, from) && CanUse(permissions, methods, to);
+    public static string? PaymentError(Guid id, DateOnly day, PeopleInfo people, PaymentMethodsInfo methods, PeoplePermissions? permissions)
+    {
+        var payment = methods.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == id);
+        var person = people.People.FirstOrDefault(p => p.PersonId == payment?.OwnerPersonId);
+        if (payment is null || person is null)
+            return "支払方法と所有人物を確認してください。";
+        if (!LedgerWriteRules.CanWriteForPaymentOwner(permissions?.CurrentRole, permissions?.MyPersonId, payment.OwnerPersonId))
+            return "使用できる支払方法を選択してください。";
+        if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (person.ValidFrom, person.ValidTo)))
+            return "取引日に有効な支払方法と人物を選択してください。";
+        return null;
+    }
+
     public static void Validate(TransferSnapshot snapshot, PeopleInfo people, PaymentMethodsInfo methods, PeoplePermissions? permissions)
     {
         var day = DateOnly.FromDateTime(snapshot.TransactionAt);
         void Check(Guid id, string field)
         {
-            var payment = methods.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == id);
-            var person = people.People.FirstOrDefault(p => p.PersonId == payment?.OwnerPersonId);
-            if (payment is null || person is null) throw new TransferInputException(field, "支払方法と所有人物を確認してください。");
-            if (!LedgerWriteRules.CanWriteForPaymentOwner(permissions?.CurrentRole, permissions?.MyPersonId, payment.OwnerPersonId))
-                throw new TransferInputException(field, "使用できる支払方法を選択してください。");
-            if (!PaymentMethodAvailability.IsActiveOn(day, (payment.ValidFrom, payment.ValidTo), (person.ValidFrom, person.ValidTo)))
-                throw new TransferInputException(field, "取引日に有効な支払方法と人物を選択してください。");
+            if (PaymentError(id, day, people, methods, permissions) is { } error)
+                throw new TransferInputException(field, error);
         }
         Check(snapshot.FromPaymentMethodId, "fromPaymentMethodId");
         Check(snapshot.ToPaymentMethodId, "toPaymentMethodId");

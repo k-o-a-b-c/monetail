@@ -81,9 +81,41 @@ public sealed class TransferEditorViewModelTests
         Assert.Equal(saved.TransferId, state.TransferId);
         Assert.Equal(saved.Revision, state.Revision);
         Assert.False(model.CanSave);
-        Assert.Contains("整数", model.ValidationMessage);
+        Assert.Contains("整数", model.AmountError);
         Assert.Throws<TransferInputException>(() => model.PrepareSave(false));
         Assert.Equal("1x", state.Draft.UnresolvedAmountText);
+    }
+    [Fact]
+    public void UnresolvedDateAndTimeStopSavingUntilCommonInputControlsCompleteThem()
+    {
+        var model = Create(TransferEditorState.Edit(Saved()));
+        model.UpdateMasters(People(), Methods());
+        var draft = model.Editor.Draft;
+        model.UpdateInput("11/19", "9:15", "1000", "");
+        Assert.False(model.CanSave);
+        Assert.Equal("11/19", draft.UnresolvedDateText);
+        Assert.Equal("9:15", draft.UnresolvedTimeText);
+        Assert.Null(draft.TransactionAt);
+
+        // 共通入力コントロールが省略入力を確定すると正規形になる。
+        model.UpdateInput("2026/11/19", "09:15:00", "1000", "");
+        Assert.Equal(new DateTime(2026, 11, 19, 9, 15, 0), draft.TransactionAt);
+        Assert.True(model.CanSave);
+
+        model.UpdateInput("不正", "未確定", "1000", "");
+        var from = draft.From;
+        var to = draft.To;
+        // 他欄の入力と再描画も未確定原文・選択由来を変えない。
+        model.UpdateInput("不正", "未確定", "1001", "");
+        model.Refresh();
+        Assert.Equal("不正", draft.UnresolvedDateText);
+        Assert.Equal("未確定", draft.UnresolvedTimeText);
+        Assert.Same(from, draft.From);
+        Assert.Same(to, draft.To);
+        Assert.Null(draft.TransactionAt);
+        Assert.False(model.CanSave);
+        model.UpdateInput("2026/11/19", "09:16:00", "1001", "");
+        Assert.True(model.CanSave);
     }
     [Fact]
     public void SamePaymentErrorAndSaveCommandsClearOnlyWhenTheSelectionIsCorrected()
@@ -116,6 +148,8 @@ public sealed class TransferEditorViewModelTests
         var choices = model.PaymentChoices()!.Value;
         Assert.Equal(new[] { From, To }, choices.From.Select(p => p.Id));
         Assert.Equal(new[] { From, To, Outside }, choices.To.Select(p => p.Id));
+        Assert.False(choices.To.Single(c => c.Id == Outside).CanSelect);
+        Assert.Contains("要再選択", model.ToError);
         Assert.Equal(Outside, state.Draft.To.PaymentMethodId);
         var context = model.Context!;
         context.Api.Masters.ConfirmPermissions(context.Api.Masters.Capture(), context.LedgerId, new(LedgerRole.Editor, Owner), default);
@@ -125,6 +159,23 @@ public sealed class TransferEditorViewModelTests
         Assert.Empty(model.PaymentChoices()!.Value.From);
         Assert.Equal(Outside, Assert.Single(model.PaymentChoices()!.Value.To).Id);
     }
+    [Theory]
+    [InlineData("1,000", 1000)]
+    [InlineData("1000", 1000)]
+    [InlineData("1,,000", null)]
+    [InlineData("0", null)]
+    [InlineData("2147483648", null)]
+    public void AmountFormattingAcceptsOnlyPositivePlainOrCanonicalGroupedIntegers(string text, int? expected)
+    {
+        var model = Create(TransferEditorState.Edit(Saved()));
+        model.UpdateMasters(People(), Methods());
+        model.UpdateInput("2026/11/19", "12:34:56", text, "");
+        Assert.Equal(expected, model.Editor.Draft.Amount);
+        Assert.Equal(expected is null ? text : null, model.Editor.Draft.UnresolvedAmountText);
+        Assert.Equal(expected is null, model.AmountError.Length != 0);
+        Assert.Equal(expected is not null, model.CanSave);
+    }
+
     [Fact]
     public void RefreshAndMasterFailureDoNotRewriteInputsOrTheirSelectionSources()
     {

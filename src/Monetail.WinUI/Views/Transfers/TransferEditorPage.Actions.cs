@@ -13,6 +13,15 @@ public sealed partial class TransferEditorPage
 {
     private ContentDialog? confirmation;
     private bool transferLeaving;
+    private CancellationTokenSource? transferSaveWait;
+    private void CancelTransferSaveWait()
+    {
+        if (transferSaveWait is not { } wait)
+            return;
+        transferSaveWait = null;
+        wait.Cancel();
+        IsEnabled = true;
+    }
     public bool HasDialog => confirmation is not null;
     private Task ExecuteActionAsync(TransferEditorAction action) => action switch
     {
@@ -94,27 +103,52 @@ public sealed partial class TransferEditorPage
     private async Task<bool> SaveTransferAsync(bool reuse)
     {
         if (transferEditor is not { } state || ViewModel is not { } model || ViewModel?.Context is null ||
-            TransferFrozen || HasDialog || model.IsPreparingSave)
+            TransferFrozen || HasDialog || model.IsPreparingSave || transferKeyboard.IsComposing)
             return false;
         // TextChangedは非同期。プレビュー表示を読み戻さず、利用者入力の通知を先に処理する。
         var version = model.RecoveryVersion;
         bool Current() => ReferenceEquals(model, ViewModel) && version == model.RecoveryVersion;
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(model.Context.WindowToken);
+        transferSaveWait = wait;
+        // 保存可否の変更や保留中のTextChangedより前に、利用者の元の編集位置を記録する。
+        var forgetPosition = state.IsExisting ? null : RememberProvisionalPosition();
         model.SetPreparingSave(true);
         try
         {
             var delivered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => { delivered.TrySetResult(true); }))
                 return false;
-            await delivered.Task;
+            await delivered.Task.WaitAsync(wait.Token);
+            if (!Current() || model.Context is null || TransferFrozen || transferKeyboard.IsComposing)
+                return false;
+            CompleteInput();
+            if (!state.IsExisting)
+            {
+                DismissTransferNames();
+                model.EditTransferName(nameInput?.Text ?? TransferName.Text);
+                var applying = model.ConfirmAutofillAsync(confirmName: true);
+                RestoreTransferTypedName();
+                if (!applying.IsCompleted && Current())
+                    IsEnabled = false;
+                if (!await applying.WaitAsync(wait.Token) || !Current() || TransferFrozen)
+                    return false;
+            }
+        }
+        catch (OperationCanceledException) when (wait.IsCancellationRequested)
+        {
+            return false;
         }
         finally
         {
-            if (Current())
+            // 権限確認で世代が進んだ場合も解除。認証退避後の別操作は解除しない。
+            if (ReferenceEquals(transferSaveWait, wait))
+            {
+                transferSaveWait = null;
+                IsEnabled = true;
                 model.SetPreparingSave(false);
+            }
+            forgetPosition?.Invoke();
         }
-        if (!Current() || model.Context is null || TransferFrozen)
-            return false;
-        CompleteInput();
         TransferSavePreparation prepared;
         try
         {
@@ -134,6 +168,16 @@ public sealed partial class TransferEditorPage
             return false;
         if (!Current() || TransferFrozen || model.Context is null)
             return false;
+        try
+        {
+            prepared = PrepareTransfer(reuse);
+        }
+        catch (TransferInputException error)
+        {
+            TransferNotice(error.Message);
+            FocusField(error.Field);
+            return false;
+        }
         model.PrepareWrite(model.Context!.LedgerId, prepared);
         return await SendPendingTransferAsync();
     }
@@ -219,6 +263,7 @@ public sealed partial class TransferEditorPage
         ViewModel?.SuspendForAuthentication();
         confirmation?.Hide();
         Suspend();
+        CancelTransferSaveWait();
     }
     public void MastersChanged()
     {
@@ -309,10 +354,11 @@ public sealed partial class TransferEditorPage
             return;
         ViewModel = null;
         model.ActionRequested -= ExecuteActionAsync;
+        model.AutofillChanged -= RefreshAutofill;
+        CancelTransferSaveWait();
         Bindings.StopTracking();
         model.Release();
         TransferName.Loaded -= ObserveNameInput;
-        TransferName.UnregisterPropertyChangedCallback(AutoSuggestBox.IsSuggestionListOpenProperty, suggestionCallback);
         if (nameInput is { } input)
         {
             input.TextCompositionStarted -= NameCompositionStarted;
