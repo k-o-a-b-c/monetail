@@ -10,6 +10,7 @@ public sealed partial class MainWindow
     private (Guid AccountId, string Origin, Guid LedgerId)? RetainedWorkspace =>
         ReceiptPage?.ViewModel?.Context is { } receipt ? (receipt.AccountId, receipt.Origin, receipt.LedgerId) :
         TransferPage?.ViewModel?.Context is { } transfer ? (transfer.AccountId, transfer.Origin, transfer.LedgerId) :
+        BalancePage?.ViewModel?.Context is { } balance ? (balance.AccountId, balance.Origin, balance.LedgerId) :
         management?.Context is { IsSuspended: true } settings ? (settings.AccountId, settings.Origin, settings.LedgerId) :
         null;
 
@@ -20,6 +21,11 @@ public sealed partial class MainWindow
     {
         if (EditorAwaitingLogin)
         {
+            if (BalancePage?.ViewModel?.AwaitingLogin == true)
+            {
+                BalancePage.SuspendForAuthentication();
+                recordHome?.Suspend();
+            }
             if (management?.Context.IsSuspended == true)
                 ManagementPage?.SuspendForAuthentication();
             return true;
@@ -28,6 +34,8 @@ public sealed partial class MainWindow
             receipt.SuspendForAuthentication();
         else if (TransferPage is { ViewModel.Context: not null } transfer)
             transfer.SuspendForAuthentication();
+        else if (BalancePage is { ViewModel: not null } balance)
+            balance.SuspendForAuthentication();
         else if (ManagementPage?.SuspendForAuthentication() == true)
         {
             ResetRecordHome();
@@ -146,6 +154,11 @@ public sealed partial class MainWindow
                 transfer.Rebind(api);
                 ShowRetainedEditor();
                 await transferPage.ResumeAsync(lifetime.Token);
+            }
+            else if (BalancePage is { ViewModel: not null } balancePage)
+            {
+                ShowRetainedEditor();
+                await balancePage.ResumeAsync(api, lifetime.Token);
             }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)

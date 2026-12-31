@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Monetail.WinUI.Views.Balances;
 using Monetail.WinUI.Views.Receipts;
 using Monetail.WinUI.Views.Transfers;
 
@@ -25,12 +26,13 @@ public partial class App
         {
             ReceiptEditorPage receipt => EditorConfirmation(receipt),
             TransferEditorPage transfer => EditorConfirmation(transfer),
+            BalanceEditorPage balance => EditorConfirmation(balance),
             _ => null
         };
         if (dialog is not null)
         {
             ObserveDialog(dialog);
-            if (name is "ReceiptConfirmationDialog" or "TransferConfirmationDialog")
+            if (name is "ReceiptConfirmationDialog" or "TransferConfirmationDialog" or "BalanceConfirmationDialog")
                 return dialog;
         }
         if (page is ReceiptEditorPage && name is "ReceiptEditorPage" or "ReceiptEntry" ||

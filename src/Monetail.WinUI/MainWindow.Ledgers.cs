@@ -151,6 +151,7 @@ public sealed partial class MainWindow
     private void DiscardLedgerContents()
     {
         ResetTransferEditor();
+        ResetBalanceEditor();
         ResetReceiptEditor();
         ResetRecordHome();
         DiscardManagement();
@@ -193,7 +194,8 @@ public sealed partial class MainWindow
 
     private bool selectingLedger;
     private bool LedgerNavigationBlocked => closed || busy || selectingLedger || ManagementDialogOpen ||
-        authentication is not null || receiptOpening is not null || transferOpening is not null ||
+        authentication is not null || receiptOpening is not null || transferOpening is not null || balanceOpening is not null ||
+        BalancePage?.ViewModel?.IsBusy == true ||
         ReceiptPage?.ViewModel is { IsTransitioning: true } or { IsSending: true } or { IsReloadingConflict: true } ||
         TransferPage?.ViewModel is { IsSending: true } or { IsPreparingSave: true } or { IsReloadingConflict: true };
 
@@ -210,19 +212,21 @@ public sealed partial class MainWindow
         var source = currentLedger?.LedgerId;
         var page = CurrentPage;
         var transfer = TransferPage;
+        var balance = BalancePage;
         var receipt = ReceiptPage;
         selectingLedger = true;
         try
         {
             // 破棄の承認ではまだ編集を解放しない。保存して移動の場合だけ通常の保存後一覧へ戻る。
-            if (transfer is not null && !await transfer.TryLeaveAsync() ||
+            if (balance is not null && !await balance.TryLeaveAsync() ||
+                transfer is not null && !await transfer.TryLeaveAsync() ||
                 receipt is not null && !await receipt.TryLeaveAsync() ||
                 !await ConfirmOrderLeaveAsync(switchLedger: true) ||
                 ManagementPage is { } managementPage && !await managementPage.ConfirmInvitationLeaveAsync())
                 return;
             if (closed || authentication is not null || account?.AuthUserId != owner ||
                 currentLedger?.LedgerId != source || !ReferenceEquals(api, connection.Api) ||
-                !ReferenceEquals(page, CurrentPage) && !((transfer is not null || receipt is not null) && IsRecordPageVisible))
+                !ReferenceEquals(page, CurrentPage) && !((transfer is not null || receipt is not null || balance is not null) && IsRecordPageVisible))
                 return;
             await OpenOrRefreshLedgerAsync(api, ledgerId);
         }

@@ -12,6 +12,7 @@ public sealed partial class MainWindow
         HomePage,
         ReceiptEditor,
         TransferEditor,
+        BalanceEditor,
         ManagementPage,
         LedgerChoicePage
     }
@@ -20,6 +21,7 @@ public sealed partial class MainWindow
 
     private Monetail.WinUI.Views.Receipts.ReceiptEditorPage? ReceiptPage => WorkspaceHost.Content as Monetail.WinUI.Views.Receipts.ReceiptEditorPage;
     private Monetail.WinUI.Views.Transfers.TransferEditorPage? TransferPage => WorkspaceHost.Content as Monetail.WinUI.Views.Transfers.TransferEditorPage;
+    private Monetail.WinUI.Views.Balances.BalanceEditorPage? BalancePage => WorkspaceHost.Content as Monetail.WinUI.Views.Balances.BalanceEditorPage;
 
     private ManagementViewModel? management;
     private bool IsRecordPageVisible => WorkspaceHost.Visibility == Visibility.Visible && RecordPage is not null;
@@ -32,9 +34,9 @@ public sealed partial class MainWindow
         EndLedgerCreation();
         WorkspaceHost.Visibility = Visibility.Visible;
         WorkspaceHeader.Visibility = screen == WorkspaceScreen.LedgerChoicePage || currentLedger is null ? Visibility.Collapsed : Visibility.Visible;
-        RecordSelectionIndicator.Visibility = screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor ? Visibility.Visible : Visibility.Collapsed;
+        RecordSelectionIndicator.Visibility = screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? Visibility.Visible : Visibility.Collapsed;
         RecordButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
-            screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor ? "選択中" : "");
+            screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? "選択中" : "");
         SettingsButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
             screen == WorkspaceScreen.ManagementPage ? "選択中" : "");
         ErrorNotice.IsOpen = false;
@@ -79,6 +81,14 @@ public sealed partial class MainWindow
                 TransferPage.RetryMastersRequested += RetryTransferMastersAsync;
                 TransferPage.Saved += TransferSavedAsync;
                 break;
+            case WorkspaceScreen.BalanceEditor:
+                WorkspaceHost.Navigate(typeof(Monetail.WinUI.Views.Balances.BalanceEditorPage), parameter);
+                BalancePage!.IsCancellationTarget = IsEditorLeaveTarget;
+                BalancePage.ReturnRequested += BackBalanceAsync;
+                BalancePage.Saved += FinishBalanceAsync;
+                BalancePage.AuthenticationRequired += StopEditorAuthentication;
+                BalancePage.ParticipationEnded += () => ShowMembershipAfterRemovalAsync(connection.Api, lifetime.Token);
+                break;
             case WorkspaceScreen.ManagementPage:
                 EnsureManagement();
                 WorkspaceHost.Navigate(typeof(ManagementPage), management);
@@ -115,6 +125,7 @@ public sealed partial class MainWindow
         (WorkspaceHost.Content as LedgerChoiceView)?.Release();
         ReceiptPage?.Release();
         TransferPage?.Release();
+        BalancePage?.Release();
         WorkspaceHost.Content = null;
     }
 

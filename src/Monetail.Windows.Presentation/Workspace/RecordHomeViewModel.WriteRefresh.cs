@@ -23,15 +23,15 @@ public sealed partial class RecordHomeViewModel
         Balances.ReadCompleted += BalanceReadCompleted;
     }
 
-    private void BeginWriteRefresh(bool receiptWritten, bool deleted)
+    private void BeginWriteRefresh(RecordKind written, bool deleted)
     {
         ClearChangedWriteRefresh();
         var receipt = Search.Receipts.Query();
         var transfer = Search.TransferQuery();
         SetWriteRefresh(new(receipt, transfer, deleted,
-            NextRead(writeRefresh?.Receipt, receiptWritten || receipt != Receipts.Conditions || Receipts.NeedsResume),
-            NextRead(writeRefresh?.Transfer, !receiptWritten || transfer != Transfers.Conditions || Transfers.NeedsResume),
-            NextRead(writeRefresh?.Balance, Search.BalanceQuery() != Balances.Conditions || Balances.NeedsResume)));
+            NextRead(writeRefresh?.Receipt, written == RecordKind.Receipt || receipt != Receipts.Conditions || Receipts.NeedsResume),
+            NextRead(writeRefresh?.Transfer, written == RecordKind.Transfer || transfer != Transfers.Conditions || Transfers.NeedsResume),
+            NextRead(writeRefresh?.Balance, written == RecordKind.Balance || Search.BalanceQuery() != Balances.Conditions || Balances.NeedsResume)));
     }
 
     // 同じ条件では、直前の書込に伴う一覧の失敗も、実際に取得成功するまでは残す。

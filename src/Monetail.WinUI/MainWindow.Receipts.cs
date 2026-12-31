@@ -32,17 +32,21 @@ public sealed partial class MainWindow
             connection.Api, lifetime.Token);
         recordHome.Receipts.OpenRequested += OpenReceiptEditorAsync;
         recordHome.Transfers.OpenRequested += OpenTransferEditorAsync;
+        recordHome.Balances.OpenRequested += OpenBalanceEditorAsync;
         recordHome.Receipts.PropertyChanged += ReceiptListChanged;
         recordHome.Transfers.PropertyChanged += ReceiptListChanged;
         recordHome.Balances.PropertyChanged += ReceiptListChanged;
         recordHome.RetryReceiptRequested += RetryReceiptOpeningAsync;
         recordHome.RetryTransferRequested += RetryTransferOpeningAsync;
+        recordHome.RetryBalanceRequested += RetryBalanceOpeningAsync;
         UpdateReceiptActions();
         UpdateTransferActions();
+        UpdateBalanceActions();
     }
 
     private Task RetryReceiptOpeningAsync() => OpenReceiptEditorAsync(receiptOpenRetryId);
     private Task RetryTransferOpeningAsync() => OpenTransferEditorAsync(transferOpenRetry);
+    private Task RetryBalanceOpeningAsync() => OpenBalanceEditorAsync(balanceOpenRetry);
     private void ResetRecordHome()
     {
         RecordPage?.Suspend();
@@ -50,11 +54,13 @@ public sealed partial class MainWindow
         {
             model.Receipts.OpenRequested -= OpenReceiptEditorAsync;
             model.Transfers.OpenRequested -= OpenTransferEditorAsync;
+            model.Balances.OpenRequested -= OpenBalanceEditorAsync;
             model.Receipts.PropertyChanged -= ReceiptListChanged;
             model.Transfers.PropertyChanged -= ReceiptListChanged;
             model.Balances.PropertyChanged -= ReceiptListChanged;
             model.RetryReceiptRequested -= RetryReceiptOpeningAsync;
             model.RetryTransferRequested -= RetryTransferOpeningAsync;
+            model.RetryBalanceRequested -= RetryBalanceOpeningAsync;
             model.Dispose();
             recordHome = null;
         }
@@ -78,11 +84,13 @@ public sealed partial class MainWindow
         management?.Context.RefreshPermissions();
         ReceiptPage?.MastersChanged();
         TransferPage?.MastersChanged();
+        BalancePage?.MastersChanged();
         var home = recordHome;
         var filtersChanged = home?.MastersChanged(ledger) == true;
         ReturnFromLostAdministration();
         UpdateReceiptActions();
         UpdateTransferActions();
+        UpdateBalanceActions();
         if (filtersChanged && ReferenceEquals(home, recordHome) && IsRecordPageVisible && !RecordEditorActive && RecordPage is { } page)
             await page.RefreshMasterFiltersAsync();
     }
@@ -113,6 +121,7 @@ public sealed partial class MainWindow
             }
         }
         UpdateTransferActions();
+        UpdateBalanceActions();
     }
 
     private void UpdateReceiptActions()

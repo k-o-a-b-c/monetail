@@ -710,7 +710,7 @@ public partial class App
                 return ReceiptHistoryHandler is null ? Json(new ReceiptAutofillInfo(null, null, null, null)) : await ReceiptHistoryHandler(request, token);
             if (path.EndsWith("/receipts", StringComparison.Ordinal) || path.Contains("/receipts/", StringComparison.Ordinal))
                 return ReceiptsHandler is not null ? await ReceiptsHandler(request, token) : Json(new ReceiptListInfo([], null));
-            if (path.EndsWith("/balances", StringComparison.Ordinal) && request.Method == HttpMethod.Get)
+            if (path.EndsWith("/balances", StringComparison.Ordinal) || path.EndsWith("/balances/estimates", StringComparison.Ordinal))
                 return BalancesHandler is not null ? await BalancesHandler(request, token) : Json(new BalanceListInfo([], null));
             if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal))
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));

@@ -116,6 +116,101 @@ public sealed class BalanceListViewModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SaveSelectsTheMonthWithoutClearingActiveFiltersOrFetchingAnExcludedDate(bool present)
+    {
+        var date = Today.AddMonths(1);
+        var owner = Guid.NewGuid();
+        var payment = Guid.NewGuid();
+        var search = new RecordSearchState(Today);
+        search.Receipts.AllPeriods = true;
+        search.Receipts.OwnerPersonId = owner;
+        search.Receipts.PaymentMethodId = payment;
+        Assert.True(search.ApplySharedText("適用済み"));
+        var requests = new List<BalanceListQuery>();
+        var receipts = 0;
+        var transfers = 0;
+        using var home = new RecordHomeViewModel(search,
+            new((_, _) =>
+            {
+                receipts++;
+                return Task.FromResult(new ReceiptListInfo([], null));
+            }, search, _ => ""),
+            new((_, _) =>
+            {
+                transfers++;
+                return Task.FromResult(new TransferListInfo([], null));
+            }, search, _ => ""),
+            new((q, _) =>
+            {
+                requests.Add(q);
+                return Task.FromResult(new BalanceListInfo(q.Month == "all" ? [Row(Today)] :
+                    present ? [Row(date), Row(date.AddDays(-1))] : [Row(date.AddDays(-1))], null));
+            }));
+        await home.StartAsync();
+        home.Balances.SelectedItem = home.Balances.Rows[0];
+        home.Keyword = "適用しない下書き";
+        await home.ShowSavedBalanceAsync(date);
+        Assert.False(home.AllPeriods);
+        Assert.Equal("2026-12", home.MonthText);
+        Assert.Equal("適用済み", home.Keyword);
+        Assert.Equal("適用済み", search.Receipts.AppliedShop);
+        Assert.Equal("適用済み", search.AppliedTransferName);
+        Assert.Equal(new[] { "all", "2026-12" }, requests.Select(q => q.Month));
+        Assert.All(requests, q =>
+        {
+            Assert.Equal(owner, q.OwnerPersonId);
+            Assert.Equal(payment, q.PaymentMethodId);
+            Assert.Null(q.Cursor);
+        });
+        Assert.Equal(present ? date : (DateOnly?)null, home.Balances.SelectedDate);
+        Assert.Equal((2, 2), (receipts, transfers));
+    }
+
+    [Fact]
+    public async Task RetryAfterBalanceSaveAndDateDeleteOnlyFetchesBalancesWithoutReplayingAWrite()
+    {
+        var search = new RecordSearchState(Today);
+        var receiptGets = 0;
+        var transferGets = 0;
+        var balanceGets = 0;
+        using var home = new RecordHomeViewModel(search,
+            new((_, _) =>
+            {
+                receiptGets++;
+                return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 2), null));
+            }, search, _ => ""),
+            new((_, _) =>
+            {
+                transferGets++;
+                return Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(0, 2), null));
+            }, search, _ => ""),
+            new((_, _) => ++balanceGets == 2 ? throw new ApiConnectionException() :
+                Task.FromResult(new BalanceListInfo([Row(Today)], null))));
+        await home.StartAsync();
+        var receipt = home.Receipts.SelectedItem = home.Receipts.Rows[1];
+        var transfer = home.Transfers.SelectedItem = home.Transfers.Rows[1];
+        home.Receipts.ViewPosition = new(0, 70);
+        home.Transfers.ViewPosition = new(0, 85);
+        await home.ShowSavedBalanceAsync(Today);
+        Assert.Equal("保存しました。一覧を更新できませんでした", home.WriteNotice);
+        Assert.Null(home.Balances.SelectedItem);
+        await home.Balances.RetryAsync();
+        Assert.Equal(Today, home.Balances.SelectedDate);
+        Assert.Null(home.WriteNotice);
+        // 別の支払方法が同日に追加された場合、削除後の一覧にその日が残っても選択しない。
+        await home.ShowDeletedBalanceAsync();
+        Assert.Single(home.Balances.Rows);
+        Assert.Null(home.Balances.SelectedItem);
+        Assert.Equal((1, 1, 4), (receiptGets, transferGets, balanceGets));
+        Assert.Same(receipt, home.Receipts.SelectedItem);
+        Assert.Same(transfer, home.Transfers.SelectedItem);
+        Assert.Equal(new ListViewportPosition(0, 70), home.Receipts.ViewPosition);
+        Assert.Equal(new ListViewportPosition(0, 85), home.Transfers.ViewPosition);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task SavingOtherRecordsRestartsBalancesOnlyUnderChangedConditionsAndRetainsUnresolvedFailures(bool receipt)
     {
         var search = new RecordSearchState(Today);

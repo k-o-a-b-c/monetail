@@ -60,7 +60,7 @@ public sealed partial class MainWindow
     }
     private void ReturnFromReleasedEditor()
     {
-        if (!RecordEditorActive && (ReceiptPage is not null || TransferPage is not null))
+        if (!RecordEditorActive && (ReceiptPage is not null || TransferPage is not null || BalancePage is not null))
             NavigateWorkspace(WorkspaceScreen.HomePage);
     }
     private void ShowRetainedEditor()
@@ -76,7 +76,7 @@ public sealed partial class MainWindow
     // 一要求だけを受理。取消後に通信が完了しても同一要求・本人・家計簿・画面を照合して適用しない。
     internal async Task OpenReceiptEditorAsync(Guid? receiptId)
     {
-        if (busy || closed || ManagementDialogOpen || receiptOpening is not null || transferOpening is not null || RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
+        if (busy || closed || ManagementDialogOpen || balanceOpening is not null || receiptOpening is not null || transferOpening is not null || RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
             return;
         var ledger = currentLedger.Value.LedgerId;
         var person = account.AuthUserId;
@@ -221,12 +221,12 @@ public sealed partial class MainWindow
 
     private CancellationTokenSource? transferOpening;
     private Guid? transferOpenRetry;
-    private bool RecordEditorActive => ReceiptPage?.ViewModel is not null || TransferPage?.ViewModel is not null;
+    private bool RecordEditorActive => ReceiptPage?.ViewModel is not null || TransferPage?.ViewModel is not null || BalancePage?.ViewModel is not null;
     private PaymentMethodsInfo? TransferMethods => currentLedger is { } ledger ? connection.Api.CachedPayments(ledger.LedgerId) : null;
-    private async Task<bool> LeaveRecordEditorAsync() => await LeaveTransferEditorAsync() && await LeaveReceiptEditorAsync();
+    private async Task<bool> LeaveRecordEditorAsync() => await LeaveTransferEditorAsync() && await LeaveReceiptEditorAsync() && await LeaveBalanceEditorAsync();
     internal async Task OpenTransferEditorAsync(Guid? id)
     {
-        if (busy || closed || ManagementDialogOpen || transferOpening is not null || receiptOpening is not null ||
+        if (busy || closed || ManagementDialogOpen || balanceOpening is not null || transferOpening is not null || receiptOpening is not null ||
             RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
             return;
         var ledger = currentLedger.Value.LedgerId;
