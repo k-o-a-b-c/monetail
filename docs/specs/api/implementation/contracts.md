@@ -82,7 +82,7 @@ Windowsは共通の業務応答読取で固定URI・HTTP状態・メディアタ
 
 ### Problem Details（DEC-444）
 
-版競合は409 `revision_conflict` の標準Problem Detailsで通知する。実装済みの全操作（家計簿の並び順PUTを含む）は共通仕様どおり `latest` を返さない。Windowsは書込の操作・HTTP状態・問題種別・既知の項目構成を照合し、`latest` があればnullでも正常な競合にしない。競合直後のGETは行わず、[明示再読込](../../winui/common/errors.md#更新競合と認証復帰)で通常のGETを使う。旧形式を並行受理しないため、API・Windows Clientは組にして更新する。残高・支払メモPATCHの版競合は行の `field`（latestなし）を返す。残高の画面は元の登録日の全行を明示再読込し、支払メモの接続はW-9で行う。
+版競合は409 `revision_conflict` の標準Problem Detailsで通知する。実装済みの全操作（家計簿の並び順PUTを含む）は共通仕様どおり `latest` を返さない。Windowsは書込の操作・HTTP状態・問題種別・既知の項目構成を照合し、`latest` があればnullでも正常な競合にしない。競合直後のGETは行わず、[明示再読込](../../winui/common/errors.md#更新競合と認証復帰)で通常のGETを使う。旧形式を並行受理しないため、API・Windows Clientは組にして更新する。残高・支払メモPATCHの版競合は行の `field`（latestなし）を返す。残高の画面は元の登録日の全行を明示再読込し、支払メモはパネル内に入力を保持し、明示操作で支払メモの全件を再読込する。
 
 参加者PATCHの人物対応重複は `field=personId` の標準409。自己操作の403や他の業務エラー、成功応答、版照合・認可の順序は変えない。
 
