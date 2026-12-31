@@ -27,6 +27,7 @@ public sealed partial class CashFlowPage : Page
     public CashFlowPage()
     {
         InitializeComponent();
+        ReportSelector.SelectedItem = ReportSelector.Items[1];
         keyboard = new FormKeyboard(Filters, null, null, ReportYear);
         // 3行×13列の固定表。標準TextBlockが文字倍率に合わせて伸び、狭い場合は外側でスクロールする。
         for (var row = 0; row <= Labels.Length; row++)
