@@ -53,7 +53,7 @@ public sealed partial class MainWindow
     }
 
     private bool IsEditorLeaveTarget(DependencyObject? element) => ReferenceEquals(element, SettingsButton) ||
-        ReferenceEquals(element, RecordButton) || ReferenceEquals(element, LedgerSelector);
+        ReferenceEquals(element, RecordButton) || ReferenceEquals(element, AnalyticsButton) || ReferenceEquals(element, LedgerSelector);
     private RecordEditorContext CreateRecordEditorContext() => new(connection.Api,
         currentLedger!.Value.LedgerId, account!.AuthUserId, connection.Endpoint!.Value, lifetime.Token);
     private bool EditorContextMatches(RecordEditorContext context) =>

@@ -173,3 +173,7 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 - **キャッシュは保存可否の保証ではない**。保存時の最新マスタによる検証は[レシートAPI](../specs/api/features/receipts.md)に従う。保存拒否時の再取得・入力値保持・再選択は[レシート画面](../specs/winui/features/receipts.md#競合権限喪失認証復帰)に従う。
 
 各画面の実装状況は[画面台帳](../specs/winui/screen-inventory.md)、外部契約は[API仕様](../specs/api/README.md)を参照する。実装経緯と変更前後の数値は[凍結した旧構成資料](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/architecture-winui.md)で参照できる。
+
+### 年次収支集計
+
+`CashFlowPage` は年・支払者の操作と3行×13列の表を表示し、`CashFlowViewModel` が候補・取得・エラーを管理する。年と支払者は記録の確定した検索条件を共有し、表と通信の寿命は集計画面に限る。標準の `SelectorBar` に未接続の集計種別を示すが、収支集計以外の取得や内訳への遷移は行わない。操作と表示の正本は[集計・分析画面](../specs/winui/features/analytics.md#年次収支表dec-558)。

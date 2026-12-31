@@ -1,0 +1,33 @@
+<Page
+    x:Class="Monetail.WinUI.Views.Reports.CashFlowPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="32,0,32,24" RowSpacing="12">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <SelectorBar x:Name="ReportSelector" AutomationProperties.Name="集計の種類">
+            <SelectorBarItem Text="科目別集計" IsEnabled="False"/>
+            <SelectorBarItem Text="収支集計" IsSelected="True"/>
+            <SelectorBarItem Text="残高集計" IsEnabled="False"/>
+        </SelectorBar>
+        <ScrollViewer x:Name="ReportScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                      HorizontalScrollMode="Enabled" IsTabStop="True" AutomationProperties.Name="収支集計の表示条件と年次表">
+            <StackPanel Spacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="8" x:Name="Filters">
+                    <Button x:Name="PreviousYear" Content="前年" VerticalAlignment="Bottom" Click="MoveYear" IsEnabled="{x:Bind ViewModel.CanPreviousYear, Mode=OneWay}"/>
+                    <TextBox x:Name="ReportYear" Width="100" Header="対象年" Text="{x:Bind ViewModel.YearText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, FallbackValue=''}"
+                             KeyDown="YearKeyDown" AutomationProperties.AutomationId="ReportYear"/>
+                    <Button x:Name="NextYear" Content="翌年" VerticalAlignment="Bottom" Click="MoveYear" IsEnabled="{x:Bind ViewModel.CanNextYear, Mode=OneWay}"/>
+                    <ComboBox x:Name="ReportOwner" MinWidth="140" Header="支払者" DisplayMemberPath="Name"
+                              SelectionChanged="OwnerChanged" AutomationProperties.AutomationId="ReportOwner"/>
+                </StackPanel>
+                <TextBlock x:Name="YearValidation" Text="{x:Bind ViewModel.YearError, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <InfoBar x:Name="ReadError" Severity="Error" IsClosable="False" Title="収支集計を取得できませんでした。" AutomationProperties.LiveSetting="Polite">
+                    <InfoBar.ActionButton><Button x:Name="RetryReport" Content="再試行" Click="RetryRead"/></InfoBar.ActionButton>
+                </InfoBar>
+                <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="収支集計を取得中"/>
+                <TextBlock x:Name="AppliedReportYear" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.LiveSetting="Polite"/>
+                <Grid x:Name="AnnualTable" ColumnSpacing="16" RowSpacing="8" HorizontalAlignment="Left" AutomationProperties.Name="月別と年計の収入・支出・差引（円）"/>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

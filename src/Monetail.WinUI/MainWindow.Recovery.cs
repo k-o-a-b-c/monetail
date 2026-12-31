@@ -13,13 +13,21 @@ public sealed partial class MainWindow
         BalancePage?.ViewModel?.Context is { } balance ? (balance.AccountId, balance.Origin, balance.LedgerId) :
         paymentMemos is { AwaitingLogin: true, Context: { } memo } ? (memo.AccountId, memo.Origin, memo.LedgerId) :
         management?.Context is { IsSuspended: true } settings ? (settings.AccountId, settings.Origin, settings.LedgerId) :
-        null;
+        retainedReport;
 
     private bool MatchesWorkspace(Guid accountId, string origin, Guid ledgerId, AuthenticatedAccount? authenticated) =>
         authenticated?.AuthUserId == accountId && connection.Endpoint?.Value == origin && currentLedger?.LedgerId == ledgerId;
 
     private bool SuspendWorkspaceForAuthentication()
     {
+        if (CashFlowPage is { } report && account is { } owner && connection.Endpoint is { } origin && currentLedger is { } ledger)
+        {
+            retainedReport = (owner.AuthUserId, origin.Value, ledger.LedgerId);
+            report.Release();
+            recordHome?.Suspend();
+            return true;
+        }
+        if (retainedReport is not null) return true;
         var retainedMemo = SuspendMemoPanel();
         // 左右のいずれの401でも両方を退避する。既に退避中の左入力・位置を上書きしない。
         if (ReceiptPage is { ViewModel.Context: not null } receipt)
@@ -146,7 +154,13 @@ public sealed partial class MainWindow
         // 認証ページの寿命から編集画面の寿命へ移す。各編集画面が離脱時に読取を取り消す。
         try
         {
-            if (ReceiptPage is { ViewModel.Context: { } receipt } receiptPage)
+            if (CashFlowPage is not null && retainedReport is not null)
+            {
+                retainedReport = null;
+                ShowRetainedEditor();
+                await LoadCashFlowAsync();
+            }
+            else if (ReceiptPage is { ViewModel.Context: { } receipt } receiptPage)
             {
                 receipt.Rebind(api);
                 ShowRetainedEditor();

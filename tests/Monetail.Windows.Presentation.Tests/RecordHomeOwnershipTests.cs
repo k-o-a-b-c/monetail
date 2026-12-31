@@ -404,6 +404,29 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(0, fixture.Count("payment-methods"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReportOwnerIsNotClearedByHiddenRecordMonthAndIsRecheckedOnReturn(bool all)
+    {
+        using var fixture = new Fixture();
+        using var home = fixture.Create();
+        await home.StartAsync();
+        await home.SetPeriodCommand.ExecuteAsync(all);
+        var januaryOnly = fixture.People.People[0] with { ValidTo = new(2026, 1, 31) };
+        home.SetReportActive(true);
+        fixture.Cache.UpdatePeople(fixture.Cache.Capture(), fixture.Ledger, new([januaryOnly], Guid.NewGuid()));
+        home.Search.Receipts.OwnerPersonId = januaryOnly.PersonId;
+        var reads = fixture.Paths.Count;
+        Assert.False(home.MastersChanged(fixture.Ledger));
+        await home.ResumeAsync();
+        Assert.Equal(januaryOnly.PersonId, home.Search.Receipts.OwnerPersonId);
+        Assert.Equal(reads, fixture.Paths.Count);
+        home.SetReportActive(false);
+        Assert.Equal(all ? januaryOnly.PersonId : (Guid?)null, home.Search.Receipts.OwnerPersonId);
+        Assert.Equal(reads, fixture.Paths.Count);
+    }
+
     [Fact]
     public async Task ClearedCacheIsNotDeletionAndAHiddenMasterChangeWaitsForResume()
     {

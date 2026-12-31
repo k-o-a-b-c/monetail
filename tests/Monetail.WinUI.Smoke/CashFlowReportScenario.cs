@@ -1,0 +1,129 @@
+using System.Net;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Monetail.WinUI.Views.Reports;
+using Monetail.WinUI.Views.Workspace;
+using Monetail.Windows.Presentation.Workspace;
+
+namespace Monetail.WinUI.Smoke;
+
+public partial class App
+{
+    private async Task CheckCashFlowReport()
+    {
+        using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
+        var reads = new List<Dictionary<string, string>>();
+        var fail = false;
+        var expire = false;
+        var delayed = false;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.CashFlowHandler = async (request, _) =>
+        {
+            reads.Add(TransferQueryValues(request.RequestUri!));
+            if (expire)
+            {
+                fixture.RejectAuthentication = true;
+                return new(HttpStatusCode.Unauthorized);
+            }
+            if (fail) return new(HttpStatusCode.ServiceUnavailable);
+            if (delayed)
+            {
+                started.TrySetResult();
+                await finish.Task;
+            }
+            return PaymentServer.Json(new
+            {
+                months = Enumerable.Range(1, 12).Select(_ => new { income = "9223372036854775807", expense = "0", net = "9223372036854775807" }),
+                annual = new { income = (string?)null, expense = "0", net = (string?)null }
+            });
+        };
+        var root = await OpenSyntheticWindow(fixture);
+        await StartSyntheticAsync();
+        var host = Find<Frame>(root, "WorkspaceHost");
+        var home = (RecordHomePage)host.Content;
+        var shared = home.ViewModel!.Search.Receipts;
+        var month = shared.Month.Month;
+        var year = shared.Month.Year;
+        Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
+        await Wait(() => shared.AllPeriods && window!.ReceiptHomeReady);
+        await InvokeAsync(() => Find<Button>(root, "AnalyticsButton"));
+        await Wait(() => host.Content is CashFlowPage { ViewModel.Report: not null });
+        var page = (CashFlowPage)host.Content;
+        var table = (Grid)page.FindName("AnnualTable");
+        var selector = (SelectorBar)page.FindName("ReportSelector");
+        Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && !selector.Items[0].IsEnabled && !selector.Items[2].IsEnabled &&
+            Find<Grid>(root, "WorkspaceHeader").Visibility == Visibility.Visible && ((FrameworkElement)root.FindName("MemoPanel")).Visibility == Visibility.Collapsed,
+            "共通ヘッダーを保ち、固定3ビューの収支だけを選択可能とし、支払メモを表示しない");
+        var data = table.Children.OfType<TextBlock>().ToArray();
+        Check(reads.Count == 1 && reads[0]["year"] == year.ToString("D4") && !reads[0].ContainsKey("ownerPersonId") &&
+            table.ColumnDefinitions.Count == 14 && data.Any(t => AutomationProperties.GetName(t) == "12月 支出 0") &&
+            data.Any(t => AutomationProperties.GetName(t) == "年計 差引 —"), "12か月＋年計を持つ3行を表示し、0円と算出不能を区別する");
+        var scroll = (ScrollViewer)page.FindName("ReportScroll");
+        await ResizeLayoutHost(root, 760, 620);
+        await Wait(() => scroll.ScrollableWidth > 0);
+        scroll.ChangeView(scroll.ScrollableWidth, null, null, true);
+        await Wait(() => scroll.HorizontalOffset > 0);
+        Check(scroll.IsTabStop, "狭い幅でもスクロール領域へフォーカスして年計まで参照できる");
+        scroll.ChangeView(0, null, null, true);
+        await ActivateReceiptInputWindowAsync();
+        var input = (TextBox)page.FindName("ReportYear");
+        async Task Enter(string value)
+        {
+            await FocusTransferControl(input);
+            input.Text = value;
+            await PressReceiptKey(0x0D);
+        }
+        await Enter("0000");
+        await Wait(() => ((TextBlock)page.FindName("YearValidation")).Visibility == Visibility.Visible);
+        Check(reads.Count == 1 && table.Visibility == Visibility.Visible && shared.Month.Year == year,
+            "不正な年はEnterでエラーを示し、GETも適用年・表の変更もしない");
+        await Enter("0001");
+        await Wait(() => page.ViewModel?.Report is not null && reads[^1]["year"] == "0001");
+        Check(!((Button)page.FindName("PreviousYear")).IsEnabled, "最小年では前年へ移動できない");
+        await Enter("0000");
+        await Wait(() => ((TextBlock)page.FindName("YearValidation")).Visibility == Visibility.Visible);
+        await InvokeAsync(() => (Button)page.FindName("NextYear"));
+        await Wait(() => page.ViewModel?.Report is not null && reads[^1]["year"] == "0002");
+        Check(input.Text == "0000" && ((TextBlock)page.FindName("AppliedReportYear")).Text == "適用中：0002年",
+            "不正な入力を保持して翌年へ移動しても、表の適用年は実際の取得年と一致する");
+        await Enter("9999");
+        await Wait(() => page.ViewModel?.Report is not null && reads[^1]["year"] == "9999");
+        Check(!((Button)page.FindName("NextYear")).IsEnabled, "最大年では翌年へ移動できない");
+        var combo = (ComboBox)page.FindName("ReportOwner");
+        var person = combo.Items.OfType<RecordFilterChoice>().First(c => c.Id.HasValue);
+        combo.SelectedItem = person;
+        await Wait(() => page.ViewModel?.Report is not null && reads[^1].GetValueOrDefault("ownerPersonId") == person.Id!.Value.ToString("D"));
+        fail = true;
+        await InvokeAsync(() => (Button)page.FindName("PreviousYear"));
+        await Wait(() => ((InfoBar)page.FindName("ReadError")).IsOpen);
+        Check(table.Visibility == Visibility.Collapsed && shared.Month.Year == 9998, "取得失敗は旧表も0円の結果も出さず再試行を示す");
+        fail = false;
+        await InvokeAsync(() => (Button)page.FindName("RetryReport"));
+        await Wait(() => page.ViewModel?.Report is not null && !((InfoBar)page.FindName("ReadError")).IsOpen);
+        expire = true;
+        await InvokeAsync(() => (Button)page.FindName("PreviousYear"));
+        await Wait(() => Visible(root, "LoginPage"));
+        expire = fixture.RejectSession = fixture.RejectAuthentication = false;
+        fixture.CompleteLogin = true;
+        await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+        await Wait(() => !Visible(root, "LoginPage") && host.Content is CashFlowPage { ViewModel.Report: not null } && Equals(TransferRuntime("busy"), false));
+        Check(reads[^1]["year"] == "9997" && reads[^1]["ownerPersonId"] == person.Id!.Value.ToString("D"),
+            "同一本人のログイン復帰で確定年・支払者を引き継ぎ、収支集計を新しく取得する");
+        delayed = true;
+        await InvokeAsync(() => Find<Button>(root, "PreviousYear"));
+        await Wait(() => started.Task.IsCompleted);
+        try
+        {
+            await InvokeAsync(() => Find<Button>(root, "RecordButton"));
+            await Wait(() => host.Content is RecordHomePage);
+        }
+        finally { finish.TrySetResult(); }
+        await Wait(() => window!.ReceiptHomeReady);
+        await Settle();
+        Check(page.ViewModel is null && shared.AllPeriods && shared.Month.Year == 9996 && shared.Month.Month == month &&
+            shared.OwnerPersonId == person.Id && Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked == true &&
+            !Visible(root, "LoginPage"), "集計離脱後の応答を採用せず、記録に同じ年・支払者・元の月・全期間モードで戻る");
+    }
+}

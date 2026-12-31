@@ -101,12 +101,25 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public bool MastersChanged(Guid ledger)
     {
-        if (disposed || client is null || ledger != ledgerId)
+        if (disposed || reportActive || client is null || ledger != ledgerId)
             return false;
         var changed = RefreshCachedChoices();
         Receipts.RefreshNames();
         Transfers.RefreshNames();
         return changed;
+    }
+
+    // 同じ支払者でも記録は月、集計は年で候補を判定する。非表示の記録が選択を解除しないようにする。
+    private bool reportActive;
+    public void SetReportActive(bool active)
+    {
+        if (disposed || reportActive == active)
+            return;
+        reportActive = active;
+        if (active)
+            Suspend();
+        else
+            MastersChanged(ledgerId);
     }
 
     private bool disposed;
@@ -178,7 +191,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     private Task ReadFiltersAsync(bool search = false, bool resume = false, CancellationToken token = default)
     {
-        if (disposed || token.IsCancellationRequested)
+        if (disposed || reportActive || token.IsCancellationRequested)
             return Task.CompletedTask;
         ClearChangedWriteRefresh();
         var receiptQuery = Search.Receipts.Query();
