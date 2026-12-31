@@ -86,7 +86,7 @@ public sealed class PaymentMemoPanelRow : ObservableObject
         return new(PaymentMethodId, date, text, Saved?.Revision);
     }
     internal BalanceEstimateInfo? Estimate;
-    public string EstimateText => !InPeriod ? "" : panel.EstimatesLoading ? "取得中" : panel.EstimateError is not null ? "取得失敗" :
+    public string EstimateText => !InPeriod ? "" : panel.EstimatesLoading ? "取得中" : panel.EstimatesFailed ? "取得失敗" :
         Estimate?.Status == BalanceEstimateStatus.Overflow ? "範囲超過" : Estimate?.Amount?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
     internal void Refresh() => OnPropertyChanged(string.Empty);
 }

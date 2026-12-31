@@ -241,24 +241,43 @@ public sealed class PaymentMemoPanelTests
         Assert.Equal(1, f.MemoGets);
     }
 
-    [Fact]
-    public async Task FailedEstimateMasterRecheckDisablesEditsUntilOnlyMastersAreRetried()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedEstimateMasterRecheckNeverShowsOldAmountOrNoDataAndRetriesOnlyMasters(bool reopening)
     {
         using var f = new Fixture();
-        await f.Open();
-        f.Self.Memo = "保持";
+        f.Memos = () => Task.FromResult(f.Stored("保存済み"));
+        if (reopening)
+        {
+            await f.Open();
+            Assert.Equal("0", f.Self.EstimateText);
+            f.Self.Memo = "未保存";
+            await f.Model.SetExpandedAsync(false);
+        }
         f.AddNewMethodOnServer();
+        f.Estimate = d => f.Estimates(d, overflow: true);
         f.FailMasters = true;
-        await f.Model.InvalidateEstimateAsync([f.SelfPay]);
+        await f.Open();
         Assert.True(f.Model.CanRetryMasters);
+        Assert.False(f.Model.CanRetryEstimate);
         Assert.False(f.Model.CanSave);
         Assert.False(f.Self.CanEdit);
+        Assert.Equal("取得失敗", f.Self.EstimateText);
+        Assert.Equal("取得失敗", f.Other.EstimateText);
+        await f.Model.SaveAsync();
+
         f.FailMasters = false;
         await f.Model.RetryMastersAsync();
-        Assert.True(f.Model.CanSave);
-        Assert.Equal("保持", f.Self.Memo);
+        Assert.Equal("範囲超過", f.Self.EstimateText);
+        Assert.Equal("—", f.Other.EstimateText);
+        Assert.Equal("—", f.Model.Rows.Single(r => r.PaymentMethodId == f.NewMethod).EstimateText);
+        Assert.True(f.Self.CanEdit);
+        Assert.Equal(reopening, f.Model.CanSave);
+        Assert.Equal(reopening ? "未保存" : "保存済み", f.Self.Memo);
+        Assert.Empty(f.Writes);
         Assert.Equal(1, f.MemoGets);
-        Assert.Equal(2, f.EstimateGets);
+        Assert.Equal(reopening ? 2 : 1, f.EstimateGets);
     }
 
     [Fact]

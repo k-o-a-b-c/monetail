@@ -16,6 +16,7 @@ public sealed partial class PaymentMemoPanelViewModel
     private BalanceEstimateInfo[]? stagedEstimates;
     public bool MemosLoading => memoState == State.Loading;
     public bool EstimatesLoading => estimateState == State.Loading;
+    internal bool EstimatesFailed => estimateState == State.Failed;
     public bool CanRetryMemos => expanded && Active && !IsBusy && !conflict && memoState == State.Failed && MasterError is null;
     public bool CanRetryEstimate => expanded && Active && estimateState == State.Failed && MasterError is null;
     public bool CanRetryMasters => expanded && Active && !IsBusy && !LoadingMasters && (MasterError is not null || Permissions is null);
