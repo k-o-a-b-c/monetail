@@ -149,8 +149,7 @@ public sealed partial class MainWindow
         }
 
         account = authenticated;
-        DisplayLedgerHeader(ledger);
-        recordHome?.Rebind(api, lifetime.Token);
+        SynchronizeOpenedLedger(api, ledger);
         // 認証ページの寿命から編集画面の寿命へ移す。各編集画面が離脱時に読取を取り消す。
         try
         {

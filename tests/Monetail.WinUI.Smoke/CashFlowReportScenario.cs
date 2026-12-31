@@ -51,6 +51,10 @@ public partial class App
         var year = shared.Month.Year;
         Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked = true;
         await Wait(() => shared.AllPeriods && window!.ReceiptHomeReady);
+        await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
+        await Wait(() => host.Content is ManagementPage && Equals(TransferRuntime("busy"), false));
+        var settings = ((ManagementPage)host.Content).ViewModel.Context;
+        var previousApi = settings.Api;
         await InvokeAsync(() => Find<Button>(root, "AnalyticsButton"));
         await Wait(() => host.Content is CashFlowPage { ViewModel.Report: not null });
         var page = (CashFlowPage)host.Content;
@@ -115,14 +119,21 @@ public partial class App
             input.Select(1, 1);
         }
         finally { expireGate.TrySetResult(); }
-        await Wait(() => Visible(root, "LoginPage"));
+        await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
+        await FocusTransferControl(Find<HyperlinkButton>(root, "LoginChangeConnection"));
+        await PressReceiptKey(0x0D);
+        await Wait(() => ConnectionSetupVisible(root));
         expire = fixture.RejectSession = fixture.RejectAuthentication = false;
+        await InvokeAsync(() => Find<Button>(root, "ConnectButton"));
+        await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
         fixture.CompleteLogin = true;
         await InvokeAsync(() => Find<Button>(root, "LoginButton"));
         await Wait(() => !Visible(root, "LoginPage") && host.Content is CashFlowPage { ViewModel.Report: not null } && Equals(TransferRuntime("busy"), false));
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) && input.SelectionStart == 1 && input.SelectionLength == 1);
         Check(input.Text == "20" && page.ViewModel?.YearText == "20" && reads[^1]["year"] == "9997" && reads[^1]["ownerPersonId"] == person.Id!.Value.ToString("D"),
             "同一本人の復帰で年の下書き・フォーカス・選択範囲を戻し、取得には確定年・支払者だけを使う");
+        Check(!ReferenceEquals(previousApi, settings.Api) && settings.Permissions?.CurrentRole is not null,
+            "集計で同じ接続先に再接続したときは非表示の管理画面も復帰後のClientと権限を参照する");
         delayed = true;
         await InvokeAsync(() => Find<Button>(root, "PreviousYear"));
         await Wait(() => started.Task.IsCompleted);
