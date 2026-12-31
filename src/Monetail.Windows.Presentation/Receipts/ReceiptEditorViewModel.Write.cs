@@ -10,7 +10,17 @@ using Monetail.Windows.Presentation.Records;
 
 namespace Monetail.Windows.Presentation.Receipts;
 
-public sealed record ReceiptWriteCompletion(ReceiptWriteRequest Request, ReceiptSnapshot? Snapshot, Guid? SavedId);
+public sealed record ReceiptWriteCompletion(ReceiptWriteRequest Request, ReceiptSnapshot? Snapshot, Guid? SavedId)
+{
+    public IEnumerable<Guid> AffectedEstimates(ReceiptEditorState original, DateOnly target)
+    {
+        if (Request.Operation != ReceiptWriteOperation.Create && original.SavedTransactionDate <= target &&
+            original.SavedPaymentMethodId is Guid oldMethod)
+            yield return oldMethod;
+        if (Snapshot is not null && DateOnly.FromDateTime(Snapshot.TransactionAt) <= target)
+            yield return Snapshot.PaymentMethodId;
+    }
+}
 public readonly record struct ReceiptWriteResult(ReceiptWriteCompletion? Completion = null, string? Field = null, bool RefreshMasters = false);
 
 public sealed partial class ReceiptEditorViewModel

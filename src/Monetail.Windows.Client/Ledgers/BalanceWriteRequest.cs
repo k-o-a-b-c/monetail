@@ -43,6 +43,23 @@ public sealed class BalanceWriteRequest
 
     public static BalanceWriteRequest Create(Guid ledgerId, IReadOnlyList<BalanceWriteRow> rows) => new(ledgerId, rows);
 
+    // 実際に送った行と元の登録残高だけを比較する。入力中の評価額・メモや再送後の画面には依存しない。
+    public IReadOnlyList<Guid> ChangedEstimateMethods(IReadOnlyList<BalanceInfo> original, DateOnly target)
+    {
+        var saved = original.ToDictionary(row => row.PaymentMethodId);
+        var changed = new List<Guid>();
+        foreach (var row in rows)
+        {
+            saved.TryGetValue(row.PaymentMethodId, out var before);
+            if (before?.Balance == row.Balance && (row.Balance is null || before?.Date == row.Date))
+                continue;
+            // 対象日と同日の登録残高はその日の推算の起点にならない。
+            if (before is { Balance: not null } && before.Date < target || row.Balance.HasValue && row.Date < target)
+                changed.Add(row.PaymentMethodId);
+        }
+        return changed;
+    }
+
     // 通知に使う行位置は、現在の画面ではなく実際に送った変更行と照合する。
     internal bool AcceptsConflict(string code, string field)
     {

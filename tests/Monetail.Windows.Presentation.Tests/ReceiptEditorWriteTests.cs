@@ -32,6 +32,34 @@ public sealed class ReceiptEditorWriteTests
         return model;
     }
 
+    [Theory]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, false, true)]
+    public void CompletedReceiptInvalidatesOnlyOriginalAndSavedMethodsOnOrBeforeToday(bool reuse, bool savedToday,
+        bool includeOld, bool includeNew)
+    {
+        using var f = new ManagementTestContext(_ => throw new InvalidOperationException());
+        var model = Edit(f);
+        var newMethod = Guid.NewGuid();
+        var target = DateOnly.FromDateTime(At);
+        var snapshot = model.PrepareSave(reuse).Snapshot with
+        {
+            TransactionAt = savedToday ? At : At.AddDays(1), PaymentMethodId = newMethod
+        };
+        var req = reuse ? ReceiptWriteRequest.Create(f.Context.LedgerId, snapshot) :
+            ReceiptWriteRequest.Update(f.Context.LedgerId, model.Editor.ReceiptId!.Value, model.Editor.Revision!.Value, snapshot);
+        var completed = new ReceiptWriteCompletion(req, snapshot, null);
+        var methods = completed.AffectedEstimates(model.Editor, target).ToArray();
+        Assert.Equal(includeOld, methods.Contains(Payment));
+        Assert.Equal(includeNew, methods.Contains(newMethod));
+        model.PrepareDeleteWrite(f.Context.LedgerId);
+        var deleted = new ReceiptWriteCompletion(model.PendingRequest!, null, null);
+        Assert.Equal([Payment], deleted.AffectedEstimates(model.Editor, target));
+        Assert.Empty(deleted.AffectedEstimates(model.Editor, target.AddDays(-1)));
+    }
+
     [Fact]
     public async Task SuccessfulWriteReturnsTheSerializedShopNameForSearchWithoutChangingTheEditor()
     {

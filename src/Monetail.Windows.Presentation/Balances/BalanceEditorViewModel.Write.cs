@@ -9,6 +9,7 @@ namespace Monetail.Windows.Presentation.Balances;
 public sealed partial class BalanceEditorViewModel
 {
     private BalanceWriteRequest? pending;
+    public IReadOnlyList<Guid> SavedEstimateChanges { get; private set; } = [];
     private DateOnly pendingDate;
     private bool pendingDelete, unknown;
     private HttpStatusCode? denial;
@@ -84,6 +85,7 @@ public sealed partial class BalanceEditorViewModel
         {
             var date = pendingDate;
             var deleted = pendingDelete;
+            SavedEstimateChanges = request.ChangedEstimateMethods(saved, DateOnly.FromDateTime(DateTime.Today));
             completed = true;
             ClearPending();
             if (Completed is { } done) await done(date, deleted);

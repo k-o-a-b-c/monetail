@@ -34,6 +34,7 @@ public sealed class TransferEditorState
     private (string Name, Guid? From)? lastAutofillScope;
     private sealed record Baseline(DateTime At, string Name, Guid? From, Guid? To, int? Amount, string? Memo);
     private Baseline baseline;
+    public DateOnly? SavedTransactionDate => IsExisting ? DateOnly.FromDateTime(baseline.At) : null;
     public Guid? SavedFromPaymentMethodId => IsExisting ? baseline.From : null;
     public Guid? SavedToPaymentMethodId => IsExisting ? baseline.To : null;
     public bool HasUnsavedChanges => Draft.HasUnresolvedInput || Draft.TransactionAt != baseline.At || Draft.Name != baseline.Name ||
