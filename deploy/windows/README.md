@@ -9,7 +9,7 @@ $out = Join-Path $env:TEMP 'monetail-unsigned'  # 新しいビルド用ディレ
 $version = python deploy/windows/appinstaller.py $tag $base $out
 if ($LASTEXITCODE) { throw 'App Installerの生成に失敗しました。' }
 & ./deploy/windows/build-bundle.ps1 -Version $version -OutputDirectory $out
-python deploy/windows/verify_package.py $out $tag $base
+python -X utf8 deploy/windows/verify_package.py $out $tag $base
 ```
 
 生成物は `Monetail_<Version>.msixbundle` と `Monetail.appinstaller`。Windows CIでは予約済みの検証URLを使い、配布先へは接続しない。Bundleと構成パッケージを開き、製品EXEのCPU、.NET・WinUIランタイム、外部MSIX依存の有無、識別子・版・最低OS、App InstallerのURLと更新条件を照合する。別の通常WinUI CIは開発ビルドの起動と画面操作を検査する。
