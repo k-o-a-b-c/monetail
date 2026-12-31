@@ -30,7 +30,7 @@ public partial class App
         var existing = false;
         var id = Guid.NewGuid();
         var revision = Guid.NewGuid();
-        var storedAmount = "1234";
+        var storedAmount = "4321";
         fixture.BalancesHandler = async (request, token) =>
         {
             var uri = request.RequestUri!;
@@ -103,18 +103,24 @@ public partial class App
         estimateFailure = false;
         await InvokeAsync(() => Find<Button>(root, "BalanceEstimateRetry"));
         await Wait(() => apply.IsEnabled);
-        await InvokeAsync(() => apply);
+        await ActivateReceiptInputWindowAsync();
+        await FocusTransferControl(apply);
+        await PressReceiptKey(0x0D);
         await Wait(() => amount.Text == "1,234");
-        Check(memo.Text == "手入力" && Field<TextBox>(masters.OtherActiveId, "BalanceAmount").Text == "" &&
+        Check(writes.Count == 0 && memo.Text == "手入力" && Field<TextBox>(masters.OtherActiveId, "BalanceAmount").Text == "" &&
             !Field<Button>(masters.OtherActiveId, "BalanceApply").IsEnabled && dayReads == 1 && estimateReads == 2,
-            "明示再試行は推算だけを再取得し、反映は該当行の残高だけを更新");
-        await InvokeAsync(() => Find<Button>(root, "BalanceSave"));
+            "推算の明示再試行後、反映ボタンのEnterは該当行だけを反映して保存しない");
+        // 再反映と区別できる手入力値を置き、同じボタン上のCtrl+Enterで実際に送信される本文を確認する。
+        amount.Text = "4321";
+        await Wait(() => model.Rows.Single(r => r.PaymentMethodId == masters.ActiveId).BalanceText == "4321");
+        await FocusTransferControl(apply);
+        await PressReceiptKey(0x0D, 0x11);
         await Wait(() => Page() is null && Find<BalanceListView>(root, "BalancesView").ViewModel?.SelectedDate == today);
         using (var json = JsonDocument.Parse(writes.Single()))
         {
             var row = json.RootElement.GetProperty("balances").EnumerateArray().Single();
-            Check(row.GetProperty("balance").GetString() == "1234" && row.GetProperty("memo").GetString() == "手入力" &&
-                row.GetProperty("paymentMethodId").GetGuid() == masters.ActiveId, "登録確認なしで編集した1行をPATCHし保存日を選択");
+            Check(row.GetProperty("balance").GetString() == "4321" && row.GetProperty("memo").GetString() == "手入力" &&
+                row.GetProperty("paymentMethodId").GetGuid() == masters.ActiveId, "反映ボタンのCtrl+Enterで再反映せず手入力値を一度だけ保存し、一覧で保存日を選択");
         }
         failDetail = true;
         await DoubleClickRecordRow(root, "BalanceList");

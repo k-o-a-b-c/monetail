@@ -80,8 +80,14 @@ internal sealed class FormKeyboard
         if (!Within(focused, root) || OpenCombo(root)) return null;
         var input = Ancestor<TextBox>(focused);
         var combo = Ancestor<ComboBox>(focused);
-        if (input is { AcceptsReturn: true } || Ancestor<RichEditBox>(focused) is not null || (Ancestor<ListViewBase>(focused) is not null && !(editsListRows && input is { IsReadOnly: false })) ||
-            combo is { IsDropDownOpen: true }) return null;
+        if (input is { AcceptsReturn: true } || Ancestor<RichEditBox>(focused) is not null || combo is { IsDropDownOpen: true })
+            return null;
+        if (Ancestor<ListViewBase>(focused) is not null)
+        {
+            // 通常一覧のキー操作には介入しない。編集表の行ボタンではCtrl+Enterだけを保存に使う。
+            if (!editsListRows || input is not { IsReadOnly: false } && !(control && Ancestor<Button>(focused) is not null))
+                return null;
+        }
         if (control)
             return canSave() && save is not null ? save() : null;
         // ボタンや一覧上のEnterは、各コントロールの標準操作に任せる。
