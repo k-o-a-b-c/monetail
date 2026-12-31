@@ -339,6 +339,8 @@ SDK・CIランナーイメージ・Dockerベースイメージ等のツールチ
 
 ## 新版Windowsの手動確認（未実施）
 
+[新版Windowsの横断受入](windows-acceptance.md)に、画面ID別の自動検証と物理端末での手順・期待結果を分けて記載する。
+
 実機では[認証API](../docs/specs/api/README.md#auth-api)・[文書の入口](../docs/INDEX.md#新版の仕様)・[入力コントロール設計](../docs/specs/winui/common/input.md)の契約に沿って確認する。ARM64、100／125／150／200%の物理端末、モニター間移動・ハイコントラスト・日本語IME・実キー入力、物理認証器を使ったブラウザーのパスキー操作、本番配備・実DB移行は未検証。
 
 ## 旧Windowsで画面を手動確認する手順（利用者環境では未実施）
