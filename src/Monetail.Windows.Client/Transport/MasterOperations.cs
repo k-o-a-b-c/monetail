@@ -125,6 +125,7 @@ public sealed partial class MonetailApiClient
         PaymentMethodRequestException payment => payment.StatusCode,
         ParticipantRequestException participant => participant.StatusCode,
         BalanceRequestException balance => balance.StatusCode,
+        PaymentMemoRequestException memo => memo.StatusCode,
         TransferRequestException transfer => transfer.StatusCode,
         ReceiptRequestException receipt => receipt.StatusCode,
         _ => (HttpStatusCode?)null
