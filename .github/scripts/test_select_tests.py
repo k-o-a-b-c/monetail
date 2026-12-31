@@ -81,6 +81,7 @@ class SelectionTests(unittest.TestCase):
     def test_unsigned_windows_package_uses_its_dedicated_workflow(self):
         self.assert_flags(["deploy/windows/build-bundle.ps1", "deploy/windows/removed.py", ".github/workflows/windows-package.yml"])
         self.assert_flags(["deploy/windows/check-storage.cs"], "winui")
+        self.assert_flags([".github/workflows/release-windows.yml"])
 
     def test_independent_domain_workflow_and_tests_do_not_select_required_jobs(self):
         for path in (".github/workflows/domain.yml",

@@ -1,0 +1,168 @@
+name: Release Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 保護されたmainの履歴にある作成済みの製品タグ（v1.0.0等）
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-product-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+  DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+  PYTHONUTF8: '1'
+
+jobs:
+  # 未設定Environmentを暗黙作成しない。ここではEnvironmentを参照せず読取だけを行う。
+  preflight:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(python3 deploy/windows/release_preflight.py "$RELEASE_TAG")"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=${RELEASE_TAG#v}.0" >> "$GITHUB_OUTPUT"
+
+  # タグのコードを実行するのは署名秘密・公開権限のないビルドだけ。
+  build:
+    needs: preflight
+    runs-on: windows-latest
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.package.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+      - id: package
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG_SHA: ${{ needs.preflight.outputs.sha }}
+        run: |
+          if ((git rev-parse HEAD) -cne $env:TAG_SHA) { throw 'タグのコミットが不一致です。' }
+          $dir = Join-Path $env:RUNNER_TEMP 'unsigned'
+          $base = 'https://monetail.example.invalid/windows'
+          python deploy/windows/appinstaller.py $env:RELEASE_TAG $base $dir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./deploy/windows/build-bundle.ps1 -Version $env:VERSION -OutputDirectory $dir
+          python deploy/windows/verify_package.py $dir $env:RELEASE_TAG $base
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash "$dir/Monetail_$env:VERSION.msixbundle").Hash.ToLowerInvariant()
+          "digest=$hash" >> $env:GITHUB_OUTPUT
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-bundle-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unsigned/Monetail_${{ needs.preflight.outputs.version }}.msixbundle
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    needs: [preflight, build]
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      bundle_digest: ${{ steps.digests.outputs.bundle }}
+      cert_digest: ${{ steps.digests.outputs.cert }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      TAG_SHA: ${{ needs.preflight.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/signed
+      - name: Recheck tag and unsigned input after approval
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.build.outputs.digest }}
+        run: |
+          python deploy/windows/release_preflight.py $env:RELEASE_TAG --expected-sha $env:TAG_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash "$env:RUNNER_TEMP/signed/Monetail_$env:VERSION.msixbundle").Hash -ne $env:EXPECTED) {
+              throw '検証済みの未署名Bundleと一致しません。'
+          }
+      - name: Sign and verify with the protected certificate
+        shell: pwsh
+        env:
+          MONETAIL_PFX_BASE64: ${{ secrets.MONETAIL_PFX_BASE64 }}
+          MONETAIL_PFX_PASSWORD: ${{ secrets.MONETAIL_PFX_PASSWORD }}
+          MONETAIL_SIGNER_SHA256: ${{ vars.MONETAIL_SIGNER_SHA256 }}
+          MONETAIL_TIMESTAMP_URL: ${{ vars.MONETAIL_TIMESTAMP_URL }}
+        run: |
+          & ./deploy/windows/sign-bundle.ps1 -Bundle "$env:RUNNER_TEMP/signed/Monetail_$env:VERSION.msixbundle" -CertificateOutput "$env:RUNNER_TEMP/signed/Monetail.cer"
+      - id: digests
+        shell: pwsh
+        run: |
+          "bundle=$((Get-FileHash "$env:RUNNER_TEMP/signed/Monetail_$env:VERSION.msixbundle").Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "cert=$((Get-FileHash "$env:RUNNER_TEMP/signed/Monetail.cer").Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-windows-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/signed/Monetail_${{ needs.preflight.outputs.version }}.msixbundle
+            ${{ runner.temp }}/signed/Monetail.cer
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: [preflight, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/signed
+      - name: Publish only the verified bundle and public certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_SHA: ${{ needs.preflight.outputs.sha }}
+          BUNDLE_DIGEST: ${{ needs.sign.outputs.bundle_digest }}
+          CERT_DIGEST: ${{ needs.sign.outputs.cert_digest }}
+        run: python3 deploy/windows/publish_windows.py "$RELEASE_TAG" "$TAG_SHA" "$RUNNER_TEMP/signed" "$BUNDLE_DIGEST" "$CERT_DIGEST"
