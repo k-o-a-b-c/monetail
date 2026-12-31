@@ -17,29 +17,29 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel Orientation="Horizontal" Spacing="16">
             <Button x:Name="BalanceBack" Click="GoBack" Content="← 戻る" AutomationProperties.Name="残高一覧に戻る" AutomationProperties.AutomationId="BalanceBack"/>
-            <TextBlock x:Name="BalanceTitle" Text="{x:Bind TitleFor(ViewModel.ExistingCount), Mode=OneWay}" VerticalAlignment="Center" Style="{ThemeResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1"/>
+            <TextBlock x:Name="BalanceTitle" Text="{x:Bind local:BalanceEditorPage.TitleFor(ViewModel.ExistingCount), Mode=OneWay}" VerticalAlignment="Center" Style="{ThemeResource TitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level1"/>
         </StackPanel>
         <StackPanel Grid.Row="1" Spacing="4">
             <InfoBar x:Name="BalanceNotice" IsClosable="False" Severity="Warning" AutomationProperties.LiveSetting="Polite"
-                     IsOpen="{x:Bind HasText(ViewModel.Message), Mode=OneWay}" Message="{x:Bind ViewModel.Message, Mode=OneWay}">
+                     IsOpen="{x:Bind local:BalanceEditorPage.HasText(ViewModel.Message), Mode=OneWay}" Message="{x:Bind ViewModel.Message, Mode=OneWay}">
                 <InfoBar.ActionButton>
-                    <Button x:Name="BalanceReload" Click="Reload" Content="入力を破棄して再読込" Visibility="{x:Bind Show(ViewModel.CanReload), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceReload"/>
+                    <Button x:Name="BalanceReload" Click="Reload" Content="入力を破棄して再読込" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.CanReload), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceReload"/>
                 </InfoBar.ActionButton>
             </InfoBar>
-            <Button x:Name="BalanceMasterRetry" Content="再試行" Click="RetryMasters" Visibility="{x:Bind Show(ViewModel.CanRetryMasters), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceMasterRetry"/>
+            <Button x:Name="BalanceMasterRetry" Content="再試行" Click="RetryMasters" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.CanRetryMasters), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceMasterRetry"/>
             <InfoBar x:Name="BalanceEstimateNotice" IsClosable="False" Severity="Warning" AutomationProperties.LiveSetting="Polite"
-                     IsOpen="{x:Bind HasText(ViewModel.EstimateMessage), Mode=OneWay}" Message="{x:Bind ViewModel.EstimateMessage, Mode=OneWay}">
+                     IsOpen="{x:Bind local:BalanceEditorPage.HasText(ViewModel.EstimateMessage), Mode=OneWay}" Message="{x:Bind ViewModel.EstimateMessage, Mode=OneWay}">
                 <InfoBar.ActionButton>
-                    <Button x:Name="BalanceEstimateRetry" Click="RetryEstimates" Content="再試行" Visibility="{x:Bind Show(ViewModel.CanRetryEstimate), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceEstimateRetry"/>
+                    <Button x:Name="BalanceEstimateRetry" Click="RetryEstimates" Content="再試行" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.CanRetryEstimate), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceEstimateRetry"/>
                 </InfoBar.ActionButton>
             </InfoBar>
             <input:DateInputBox x:Name="BalanceDate" Header="登録日" Width="188" HorizontalAlignment="Left" AllowEmpty="False"
                                 PreserveInvalidInput="True" Text="{x:Bind ViewModel.DateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" LostFocus="DateLostFocus"
-                                IsReadOnly="{x:Bind Not(ViewModel.CanChangeDate), Mode=OneWay}" IsTabStop="{x:Bind ViewModel.CanChangeDate, Mode=OneWay}" AutomationProperties.AutomationId="BalanceDate"/>
-            <TextBlock Style="{StaticResource FieldError}" Text="{x:Bind ViewModel.DateError, Mode=OneWay}" Visibility="{x:Bind VisibleText(ViewModel.DateError), Mode=OneWay, FallbackValue=Collapsed}"/>
-            <TextBlock Text="{x:Bind ViewModel.DayMessage, Mode=OneWay}" Visibility="{x:Bind VisibleText(ViewModel.DayMessage), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-            <Button x:Name="BalanceDayRetry" Content="再試行" Click="RetryDay" Visibility="{x:Bind Show(ViewModel.CanRetryDay), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceDayRetry"/>
-            <Button x:Name="BalanceOpenExisting" Content="既存データを編集" Click="OpenExisting" Visibility="{x:Bind Show(ViewModel.CanOpenExisting), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceOpenExisting"/>
+                                IsReadOnly="{x:Bind local:BalanceEditorPage.Not(ViewModel.CanChangeDate), Mode=OneWay}" IsTabStop="{x:Bind ViewModel.CanChangeDate, Mode=OneWay}" AutomationProperties.AutomationId="BalanceDate"/>
+            <TextBlock Style="{StaticResource FieldError}" Text="{x:Bind ViewModel.DateError, Mode=OneWay}" Visibility="{x:Bind local:BalanceEditorPage.VisibleText(ViewModel.DateError), Mode=OneWay, FallbackValue=Collapsed}"/>
+            <TextBlock Text="{x:Bind ViewModel.DayMessage, Mode=OneWay}" Visibility="{x:Bind local:BalanceEditorPage.VisibleText(ViewModel.DayMessage), Mode=OneWay, FallbackValue=Collapsed}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <Button x:Name="BalanceDayRetry" Content="再試行" Click="RetryDay" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.CanRetryDay), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceDayRetry"/>
+            <Button x:Name="BalanceOpenExisting" Content="既存データを編集" Click="OpenExisting" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.CanOpenExisting), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceOpenExisting"/>
         </StackPanel>
         <ListView x:Name="BalanceRows" Grid.Row="2" SelectionMode="None" IsItemClickEnabled="False" IsTabStop="False" TabFocusNavigation="Local"
                   ItemsSource="{x:Bind ViewModel.Rows, Mode=OneWay}" HorizontalContentAlignment="Stretch"
@@ -91,10 +91,10 @@
         </ListView>
         <Grid Grid.Row="3" ColumnSpacing="8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button x:Name="BalanceSave" Grid.Column="3" Content="{x:Bind SaveLabel(ViewModel.ExistingCount), Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="Save" IsEnabled="{x:Bind ViewModel.CanSave, Mode=OneWay}" Visibility="{x:Bind Hide(ViewModel.IsReadOnly), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceSave"/>
-            <Button x:Name="BalanceDelete" Content="削除" Click="Delete" Visibility="{x:Bind Show(ViewModel.CanDelete), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceDelete"/>
-            <ProgressRing Grid.Column="1" Width="24" Height="24" Visibility="{x:Bind Show(ViewModel.IsBusy), Mode=OneWay, FallbackValue=Collapsed}" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" AutomationProperties.Name="残高を処理中"/>
-            <Button x:Name="BalanceWriteRetry" Grid.Column="2" Content="同じ内容で再試行" Click="RetryWrite" Visibility="{x:Bind Show(ViewModel.CanRetryWrite), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceWriteRetry"/>
+            <Button x:Name="BalanceSave" Grid.Column="3" Content="{x:Bind local:BalanceEditorPage.SaveLabel(ViewModel.ExistingCount), Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="Save" IsEnabled="{x:Bind ViewModel.CanSave, Mode=OneWay}" Visibility="{x:Bind local:BalanceEditorPage.Hide(ViewModel.IsReadOnly), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceSave"/>
+            <Button x:Name="BalanceDelete" Content="削除" Click="Delete" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.CanDelete), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceDelete"/>
+            <ProgressRing Grid.Column="1" Width="24" Height="24" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.IsBusy), Mode=OneWay, FallbackValue=Collapsed}" IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" AutomationProperties.Name="残高を処理中"/>
+            <Button x:Name="BalanceWriteRetry" Grid.Column="2" Content="同じ内容で再試行" Click="RetryWrite" Visibility="{x:Bind local:BalanceEditorPage.Show(ViewModel.CanRetryWrite), Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="BalanceWriteRetry"/>
         </Grid>
     </Grid>
 </Page>

@@ -96,20 +96,7 @@ public sealed partial class BalanceEditorViewModel
         {
             if (estimates)
             {
-                var result = await api.GetBalanceEstimatesAsync(Context.LedgerId, day, operation.Token);
-                if (!Current() || operation.IsCancellationRequested) return;
-                var people = api.CachedPeople(Context.LedgerId);
-                var methods = api.CachedPayments(Context.LedgerId);
-                if (people is null || methods is null || !MatchesActiveMethods(result, day, people, methods))
-                {
-                    (people, methods) = await api.RefreshTransferMastersAsync(Context.LedgerId, operation.Token);
-                    if (!Current() || operation.IsCancellationRequested) return;
-                    if (!MatchesActiveMethods(result, day, people, methods)) throw new ApiConnectionException();
-                    Rebuild(people, methods, assessLoss: true);
-                }
-                var byId = result.ToDictionary(e => e.PaymentMethodId);
-                foreach (var row in Rows) row.Estimate = byId.GetValueOrDefault(row.PaymentMethodId);
-                estimateState = ReadState.Ready;
+                await UpdateEstimatesAsync(api, day, operation.Token, Current);
             }
             else
             {
@@ -143,6 +130,24 @@ public sealed partial class BalanceEditorViewModel
             }
         }
     }
+    private async Task UpdateEstimatesAsync(MonetailApiClient api, DateOnly day, CancellationToken token, Func<bool> current)
+    {
+        var result = await api.GetBalanceEstimatesAsync(Context.LedgerId, day, token);
+        if (!current() || token.IsCancellationRequested) return;
+        var people = api.CachedPeople(Context.LedgerId);
+        var methods = api.CachedPayments(Context.LedgerId);
+        if (people is null || methods is null || !MatchesActiveMethods(result, day, people, methods))
+        {
+            (people, methods) = await api.RefreshTransferMastersAsync(Context.LedgerId, token);
+            if (!current() || token.IsCancellationRequested) return;
+            if (!MatchesActiveMethods(result, day, people, methods)) throw new ApiConnectionException();
+            Rebuild(people, methods, assessLoss: true);
+        }
+        var byId = result.ToDictionary(e => e.PaymentMethodId);
+        foreach (var row in Rows) row.Estimate = byId.GetValueOrDefault(row.PaymentMethodId);
+        estimateState = ReadState.Ready;
+    }
+
     // 配列から消えた有効行をno_dataと解釈しない。マスタの世代差であれば一度だけ再照合する。
     private static bool MatchesActiveMethods(BalanceEstimateInfo[] estimates, DateOnly day, PeopleInfo people, PaymentMethodsInfo methods)
     {

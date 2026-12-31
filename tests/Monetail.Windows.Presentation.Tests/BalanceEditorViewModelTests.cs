@@ -308,7 +308,7 @@ public sealed class BalanceEditorViewModelTests
     private static HttpResponseMessage Conflict(string code, string field) => new(HttpStatusCode.Conflict)
     {
         Content = JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
-            title = "競合", status = 409, detail = "変更されています。", field }, new("application/problem+json"))
+            title = "競合", status = 409, detail = "変更されています。", field }, mediaType: new("application/problem+json"))
     };
 
     private sealed class Fixture : IDisposable

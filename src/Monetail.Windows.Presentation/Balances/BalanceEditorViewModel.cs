@@ -149,18 +149,22 @@ public sealed partial class BalanceEditorViewModel : ObservableObject
             next.Add(row); // 入力を黙って落とさない。
         }
         if (!Rows.SequenceEqual(next)) Rows = next;
-        if (assessLoss && permissions?.CurrentRole is not null)
-        {
-            if (!Writable(permissions)) StopForLostAccess();
-            else if (lost && !stopped && !conflict)
-            {
-                conflict = true;
-                notice = "一部の行の編集権限が変更されました。入力を破棄して再読込してください。";
-                if (!busy && !HasUnknownWrite) pending = null;
-            }
-        }
+        if (assessLoss) ApplyPermissions(permissions, lost);
         Refresh();
     }
+
+    private void ApplyPermissions(PeoplePermissions? permissions, bool lost)
+    {
+        if (permissions?.CurrentRole is null) return;
+        if (!Writable(permissions)) StopForLostAccess();
+        else if (lost && !stopped && !conflict)
+        {
+            conflict = true;
+            notice = "一部の行の編集権限が変更されました。入力を破棄して再読込してください。";
+            if (!busy && !HasUnknownWrite) pending = null;
+        }
+    }
+
     private void StopForLostAccess()
     {
         stopped = true;
