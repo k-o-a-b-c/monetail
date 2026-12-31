@@ -49,6 +49,30 @@ public sealed class HomeLayoutSettingsTests : IDisposable
     }
 
     [Fact]
+    public void PanelSharesTheFileAndResetRestoresAllFourSettings()
+    {
+        var settings = new HomeLayoutSettings(directory);
+        File.WriteAllText(SettingsPath, """{"homeTopRatio":0.4,"memoPanelWidth":-3,"memoPanelExpanded":"broken","other":1}""");
+        Assert.True(settings.MemoExpanded);
+        Assert.Equal(HomeLayoutSettings.DefaultMemoWidth, settings.MemoWidth);
+        var changes = 0;
+        settings.Changed += () => changes++;
+        settings.SetMemoLayout(515, false);
+        settings.Save(height: false, ratio: 0.7);
+        var reopened = new HomeLayoutSettings(directory);
+        Assert.Equal((0.4, 0.7), reopened.Read());
+        Assert.Equal(515, reopened.MemoWidth);
+        Assert.False(reopened.MemoExpanded);
+        settings.Reset();
+        Assert.Equal(2, changes);
+        Assert.Equal((0.6, 2d / 3), reopened.Read());
+        Assert.Equal(HomeLayoutSettings.DefaultMemoWidth, reopened.MemoWidth);
+        Assert.True(reopened.MemoExpanded);
+        using var json = JsonDocument.Parse(File.ReadAllBytes(SettingsPath));
+        Assert.Equal(1, json.RootElement.GetProperty("other").GetInt32());
+    }
+
+    [Fact]
     public void UnreadableLayoutUsesDefaultsButCannotSilentlyClaimResetSucceeded()
     {
         var settings = new HomeLayoutSettings(directory);

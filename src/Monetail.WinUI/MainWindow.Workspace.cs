@@ -28,7 +28,7 @@ public sealed partial class MainWindow
 
     private void NavigateWorkspace(WorkspaceScreen screen, object? parameter = null)
     {
-        if (closed || RecordEditorActive || EditorAwaitingLogin && screen == WorkspaceScreen.HomePage)
+        if (closed || RecordEditorActive || authentication is not null && EditorAwaitingLogin && screen == WorkspaceScreen.HomePage)
             return;
         ReleaseAuthentication();
         EndLedgerCreation();
@@ -41,12 +41,15 @@ public sealed partial class MainWindow
             screen == WorkspaceScreen.ManagementPage ? "選択中" : "");
         ErrorNotice.IsOpen = false;
         ErrorNotice.Visibility = Visibility.Collapsed;
+        if (screen is WorkspaceScreen.ManagementPage or WorkspaceScreen.LedgerChoicePage)
+            ResetMemoPanel();
         if (screen == WorkspaceScreen.HomePage && RecordPage is { } current)
         {
             if (!RecordEditorActive)
                 EnsureRecordHome();
             current.SetViewModel(recordHome);
             current.Resume();
+            ShowMemoPanel();
             return;
         }
 
@@ -105,6 +108,8 @@ public sealed partial class MainWindow
                 BindLedgerChoices(choices, managementList: false);
                 break;
         }
+        if (screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor)
+            ShowMemoPanel();
     }
 
     private void WorkspaceFailed(object? sender, string message)
@@ -132,8 +137,8 @@ public sealed partial class MainWindow
     private void HideWorkspace()
     {
         SuspendRecordReads();
-        if ((!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameRecovery is null && creationOwner is null)
+        if (paymentMemos?.AwaitingLogin != true && (!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameRecovery is null && creationOwner is null)
             ReleaseWorkspace();
-        WorkspaceHost.Visibility = WorkspaceHeader.Visibility = Visibility.Collapsed;
+        WorkspaceHost.Visibility = WorkspaceHeader.Visibility = MemoPanel.Visibility = Visibility.Collapsed;
     }
 }

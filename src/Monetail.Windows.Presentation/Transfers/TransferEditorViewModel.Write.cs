@@ -7,7 +7,23 @@ using Monetail.Windows.Client.Transport;
 
 namespace Monetail.Windows.Presentation.Transfers;
 
-public sealed record TransferWriteCompletion(TransferWriteRequest Request, TransferSnapshot? Snapshot, Guid? SavedId);
+public sealed record TransferWriteCompletion(TransferWriteRequest Request, TransferSnapshot? Snapshot, Guid? SavedId)
+{
+    public IEnumerable<Guid> AffectedEstimates(TransferEditorState original, DateOnly target)
+    {
+        if (Request.Operation != TransferWriteOperation.Create && original.SavedTransactionDate <= target &&
+            original.SavedFromPaymentMethodId is Guid from && original.SavedToPaymentMethodId is Guid to)
+        {
+            yield return from;
+            yield return to;
+        }
+        if (Snapshot is not null && DateOnly.FromDateTime(Snapshot.TransactionAt) <= target)
+        {
+            yield return Snapshot.FromPaymentMethodId;
+            yield return Snapshot.ToPaymentMethodId;
+        }
+    }
+}
 public readonly record struct TransferWriteResult(TransferWriteCompletion? Completion = null, string? Field = null, bool RefreshMasters = false);
 
 public sealed partial class TransferEditorViewModel

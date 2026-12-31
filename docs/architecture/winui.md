@@ -71,15 +71,15 @@
 
 ## 記録ホームと一覧
 
-確定仕様はレシート・振替・残高の3一覧と記録内で共有する支払メモパネル。共通フィルター・各一覧の取得と復帰は[記録ホーム](../specs/winui/features/record-home.md)、パネルの入力・保存・離脱は[支払メモ](../specs/winui/features/payment-memos.md)に従う。レシート・振替の月指定は全件を取得し、保存行をIDで選択する。残高一覧は同日分を登録日1行にまとめる。登録日を開くと同じWindowで残高専用Pageへ切り替える。記録内共有の支払メモパネルはW-9。
+確定仕様はレシート・振替・残高の3一覧と記録内で共有する支払メモパネル。共通フィルター・各一覧の取得と復帰は[記録ホーム](../specs/winui/features/record-home.md)、パネルの入力・保存・離脱は[支払メモ](../specs/winui/features/payment-memos.md)に従う。レシート・振替の月指定は全件を取得し、保存行をIDで選択する。残高一覧は同日分を登録日1行にまとめる。登録日を開くと同じWindowで残高専用Pageへ切り替える。ShellはFrameとは別に右側の `PaymentMemoPanel` を所有し、同じ記録機能内の4画面で `PaymentMemoPanelViewModel` と入力を保持する。
 
 `RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と3一覧のVMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
 
 ### 記録ホームのレイアウト設定
 
-[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)と[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)に対応する保存先を定める。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`layout.json`（接続設定・認証情報と同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667}`。支払メモの設定も同じファイルに追加する。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。[表示レイアウトの一括リセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)では対象4項目の保存状態を初期化し、同じローカル設定に反映する。認証情報や他の設定の保存先を初期化しない。
+[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)と[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)に対応する保存先を定める。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`layout.json`（接続設定・認証情報と同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667,"memoPanelWidth":420,"memoPanelExpanded":true}`。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。[表示レイアウトの一括リセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)では対象4項目の保存状態を初期化し、同じローカル設定に反映する。認証情報や他の設定の保存先を初期化しない。
 
-境界の入力は `HomeLayoutBoundary`（WinUIの `RangeBase`、`Thumb`、標準RangeValue）、利用できる範囲の測定とGridへの適用は `RecordHomePage` が担う。一覧の状態やキーボード入力をShellへ移さない。ホーム表示中のWindow最小寸法は標準 `OverlappedPresenter` に適用し、離脱時に元に戻す。ローカル設定は `HomeLayoutSettings` が明示調整／リセット時だけ更新する。リサイズによる比率の補正では書き込まない。管理メニューは現在の機能を閉じず、標準の確認ダイアログから現在実装されている2比率を初期化する。
+境界の入力は `HomeLayoutBoundary`（WinUIの `RangeBase`、`Thumb`、標準RangeValue）、利用できる範囲の測定とGridへの適用は `RecordHomePage` が担う。一覧の状態やキーボード入力をShellへ移さない。ホーム表示中のWindow最小寸法は標準 `OverlappedPresenter` に適用し、離脱時に元に戻す。ローカル設定は `HomeLayoutSettings` が明示調整／リセット時だけ更新する。リサイズによる比率の補正では書き込まない。管理メニューは現在の機能を閉じず、標準の確認ダイアログから2比率・パネル幅・開閉状態を初期化する。
 
 ### 記録ホームの取得・マスタ更新の所有者
 
@@ -124,7 +124,7 @@
 
 ## レシート・振替の入力Page
 
-残高専用Pageも同じ境界を使う。登録日と行編集、日付確認・推算・書込の復旧は画面の編集状態、受信検証はClient、入力・フォーカス・確認はView、画面遷移と本人・家計簿の寿命はShellが担当する。[残高画面](../specs/winui/features/balances.md)を操作の正本とし、[支払メモ](../specs/winui/features/payment-memos.md)の共有パネルと本日分の推算キャッシュはW-9で接続する。
+残高専用Pageも同じ境界を使う。登録日と行編集、日付確認・推算・書込の復旧は画面の編集状態、受信検証はClient、入力・フォーカス・確認はView、画面遷移と本人・家計簿の寿命はShellが担当する。[残高画面](../specs/winui/features/balances.md)を操作の正本とし、[支払メモ](../specs/winui/features/payment-memos.md)の共有パネルは、本日分の推算を専用入力の対象日とは独立して取得する。
 
 `ReceiptEditorPage`と`TransferEditorPage`を必要時に生成する。Pageは確認ダイアログ、フォーカス・選択・スクロール、未確定文字列、候補の表示を所有する。既存EditorViewModelは操作可能状態、検証表示、通信・復帰の調整を行う。各Editorの復帰読取は専用の試行を持ち、後続の画面反映・表示位置復元でも同じ試行かを照合する。復元をDispatcherに予約した後も、現在の試行が表示復元を終えるまで最初の位置を保持する。`RecordEditorContext`は現在のApi/Session/Masters、本人・家計簿・接続先、Window寿命を渡し、入力の複製を持たない。
 

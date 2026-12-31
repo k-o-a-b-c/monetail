@@ -19,7 +19,7 @@ flowchart LR
 
 [集計・分析](../specs/business/features/analytics.md)では、`DetailPersonFilter` が科目別集計の人物条件と1人分の適用可否を判定し、`BalanceReportValue` が1つの支払方法の月末値・前年12月基準と、表全体の共通比較月末を選ぶ。個別の前年比と、月別・前年比それぞれの対象行の完全な合計を算出する。対象支払方法・期間・列で事前に絞った登録候補と必要な推算結果を使え、共通月の選定に必要なのは対象年で月末値のある月末日（最大12種類）だけ。`PersonShareAmount` は選択した人物の按分額を実税率別にまとめ、個別グループ表示には親の端数方式を、期間集計には未丸めの税込相当額を使う。`CategoryReportAmount` は人物条件に一致した明細の値引後金額と実税率から通常の科目別金額を計算する。全科目の計では通常はそのレシート別科目額を、1人分は未丸め参考額を合算する。`CashFlowReport` は1レシート分の科目区分・実税率・値引後金額から収支を求め、対象レシートの収支から期間合計と差引を出す。いずれもDomainのみで、DB取得・API・画面は含まない。
 
-[支払メモ](../specs/business/features/payment-memos.md)は、`SavedText` で正規化・検証した任意メモと確認日を `PaymentMemoRegistration.Decide` に渡し、実際の保存値と比較して保存・削除・無変更を決める。登録残高・一括推算・支払メモのDB／業務APIは接続済み。Windowsの残高入力は登録残高・一括推算へ接続済み。支払メモの接続は[後続工程](../specs/api/implementation/balances.md)。マスタの同名判定はEFの存在照会とDBの一意制約を使い、Domainへ照合用の全行を読み込まない。
+[支払メモ](../specs/business/features/payment-memos.md)は、`SavedText` で正規化・検証した任意メモと確認日を `PaymentMemoRegistration.Decide` に渡し、実際の保存値と比較して保存・削除・無変更を決める。登録残高・一括推算・支払メモのDB／業務APIは接続済み。Windowsの残高入力は登録残高・一括推算へ接続済み。支払メモのWindows接続も[実装済み](../specs/api/implementation/balances.md)。マスタの同名判定はEFの存在照会とDBの一意制約を使い、Domainへ照合用の全行を読み込まない。
 
 家計簿ロール、収支区分、税込／税抜、税端数、周期単位、費用区分、発生区分のCLR列挙型はDomainが所有する。APIのHTTP入出力とEFの列対応はAPIに置く。Windows Clientは応答・送信境界で現行の値を変換し、画面入力と表示はPresentation・WinUIが扱う。レシートの再送照合は業務値の変換前に、既存の正規化済みHTTP表現で行う。税区分コードは既存の文字列を使う。
 

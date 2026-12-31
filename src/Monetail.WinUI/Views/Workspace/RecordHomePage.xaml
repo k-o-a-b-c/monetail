@@ -1,18 +1,4 @@
 <Page xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:workspace="using:Monetail.WinUI.Views.Workspace" xmlns:vm="using:Monetail.Windows.Presentation.Workspace" xmlns:receipts="using:Monetail.WinUI.Views.Receipts" xmlns:balances="using:Monetail.WinUI.Views.Balances" xmlns:transfers="using:Monetail.WinUI.Views.Transfers" x:Class="Monetail.WinUI.Views.Workspace.RecordHomePage" NavigationCacheMode="Disabled">
-    <Page.Resources>
-        <ControlTemplate x:Key="HomeBoundaryTemplate" TargetType="workspace:HomeLayoutBoundary">
-            <Grid Background="Transparent">
-                <Border Margin="{TemplateBinding Padding}" Background="{ThemeResource TextFillColorSecondaryBrush}" IsHitTestVisible="False"/>
-                <Thumb x:Name="Handle" IsTabStop="False" AutomationProperties.AccessibilityView="Raw">
-                    <Thumb.Template>
-                        <ControlTemplate TargetType="Thumb">
-                            <Grid Background="Transparent"/>
-                        </ControlTemplate>
-                    </Thumb.Template>
-                </Thumb>
-            </Grid>
-        </ControlTemplate>
-    </Page.Resources>
     <Grid Margin="32,0,32,32" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

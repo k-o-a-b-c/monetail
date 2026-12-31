@@ -30,6 +30,30 @@ public sealed class TransferEditorWriteStateTests
         return model;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedTransferInvalidatesOnlyInRangeMethodsOnEachSide(bool reuse)
+    {
+        var model = Create();
+        var snapshot = model.PrepareSave(reuse).Snapshot with
+        {
+            TransactionAt = Day.AddDays(1).ToDateTime(TimeOnly.MinValue),
+            FromPaymentMethodId = Guid.NewGuid(), ToPaymentMethodId = Guid.NewGuid()
+        };
+        var req = reuse ? TransferWriteRequest.Create(Ledger, snapshot) :
+            TransferWriteRequest.Update(Ledger, model.Editor.TransferId!.Value, model.Editor.Revision!.Value, snapshot);
+        var completed = new TransferWriteCompletion(req, snapshot, null);
+        Guid[] old = reuse ? [] : [From, To];
+        Assert.Empty(completed.AffectedEstimates(model.Editor, Day.AddDays(-1)));
+        Assert.Equal(old, completed.AffectedEstimates(model.Editor, Day));
+        Assert.Equal(old.Concat([snapshot.FromPaymentMethodId, snapshot.ToPaymentMethodId]),
+            completed.AffectedEstimates(model.Editor, Day.AddDays(1)));
+        model.PrepareDeleteWrite(Ledger);
+        var deleted = new TransferWriteCompletion(model.PendingRequest!, null, null);
+        Assert.Equal([From, To], deleted.AffectedEstimates(model.Editor, Day));
+    }
+
     [Fact]
     public void PendingWriteAndSnapshotHaveOneOwnerAndNotifyCommandsWithoutChangingTheEditor()
     {

@@ -24,7 +24,8 @@ internal static class RecordPayloadJson
         new JsonSerializerOptions(Options) { Converters = { new Int64Amount() } },
         typeof(ReceiptPagePayload), typeof(ReceiptSummaryInfo), typeof(ReceiptInfo), typeof(ReceiptGroupInfo), typeof(ReceiptDetailInfo),
         typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo), typeof(TaxRatesPayload), typeof(TaxRateRowPayload),
-        typeof(BalanceListInfo), typeof(BalanceInfo), typeof(BalanceEstimatesPayload), typeof(BalanceEstimateRowPayload));
+        typeof(BalanceListInfo), typeof(BalanceInfo), typeof(BalanceEstimatesPayload), typeof(BalanceEstimateRowPayload),
+        typeof(PaymentMemosPayload), typeof(PaymentMemoInfo));
 
     internal static T Read<T>(byte[] bytes) where T : class
     {

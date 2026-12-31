@@ -91,6 +91,8 @@ public sealed partial class MainWindow
         UpdateReceiptActions();
         UpdateTransferActions();
         UpdateBalanceActions();
+        if (paymentMemos is { AwaitingLogin: false } panel)
+            await panel.MastersChangedAsync();
         if (filtersChanged && ReferenceEquals(home, recordHome) && IsRecordPageVisible && !RecordEditorActive && RecordPage is { } page)
             await page.RefreshMasterFiltersAsync();
     }

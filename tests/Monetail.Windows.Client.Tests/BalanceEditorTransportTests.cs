@@ -19,6 +19,48 @@ public sealed class BalanceEditorTransportTests
     private static object Row(Guid id, Guid payment, DateOnly date) => new { balanceId = id, date, paymentMethodId = payment, balance = "0", valuationAmount = (string?)null, memo = (string?)null, revision = Revision };
     private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
 
+    // 日付は推算対象日からの相対日。旧日付nullは未登録を表す。
+    [Theory]
+    [InlineData(null, null, -1, 0L, true)]
+    [InlineData(null, null, 0, 0L, false)]
+    [InlineData(null, null, 1, 0L, false)]
+    [InlineData(-1, 0L, -1, -1L, true)]
+    [InlineData(0, 5L, 0, 6L, false)]
+    [InlineData(-1, 0L, -1, null, true)]
+    [InlineData(1, 0L, 1, null, false)]
+    [InlineData(-2, null, -2, 0L, true)]
+    [InlineData(-2, 0L, -1, 0L, true)]
+    [InlineData(-1, 0L, 1, 0L, true)]
+    [InlineData(1, 0L, -1, 0L, true)]
+    [InlineData(1, 0L, 0, 0L, false)]
+    [InlineData(-1, 7L, -1, 7L, false)]
+    [InlineData(-2, null, -1, null, false)]
+    public void EstimateInvalidationUsesOnlySubmittedBalancesBeforeTarget(
+        int? oldOffset, long? oldAmount, int newOffset, long? newAmount, bool invalidates)
+    {
+        BalanceInfo[] original = oldOffset is int offset
+            ? [new(Existing, Day.AddDays(offset), Method, oldAmount, 5, "元のメモ", Revision)]
+            : [];
+        BalanceWriteRow[] changes = [new(oldOffset.HasValue ? Existing : null, Day.AddDays(newOffset), Method,
+            newAmount, newAmount.HasValue ? 9 : null, newAmount.HasValue ? "変更後" : null, oldOffset.HasValue ? Revision : null)];
+        var request = BalanceWriteRequest.Create(Ledger, changes);
+        // 送信後に別の入力を始めても、失効させるのは成功した固定要求が変更した支払方法だけ。
+        changes[0] = Add(100) with { Date = Day.AddDays(-5), PaymentMethodId = Guid.NewGuid() };
+
+        Assert.Equal(invalidates ? new[] { Method } : Array.Empty<Guid>(), request.ChangedEstimateMethods(original, Day));
+    }
+
+    [Theory]
+    [InlineData(1L, "新メモ")]
+    [InlineData(2L, "元のメモ")]
+    public void MetadataOnlyPatchDoesNotInvalidateEstimate(long valuation, string memo)
+    {
+        BalanceInfo[] original = [new(Existing, Day.AddDays(-1), Method, 0, 1, "元のメモ", Revision)];
+        var request = BalanceWriteRequest.Create(Ledger,
+            [new(Existing, Day.AddDays(-1), Method, 0, valuation, memo, Revision)]);
+        Assert.Empty(request.ChangedEstimateMethods(original, Day));
+    }
+
     [Theory]
     [InlineData("ok")] [InlineData("empty")] [InlineData("date")] [InlineData("cursor")]
     [InlineData("repeatedMethod")] [InlineData("repeatedId")]

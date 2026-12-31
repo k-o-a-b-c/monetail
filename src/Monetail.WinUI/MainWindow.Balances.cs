@@ -124,9 +124,11 @@ public sealed partial class MainWindow
         if (closed || BalancePage?.ViewModel is not { Context: { } context } || !EditorContextMatches(context))
             return false;
         var missing = BalancePage.ViewModel.MissingOnReload;
+        var affected = BalancePage.ViewModel.SavedEstimateChanges;
         ResetBalanceEditor();
         ReturnFromReleasedEditor();
         var page = RecordPage;
+        var estimates = missing ? Task.CompletedTask : InvalidateMemoEstimateAsync(affected);
         if (recordHome is { } home)
         {
             if (missing)
@@ -139,6 +141,7 @@ public sealed partial class MainWindow
             else
                 await home.ShowSavedBalanceAsync(date, lifetime.Token);
         }
+        await estimates;
         return !closed && page is not null && ReferenceEquals(page, RecordPage) && IsRecordPageVisible && EditorContextMatches(context);
     }
 }

@@ -62,7 +62,7 @@ public sealed partial class MonetailApiClient
                     ReadEmptyBusinessResponseAsync, request.Body, idempotencyKey: request.RequestId, successStatus: HttpStatusCode.NoContent,
                     requestFailure: (status, code, field) => new BalanceRequestException(status, code, field),
                     recordBoundaryFailure: (status, _) => new BalanceRequestException(status, null),
-                    acceptsForbidden: true, acceptsBalanceConflict: request.AcceptsConflict,
+                    acceptsForbidden: true, acceptsBatchConflict: request.AcceptsConflict,
                     connectionFailure: error => new BalanceWriteUncertainException(error is OperationCanceledException ? BalanceWriteFailureKind.Timeout : BalanceWriteFailureKind.Connection));
             }
             catch (ApiConnectionException) { throw new BalanceWriteUncertainException(BalanceWriteFailureKind.InvalidResponse); }
