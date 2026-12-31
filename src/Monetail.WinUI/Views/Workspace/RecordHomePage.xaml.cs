@@ -208,6 +208,7 @@ public sealed partial class RecordHomePage : Page
 
     private async void RetryReceiptOpen(object sender, RoutedEventArgs args) => await Act(m => m.RetryReceiptCommand.ExecuteAsync(null));
     private async void RetryTransferOpening(object sender, RoutedEventArgs args) => await Act(m => m.RetryTransferCommand.ExecuteAsync(null));
+    private async void RetryBalanceOpening(object sender, RoutedEventArgs args) => await Act(m => m.RetryBalanceCommand.ExecuteAsync(null));
     private bool HasWriteNotice(string? text) => text is not null;
     private Visibility ErrorVisible(string? text) => text is null ? Visibility.Collapsed : Visibility.Visible;
     private bool MonthEnabled(bool all) => !all;

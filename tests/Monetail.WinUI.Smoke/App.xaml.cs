@@ -136,7 +136,7 @@ public partial class App : Application
     private static object? FindSharedRecordElement(FrameworkElement root, string automationId)
     {
         // 移管した要素は共通ControlのNameScopeで取得し、元のAutomationIdも照合する。
-        var localName = automationId is "NewReceiptButton" or "TransferRegisterPlaceholder" or "BalanceRegisterPlaceholder" ? "Register"
+        var localName = automationId is "NewReceiptButton" or "TransferRegisterPlaceholder" or "BalanceRegister" ? "Register"
             : automationId.StartsWith("Receipt", StringComparison.Ordinal) ? automationId[7..]
             : automationId.StartsWith("Transfer", StringComparison.Ordinal) ? automationId[8..]
             : automationId.StartsWith("Balance", StringComparison.Ordinal) ? automationId[7..] : automationId;

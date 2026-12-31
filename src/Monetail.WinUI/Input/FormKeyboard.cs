@@ -16,6 +16,8 @@ internal sealed class FormKeyboard
     private readonly Func<Task>? save;
     private readonly HashSet<TextBox> composing = [];
     private bool completingWithEnter;
+    // 編集表では項目を選択するのではなく、行内のテキスト入力を通常のフォームとして巡回する。
+    private readonly bool editsListRows;
 
     public FormKeyboard(FrameworkElement root, Button? saveButton, Func<Task>? save, params TextBox[] inputs)
         : this(root, () => saveButton is { IsEnabled: true, Visibility: Visibility.Visible }, save, inputs) { }
@@ -23,15 +25,19 @@ internal sealed class FormKeyboard
     public static FormKeyboard ForPage(FrameworkElement page, Func<bool> canSave, Func<Task> save, params TextBox[] inputs) =>
         new(page, canSave, save, inputs);
 
+    public static FormKeyboard ForInputRows(FrameworkElement page, Func<bool> canSave, Func<Task> save, params TextBox[] inputs) =>
+        new(page, canSave, save, inputs, editsListRows: true);
+
     public static FormKeyboard ForDialog(ContentDialog dialog, Func<Task> save, params TextBox[] inputs) =>
         new(dialog, () => dialog.IsPrimaryButtonEnabled, save, inputs);
 
-    private FormKeyboard(FrameworkElement root, Func<bool> canSave, Func<Task>? save, TextBox[] inputs)
+    private FormKeyboard(FrameworkElement root, Func<bool> canSave, Func<Task>? save, TextBox[] inputs, bool editsListRows = false)
     {
         this.root = root;
         this.canSave = canSave;
         this.save = save;
-        if (root is ContentDialog) root.PreviewKeyDown += OnKeyDown;
+        this.editsListRows = editsListRows;
+        if (root is ContentDialog || editsListRows) root.PreviewKeyDown += OnKeyDown;
         else root.KeyDown += OnKeyDown;
         root.GotFocus += (_, _) =>
         {
@@ -74,7 +80,7 @@ internal sealed class FormKeyboard
         if (!Within(focused, root) || OpenCombo(root)) return null;
         var input = Ancestor<TextBox>(focused);
         var combo = Ancestor<ComboBox>(focused);
-        if (input is { AcceptsReturn: true } || Ancestor<RichEditBox>(focused) is not null || Ancestor<ListViewBase>(focused) is not null ||
+        if (input is { AcceptsReturn: true } || Ancestor<RichEditBox>(focused) is not null || (Ancestor<ListViewBase>(focused) is not null && !(editsListRows && input is { IsReadOnly: false })) ||
             combo is { IsDropDownOpen: true }) return null;
         if (control)
             return canSave() && save is not null ? save() : null;

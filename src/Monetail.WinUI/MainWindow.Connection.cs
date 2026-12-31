@@ -150,7 +150,7 @@ public sealed partial class MainWindow
             await GetAuthentication().ConnectAsync(candidate, token);
     }
 
-    private bool EditorAwaitingLogin => TransferPage?.ViewModel?.AwaitingLogin == true || ReceiptPage?.ViewModel?.AwaitingLogin == true || management?.Context.IsSuspended == true;
+    private bool EditorAwaitingLogin => BalancePage?.ViewModel?.AwaitingLogin == true || TransferPage?.ViewModel?.AwaitingLogin == true || ReceiptPage?.ViewModel?.AwaitingLogin == true || management?.Context.IsSuspended == true;
 
     // ログインへの移動準備。画面表示だけでは編集状態を破棄しない。
     private void NavigateToLogin(string? message = null)
@@ -214,7 +214,7 @@ public sealed partial class MainWindow
         if (busy || closed)
             return;
         Action<string> report = failed ?? ShowError;
-        var forgetPosition = ReceiptPage?.RememberProvisionalPosition() ?? TransferPage?.RememberProvisionalPosition();
+        var forgetPosition = ReceiptPage?.RememberProvisionalPosition() ?? TransferPage?.RememberProvisionalPosition() ?? BalancePage?.RememberProvisionalPosition();
         busy = true;
         ErrorNotice.IsOpen = false;
         ErrorNotice.Visibility = Visibility.Collapsed;
@@ -331,6 +331,7 @@ public sealed partial class MainWindow
     {
         CancelReceiptOpening();
         CancelTransferOpening();
+        CancelBalanceOpening();
         if (RecordPage is { } page)
             page.Suspend();
         else
@@ -363,6 +364,7 @@ public sealed partial class MainWindow
             ReleaseAuthentication();
             EndLedgerCreation();
             ResetTransferEditor();
+            ResetBalanceEditor();
             ResetReceiptEditor();
             ResetRecordHome();
             ReleaseWorkspace();

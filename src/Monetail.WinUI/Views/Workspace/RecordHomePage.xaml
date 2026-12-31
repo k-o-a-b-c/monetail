@@ -92,7 +92,15 @@
             </Border>
             <workspace:HomeLayoutBoundary x:Name="HomeWidthBoundary" Grid.Row="2" Grid.Column="1" Template="{StaticResource HomeBoundaryTemplate}" Padding="7,4,7,4" IsTabStop="True" UseSystemFocusVisuals="True" AutomationProperties.Name="振替と残高の幅を調整" AutomationProperties.AutomationId="HomeWidthBoundary"/>
             <Border Grid.Column="2" Grid.Row="2" Style="{StaticResource Card}" Padding="12">
-                <balances:BalanceListView x:Name="BalancesView" ViewModel="{x:Bind ViewModel.Balances, Mode=OneWay}"/>
+                <balances:BalanceListView x:Name="BalancesView" ViewModel="{x:Bind ViewModel.Balances, Mode=OneWay}">
+                    <balances:BalanceListView.OpeningContent>
+                        <StackPanel x:Name="BalanceOpenNotice" Visibility="{x:Bind NoticeVisible(ViewModel.BalanceOpening), Mode=OneWay, FallbackValue=Collapsed}" Spacing="8">
+                            <ProgressRing x:Name="BalanceOpenProgress" IsActive="{x:Bind NoticeLoading(ViewModel.BalanceOpening), Mode=OneWay, FallbackValue=False}" Width="24" Height="24" HorizontalAlignment="Left"/>
+                            <TextBlock x:Name="BalanceOpenMessage" Text="{x:Bind NoticeMessage(ViewModel.BalanceOpening), Mode=OneWay, FallbackValue=''}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            <Button x:Name="BalanceOpenRetry" Content="再試行" Click="RetryBalanceOpening" Visibility="{x:Bind NoticeRetry(ViewModel.BalanceOpening), Mode=OneWay, FallbackValue=Collapsed}"/>
+                        </StackPanel>
+                    </balances:BalanceListView.OpeningContent>
+                </balances:BalanceListView>
             </Border>
         </Grid>
     </Grid>
