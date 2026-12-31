@@ -86,7 +86,8 @@ public partial class App : Application
             name == "LedgerChoicePage" && page is Monetail.WinUI.Views.LedgerChoiceView) return page;
         return page?.FindName(name)
             ?? (page?.FindName("ReceiptsView") as Monetail.WinUI.Views.Receipts.ReceiptListView)?.FindName(name)
-            ?? (page?.FindName("TransfersView") as Monetail.WinUI.Views.Transfers.TransferListView)?.FindName(name);
+            ?? (page?.FindName("TransfersView") as Monetail.WinUI.Views.Transfers.TransferListView)?.FindName(name)
+            ?? (page?.FindName("BalancesView") as Monetail.WinUI.Views.Balances.BalanceListView)?.FindName(name);
     }
     private static FrameworkElement? ManagementFeature(FrameworkElement root) =>
         (((root.FindName("WorkspaceHost") as Frame)?.Content as FrameworkElement)?.FindName("DetailsHost") as Frame)?.Content as FrameworkElement;
@@ -135,10 +136,11 @@ public partial class App : Application
     private static object? FindSharedRecordElement(FrameworkElement root, string automationId)
     {
         // 移管した要素は共通ControlのNameScopeで取得し、元のAutomationIdも照合する。
-        var localName = automationId is "NewReceiptButton" or "TransferRegisterPlaceholder" ? "Register"
+        var localName = automationId is "NewReceiptButton" or "TransferRegisterPlaceholder" or "BalanceRegisterPlaceholder" ? "Register"
             : automationId.StartsWith("Receipt", StringComparison.Ordinal) ? automationId[7..]
-            : automationId.StartsWith("Transfer", StringComparison.Ordinal) ? automationId[8..] : automationId;
-        foreach (var viewName in new[] { "ReceiptsView", "TransfersView" })
+            : automationId.StartsWith("Transfer", StringComparison.Ordinal) ? automationId[8..]
+            : automationId.StartsWith("Balance", StringComparison.Ordinal) ? automationId[7..] : automationId;
+        foreach (var viewName in new[] { "ReceiptsView", "TransfersView", "BalancesView" })
         {
             if ((root.FindName(viewName) ?? FindWorkspaceElement(root, viewName)) is not FrameworkElement view)
                 continue;

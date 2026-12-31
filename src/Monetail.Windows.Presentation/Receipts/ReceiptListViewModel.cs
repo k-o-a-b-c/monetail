@@ -1,9 +1,5 @@
-using Monetail.Windows.Authentication;
 using Monetail.Windows.Presentation.Lists;
 using CommunityToolkit.Mvvm.Input;
-using System.Net;
-using System.Net.Sockets;
-using System.Security.Cryptography;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 
@@ -13,7 +9,7 @@ namespace Monetail.Windows.Presentation.Receipts;
 public sealed partial class ReceiptListViewModel(
     Func<ReceiptListQuery, CancellationToken, Task<ReceiptListInfo>> load,
     RecordSearchState search,
-    Func<Guid, string> paymentName) : CursorListViewModel<ReceiptListItem>
+    Func<Guid, string> paymentName) : CursorListViewModel<ReceiptListItem, Guid>
 {
     protected override void SelectionChanged() => OnPropertyChanged(nameof(SelectedReceiptId));
     public Guid? SelectedReceiptId => SelectedItem?.ReceiptId;
@@ -39,17 +35,7 @@ public sealed partial class ReceiptListViewModel(
         foreach (var row in Rows)
             row.RefreshName();
     }
-    public override string ErrorText => Failure switch
-    {
-        ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse } => "取得データ量が上限を超えています。",
-        ApiConnectionException { SizeFailure: ResponseSizeFailure.SearchResult } => "取得データ量が上限を超えています。検索条件を絞り込んでください。",
-        ReceiptRequestException { StatusCode: HttpStatusCode.NotFound } => "この家計簿は開けません。参加状態を確認してください。",
-        ReceiptRequestException { StatusCode: HttpStatusCode.Forbidden } => "この操作を行う権限がありません。",
-        ReceiptRequestException { StatusCode: HttpStatusCode.ServiceUnavailable } => "サーバーが一時的に利用できません。",
-        ReceiptRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "操作回数の上限に達しました。しばらく待って再試行してください。",
-        PeopleRequestException or PaymentMethodRequestException => "マスタ情報を取得できませんでした。参加状態と権限を確認してください。",
-        _ => RecordReadError.Describe(Failure)
-    };
+    public override string ErrorText => RecordReadError.Describe(Failure, (Failure as ReceiptRequestException)?.StatusCode);
     internal ReceiptListQuery? Conditions { get; private set; }
     protected override bool HasQuery => Conditions is not null;
     public Task StartAsync(ReceiptListQuery query, CancellationToken token = default, bool keepSelection = false) =>
@@ -82,12 +68,7 @@ public sealed partial class ReceiptListViewModel(
         var page = await load(new(query.Month, query.OwnerPersonId, query.PaymentMethodId, query.Q, cursor), token);
         return new(page.Receipts.Select(row => new ReceiptListItem(row, paymentName)), page.NextCursor);
     }
-    protected override ReadFailure ClassifyFailure(Exception error) => error switch
-    {
-        ReceiptRequestException { StatusCode: HttpStatusCode.BadRequest, Code: "invalid_cursor" } => ReadFailure.InvalidCursor,
-        ApiConnectionException or LedgerRequestException or ReceiptRequestException or AuthenticationRejectedException or AuthenticationContextChangedException
-            or PeopleRequestException or PaymentMethodRequestException or CategoryRequestException or IOException or HttpRequestException
-            or OperationCanceledException or UnauthorizedAccessException or CryptographicException or SocketException => ReadFailure.Failure,
-        _ => ReadFailure.Unhandled
-    };
+    protected override ReadFailure ClassifyFailure(Exception error) => error is ReceiptRequestException request
+        ? RecordReadError.ClassifyRequest(request.StatusCode, request.Code)
+        : RecordReadError.Classify(error);
 }

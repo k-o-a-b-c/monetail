@@ -28,7 +28,7 @@ public sealed class RecordWriteRefreshTests
             2 => Task.FromException<TransferListInfo>(new ApiConnectionException(new HttpRequestException("非表示の接続情報"))),
             3 => retry.Task,
             _ => Task.FromResult(new TransferListInfo(rows, null))
-        }, search, _ => "銀行"));
+        }, search, _ => "銀行"), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         var selectedReceipt = home.Receipts.SelectedItem = home.Receipts.Rows[1];
         home.Transfers.SelectedItem = home.Transfers.Rows[0];
@@ -76,7 +76,7 @@ public sealed class RecordWriteRefreshTests
                 2 => Task.FromException<TransferListInfo>(new ApiConnectionException()),
                 3 => late.Task,
                 _ => Task.FromResult(new TransferListInfo(rows, null))
-            }, search, _ => ""));
+            }, search, _ => ""), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         await home.ShowSavedTransferAsync(saved.TransferId, new(saved.TransactionAt, saved.Name,
             saved.FromPaymentMethodId, saved.ToPaymentMethodId, saved.Amount, saved.Memo), new([], []));
@@ -121,7 +121,7 @@ public sealed class RecordWriteRefreshTests
                 2 => Task.FromException<TransferListInfo>(new ApiConnectionException()),
                 3 => updated.Task,
                 _ => Task.FromResult(new TransferListInfo(rows, null))
-            }, search, _ => ""));
+            }, search, _ => ""), BalanceListViewModelTests.Empty());
         Task Saved(TransferSummaryInfo row) => home.ShowSavedTransferAsync(row.TransferId, new(row.TransactionAt,
             row.Name, row.FromPaymentMethodId, row.ToPaymentMethodId, row.Amount, row.Memo), new([], []));
         await home.StartAsync();
@@ -165,7 +165,7 @@ public sealed class RecordWriteRefreshTests
             new((_, _) => ++receiptReads == 2 && firstReceipt ? throw new ApiConnectionException()
                 : Task.FromResult(new ReceiptListInfo(receipts, null)), search, _ => ""),
             new((_, _) => ++transferReads == 2 && !firstReceipt ? throw new ApiConnectionException()
-                : Task.FromResult(new TransferListInfo(transfers, null)), search, _ => ""));
+                : Task.FromResult(new TransferListInfo(transfers, null)), search, _ => ""), BalanceListViewModelTests.Empty());
         var r = receipts[1];
         var t = transfers[1];
         Task SaveReceipt() => home.ShowSavedReceiptAsync(r.ReceiptId, new(r.TransactionAt, r.ShopName, r.ShopLocation,
@@ -201,7 +201,7 @@ public sealed class RecordWriteRefreshTests
         };
         var search = new RecordSearchState(new(2026, 11, 1));
         using var home = new RecordHomeViewModel(search, new((_, _) => throw cause, search, _ => ""),
-            new((_, _) => throw cause, search, _ => ""));
+            new((_, _) => throw cause, search, _ => ""), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         Assert.Equal(reason, home.Receipts.ErrorText);
         Assert.Equal(reason, home.Transfers.ErrorText);

@@ -44,7 +44,7 @@ public sealed partial class MonetailApiClient
         RequireJsonContent(content);
 
         var bytes = await ReadBusinessResponseAsync(content, token);
-        var result = ReceiptJson.Read<TaxRatesPayload>(bytes);
+        var result = RecordPayloadJson.Read<TaxRatesPayload>(bytes);
         if (result.Rates is null)
             throw new ApiConnectionException();
 

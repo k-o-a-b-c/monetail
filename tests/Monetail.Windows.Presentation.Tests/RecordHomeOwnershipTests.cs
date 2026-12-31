@@ -38,6 +38,7 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(1, fixture.Count("payment-methods"));
         Assert.Equal(1, fixture.Count("receipts"));
         Assert.Equal(1, fixture.Count("transfers"));
+        Assert.Equal(1, fixture.Count("balances"));
     }
 
     [Fact]
@@ -103,6 +104,7 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(1, fixture.Count("payment-methods"));
         Assert.Equal(0, fixture.Count("receipts"));
         Assert.Equal(0, fixture.Count("transfers"));
+        Assert.Equal(0, fixture.Count("balances"));
         Assert.Same(categories, fixture.Cache.Categories(fixture.Ledger));
     }
 
@@ -182,7 +184,7 @@ public sealed class RecordHomeOwnershipTests
             Assert.Equal("2027-", home.MonthText);
             Assert.Equal(fixture.Person, home.Owner?.Id);
             Assert.Equal(home.Receipts.Rows[0].Receipt.PaymentMethodId, home.Payment?.Id);
-            Assert.Equal(4, fixture.Paths.Count);
+            Assert.Equal(5, fixture.Paths.Count);
             home.Dispose();
             fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Admin, null), default);
             Assert.Equal(2, changes);
@@ -214,8 +216,8 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal("未確定", home.MonthText);
         Assert.Empty(current.Paths);
         await home.ReloadAsync();
-        Assert.Equal(4, old.Paths.Count);
-        Assert.Equal(4, current.Paths.Count);
+        Assert.Equal(5, old.Paths.Count);
+        Assert.Equal(5, current.Paths.Count);
         Assert.All(current.AccessTokens, access => Assert.Equal("new-access", access));
         Assert.Null(old.Cache.People(old.Ledger));
         Assert.NotNull(current.Cache.People(current.Ledger));
@@ -253,7 +255,37 @@ public sealed class RecordHomeOwnershipTests
         Assert.Single(home.Receipts.Rows);
         Assert.Single(home.Transfers.Rows);
         Assert.Single(old.Paths);
-        Assert.Equal(4, current.Paths.Count);
+        Assert.Equal(5, current.Paths.Count);
+    }
+
+    [Fact]
+    public async Task RebindDropsPendingBalanceRowsFromTheOldClient()
+    {
+        var oldReply = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var old = new Fixture { BalanceResponse = () => oldReply.Task };
+        using var current = new Fixture("new-access") { BalanceResponse = () => Task.FromResult(Page("2026-11-02")) };
+        using var home = old.Create();
+        var first = home.StartAsync();
+        Assert.True(home.Balances.IsInitialLoading);
+        Assert.Equal(1, old.Count("balances"));
+        home.Rebind(current.Api, default);
+        await home.ResumeAsync();
+        oldReply.SetResult(Page("2026-11-01"));
+        await first;
+        Assert.Equal(new DateOnly(2026, 11, 2), Assert.Single(home.Balances.Rows).Date);
+        Assert.Equal(1, current.Count("balances"));
+        Assert.Equal(0, current.Count("receipts"));
+        Assert.Equal(0, current.Count("transfers"));
+
+        static HttpResponseMessage Page(string date) => new(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new
+            {
+                balances = new[] { new { balanceId = Guid.NewGuid(), date, paymentMethodId = Guid.NewGuid(),
+                    balance = "0", valuationAmount = (string?)null, memo = (string?)null, revision = Guid.NewGuid() } },
+                nextCursor = (string?)null
+            })
+        };
     }
 
     [Fact]
@@ -282,6 +314,7 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(1, old.Count("people"));
         Assert.Equal(0, old.Count("receipts"));
         Assert.Equal(0, old.Count("transfers"));
+        Assert.Equal(0, old.Count("balances"));
         Assert.Single(home.Receipts.Rows);
         Assert.Single(home.Transfers.Rows);
     }
@@ -303,7 +336,8 @@ public sealed class RecordHomeOwnershipTests
 
         Assert.NotNull(home.Receipts.Failure);
         Assert.NotNull(home.Transfers.Failure);
-        Assert.DoesNotContain(fixture.Paths, path => path.EndsWith("/receipts") || path.EndsWith("/transfers"));
+        Assert.NotNull(home.Balances.Failure);
+        Assert.DoesNotContain(fixture.Paths, path => path.EndsWith("/receipts") || path.EndsWith("/transfers") || path.EndsWith("/balances"));
         Assert.Single(fixture.Paths, path => path == $"/ledgers/{fixture.Ledger:D}");
         Assert.Equal(status == HttpStatusCode.NotFound ? new PeoplePermissions(null, null) : null,
             fixture.Api.LedgerPermissions(fixture.Ledger));
@@ -350,7 +384,7 @@ public sealed class RecordHomeOwnershipTests
         home.Keyword = "未確定";
         var reads = fixture.Paths.Count;
         await home.ApplyMonthCommand.ExecuteAsync(null);
-        Assert.Equal(reads + 2, fixture.Paths.Count);
+        Assert.Equal(reads + 3, fixture.Paths.Count);
         Assert.Equal(other.PersonId, home.Owner?.Id);
         Assert.Null(home.Payment?.Id);
         Assert.Equal("未確定", home.Keyword);
@@ -395,9 +429,9 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(method, home.Search.Receipts.PaymentMethodId);
         Assert.Equal(reads, fixture.Paths.Count);
         await home.ResumeAsync();
-        Assert.Equal(reads + 2, fixture.Paths.Count);
+        Assert.Equal(reads + 3, fixture.Paths.Count);
         await home.ResumeAsync();
-        Assert.Equal(reads + 2, fixture.Paths.Count);
+        Assert.Equal(reads + 3, fixture.Paths.Count);
     }
 
     [Fact]
@@ -414,7 +448,7 @@ public sealed class RecordHomeOwnershipTests
         Assert.Null(home.Search.Receipts.PaymentMethodId);
         Assert.Single(home.Receipts.Rows);
         Assert.Single(home.Transfers.Rows);
-        Assert.Equal(4, queries.Count);
+        Assert.Equal(5, queries.Count);
         Assert.All(queries, uri =>
         {
             Assert.DoesNotContain("ownerPersonId", uri.Query);
@@ -438,6 +472,7 @@ public sealed class RecordHomeOwnershipTests
         {
             get; set;
         }
+        public Func<Task<HttpResponseMessage>>? BalanceResponse { get; init; }
         public string? OversizedEndpoint { get; init; }
         public HttpStatusCode OversizedStatus { get; init; }
         public HttpStatusCode? PermissionFailure { get; init; }
@@ -476,6 +511,8 @@ public sealed class RecordHomeOwnershipTests
                     return Json(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));
                 if (path.EndsWith("/transfers", StringComparison.Ordinal))
                     return Json(new TransferListInfo([new(Guid.NewGuid(), new(2026, 11, 10), "振替", payment, Guid.NewGuid(), 100, null)], null));
+                if (path.EndsWith("/balances", StringComparison.Ordinal))
+                    return BalanceResponse is { } balance ? await balance() : Json(new { balances = Array.Empty<object>(), nextCursor = (string?)null });
                 throw new InvalidOperationException(path);
             }));
             var session = new ClientSession(new AuthenticationApiClient(endpoint, http, "monetail-windows"), endpoint, new Store(access));

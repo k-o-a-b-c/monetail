@@ -164,7 +164,7 @@ $paths = @{
 & tests/Monetail.WinUI.Smoke/run.ps1 @paths -Scenario participant-authentication-recovery -RepeatParticipantRecovery
 ```
 
-[App.Scenarios.cs](Monetail.WinUI.Smoke/App.Scenarios.cs)にシナリオを明示登録する。各シナリオの既存の合成接続/Window初期化を使い、初期ホーム/管理画面と操作ヘルパーの確認は依存があるため`shell`にまとめる。シナリオ内部の確認項目は個別化しない。共通Windowは、単独の入力コントロール試験が自分のWindowを閉じた際に、結果記録前にアプリが正常終了するのを防ぐために保持する。`--transfer-editor-only`、`--scenario connection-flow`、`--existing-only`、`--record-lists-only`、`--receipt-editor-only`をこの順に実行し、全シナリオを1回ずつ検証する。
+[App.Scenarios.cs](Monetail.WinUI.Smoke/App.Scenarios.cs)にシナリオを明示登録する。各シナリオの既存の合成接続/Window初期化を使い、初期ホーム/管理画面と操作ヘルパーの確認は依存があるため`shell`にまとめる。シナリオ内部の確認項目は個別化しない。共通Windowは、単独の入力コントロール試験が自分のWindowを閉じた際に、結果記録前にアプリが正常終了するのを防ぐために保持する。`--transfer-editor-only`、`--master-editors-only`、`--scenario connection-flow`、`--existing-only`、`--record-lists-only`、`--receipt-editor-only`、`--receipt-history-only`をこの順に実行し、全シナリオを1回ずつ検証する。
 
 [SmokeScenarioExecution.cs](Monetail.WinUI.Smoke/SmokeScenarioExecution.cs)は名前の選択と`Stopwatch`計測だけを行う。`smoke-result.json`の既存項目に`scenarios`を追加し、各行に`name`・`suite`・`passed`・`elapsedMilliseconds`・`checks`（このシナリオで成功した確認数）を記録する。実行中は全体`passed:false`で途中結果を保存し、全件成功後だけtrueとする。例外/キャンセルでも失敗行と経過時間を記録して例外を伝播する。ネイティブクラッシュ/強制終了では進行中の完了時間は得られず、最後に書けた結果と既存診断ログを確認する。時間は各シナリオ本体の壁時計経過で、ビルド/製品起動/共通Window準備は含まない。
 

@@ -135,7 +135,7 @@ public sealed class ReceiptSavedListTests
             {
                 transfers.Add(q);
                 return Task.FromResult(new TransferListInfo(transferRows, null));
-            }, search, _ => "現金"));
+            }, search, _ => "現金"), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         home.Transfers.SelectedItem = home.Transfers.Rows[0];
         home.Transfers.ViewPosition = new(7, 31);
@@ -184,7 +184,7 @@ public sealed class ReceiptSavedListTests
         {
             transfers.Add(q);
             return transfers.Count == 1 ? late.Task : Task.FromResult(new TransferListInfo(current, null));
-        }, search, _ => ""));
+        }, search, _ => ""), BalanceListViewModelTests.Empty());
         var opening = home.StartAsync();
         home.Suspend();
         await home.ShowSavedReceiptAsync(saved.ReceiptId, new(saved.TransactionAt, saved.ShopName, saved.ShopLocation,
@@ -226,7 +226,7 @@ public sealed class ReceiptSavedListTests
                 2 => late.Task,
                 _ => Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(100, 1), null))
             };
-        }, search, _ => ""));
+        }, search, _ => ""), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         home.Receipts.SelectedItem = home.Receipts.Rows[1];
         var selected = home.Transfers.SelectedItem = home.Transfers.Rows[6];

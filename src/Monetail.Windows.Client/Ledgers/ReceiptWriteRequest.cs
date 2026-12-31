@@ -54,7 +54,7 @@ public sealed class ReceiptWriteRequest
         body["isProvisional"] = snapshot.IsProvisional;
         body["memo"] = snapshot.Memo;
         body["groups"] = snapshot.Groups;
-        return ReceiptJson.Serialize(body);
+        return RecordPayloadJson.Serialize(body);
     }
     public static ReceiptWriteRequest Create(Guid ledgerId, ReceiptSnapshot snapshot) => new(ledgerId, null, null, ReceiptWriteOperation.Create, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));
     public static ReceiptWriteRequest Update(Guid ledgerId, Guid receiptId, Guid revision, ReceiptSnapshot snapshot) => new(ledgerId, receiptId, revision, ReceiptWriteOperation.Update, snapshot ?? throw new ArgumentNullException(nameof(snapshot)));

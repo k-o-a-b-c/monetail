@@ -71,9 +71,9 @@
 
 ## 記録ホームと一覧
 
-確定仕様はレシート・振替・残高の3一覧と記録内で共有する支払メモパネル。共通フィルター・各一覧の取得と復帰は[記録ホーム](../specs/winui/features/record-home.md)、パネルの入力・保存・離脱は[支払メモ](../specs/winui/features/payment-memos.md)に従う。レシート・振替の月指定は全件を取得し、保存行をIDで選択する。残高一覧と支払メモパネルは後続工程。
+確定仕様はレシート・振替・残高の3一覧と記録内で共有する支払メモパネル。共通フィルター・各一覧の取得と復帰は[記録ホーム](../specs/winui/features/record-home.md)、パネルの入力・保存・離脱は[支払メモ](../specs/winui/features/payment-memos.md)に従う。レシート・振替の月指定は全件を取得し、保存行をIDで選択する。残高一覧は同日分を登録日1行にまとめる。残高入力画面と支払メモパネルは後続工程。
 
-`RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と両一覧VMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
+`RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と3一覧のVMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
 
 ### 記録ホームのレイアウト設定
 
@@ -83,7 +83,7 @@
 
 ### 記録ホームの取得・マスタ更新の所有者
 
-`RecordHomeViewModel`が`RecordSearchState`と両一覧VMを生成し、人物・支払方法・レシート・振替を現在の業務APIから取得する。共有マスタの通信は業務Clientの `MasterCache` が所有する。一覧ごとの取消やホームのDisposeはホーム側の待機を終了する。通常のPage離脱はSuspendで行・選択・検索・表示位置を保持する。全待機者が離れても、有効な文脈で開始済みのマスタ通信は完了できる。取消済みの一覧は後続のマスタや一覧の通信を始めない。業務APIの差替え後は現在のAPIのキャッシュだけを参照する。
+`RecordHomeViewModel`が`RecordSearchState`と3一覧のVMを生成し、人物・支払方法とレシート・振替・残高を現在の業務APIから取得する。共有マスタの通信は業務Clientの `MasterCache` が所有する。一覧ごとの取消やホームのDisposeはホーム側の待機を終了する。通常のPage離脱はSuspendで行・選択・検索・表示位置を保持する。全待機者が離れても、有効な文脈で開始済みのマスタ通信は完了できる。取消済みの一覧は後続のマスタや一覧の通信を始めない。業務APIの差替え後は現在のAPIのキャッシュだけを参照する。
 
 `MonetailApiClient.MastersChanged`の購読はShellの1か所を維持する。Shellは現在の家計簿/Window寿命を確認して、ホームの`MastersChanged`と編集中Pageへ通知する。人物・支払方法の選択肢と一覧名称の再投影はホームが担当し、検索下書き・適用条件・行選択・表示位置は[記録ホームの候補仕様](../specs/winui/features/record-home.md#人物支払方法の選択候補dec-518)と[取得・更新仕様](../specs/winui/features/record-home.md#一覧の取得更新)に従って保持または更新する。ホームに新しい購読や中継イベントを作らず、破棄済み/他家計簿の通知は無視する。登録可否・認証エラーの遷移・画面間の通知はShellに残す。
 
@@ -91,10 +91,10 @@
 
 ### 一覧の取得・表示境界
 
-- `CursorListViewModel<TItem>`が行・選択、取得状態、カーソル、世代・取消・補充予算、失敗と再試行を保持する。各VMは型付き検索、表示行の投影、HTTPエラー分類と操作通知を持つ。共通基底はWinUIやHTTPに依存しない。月指定全件と全期間のカーソル取得は[一覧API](../specs/api/common/pagination.md)と[実装台帳](../specs/api/README.md)に従う。
+- `CursorListViewModel<TItem, TKey>`が行・選択、取得状態、カーソル、世代・取消・補充予算、失敗と再試行を保持する。行キーはレシート・振替のID、残高の登録日。各VMは型付き検索、表示行の投影、一覧エラー分類と操作通知を持つ。共通基底はWinUIやHTTPに依存しない。月指定全件と全期間のカーソル取得は[一覧API](../specs/api/common/pagination.md)と[実装台帳](../specs/api/README.md)に従う。
 - 現行のカーソル経路では追加取得・中断再開・不正カーソルの一度の復旧を共通基底が扱う。レシート・振替の保存行は、取引月の一覧を一度読み込んでIDで選択する。保存行の選択・表示は`ListViewportController.ShowSavedSelection`が予約実行時にVMと選択を再確認する。業務契約の保存後条件調整は`RecordSearchState`を使う。
 - Page離脱は`Suspend`で行と選択を保持する。復帰処理はPageの読取寿命に従い、異なるPageへ古い結果を適用しない。家計簿の破棄は`Dispose`で通信停止・世代の無効化・行と選択の消去を行う。想定外の例外を取得失敗に変換して続行しない。
-- `RecordListPanel`は初回読込・0件・失敗・再試行・操作通知など、`RecordListFooter`は追加ページの状態を表示する。Footerは`ListView.Footer`の内部に置き、一覧外にScrollViewerを重ねない。x:Bindは同じ`IRecordListState`を参照し、別の状態を持たない。型付きDataTemplate、列、選択、登録・編集Commandは各一覧Viewが所有する。残高一覧に共通枠を利用できるが、画面の接続状況は[画面台帳](../specs/winui/screen-inventory.md)を参照する。
+- `RecordListPanel`は初回読込・0件・失敗・再試行・操作通知など、`RecordListFooter`は追加ページの状態を表示する。Footerは`ListView.Footer`の内部に置き、一覧外にScrollViewerを重ねない。x:Bindは同じ`IRecordListState`を参照し、別の状態を持たない。型付きDataTemplate、列、選択、登録・編集Commandは各一覧Viewが所有する。残高一覧にも共通枠を使用する。入力画面との接続状況は[画面台帳](../specs/winui/screen-inventory.md)を参照する。
 
 ## 管理機能のPage・ViewModel境界
 

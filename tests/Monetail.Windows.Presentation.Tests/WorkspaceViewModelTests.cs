@@ -23,7 +23,7 @@ public sealed class WorkspaceViewModelTests
         {
             transferQueries.Add(q);
             return Task.FromResult(new TransferListInfo([], null));
-        }, search, _ => "現金"));
+        }, search, _ => "現金"), BalanceListViewModelTests.Empty());
         await model.StartAsync();
         model.MonthText = "2027-01";
         model.Keyword = "未確定";
@@ -49,7 +49,7 @@ public sealed class WorkspaceViewModelTests
         {
             count++;
             return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));
-        }, search, _ => "現金"), new((_, _) => Task.FromResult(new TransferListInfo([], null)), search, _ => "現金"));
+        }, search, _ => "現金"), new((_, _) => Task.FromResult(new TransferListInfo([], null)), search, _ => "現金"), BalanceListViewModelTests.Empty());
         await model.StartAsync();
         model.Receipts.SelectedItem = model.Receipts.Rows[0];
         var row = model.Receipts.SelectedItem;
@@ -86,7 +86,7 @@ public sealed class WorkspaceViewModelTests
         {
             transfers.Add(q);
             return Task.FromResult(new TransferListInfo(TransferListViewModelTests.Rows(includeFirst ? 0 : 2, 2), all ? "次" : null));
-        }, search, _ => "現金"));
+        }, search, _ => "現金"), BalanceListViewModelTests.Empty());
         await model.StartAsync();
         model.Receipts.SelectedItem = model.Receipts.Rows[0];
         model.Transfers.SelectedItem = model.Transfers.Rows[0];
@@ -125,7 +125,7 @@ public sealed class WorkspaceViewModelTests
         {
             requests++;
             return pending.Task;
-        }, search, _ => "現金"), new((_, _) => Task.FromResult(new TransferListInfo([], null)), search, _ => "現金"));
+        }, search, _ => "現金"), new((_, _) => Task.FromResult(new TransferListInfo([], null)), search, _ => "現金"), BalanceListViewModelTests.Empty());
         var read = model.StartAsync();
         model.Dispose();
         model.Dispose();

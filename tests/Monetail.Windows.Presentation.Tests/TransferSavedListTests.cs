@@ -146,7 +146,7 @@ public sealed class TransferSavedListTests
         var read = 0;
         using var home = new RecordHomeViewModel(search,
             new ReceiptListViewModel((_, _) => ++read == 1 ? old.Task : Task.FromResult(new ReceiptListInfo(receipts, null)), search, _ => "現金"),
-            new TransferListViewModel((_, _) => Task.FromResult(new TransferListInfo([saved], null)), search, _ => "振替"));
+            new TransferListViewModel((_, _) => Task.FromResult(new TransferListInfo([saved], null)), search, _ => "振替"), BalanceListViewModelTests.Empty());
         var opening = home.StartAsync();
         home.Suspend();
         if (delete) await home.ShowDeletedTransferAsync();
@@ -185,7 +185,7 @@ public sealed class TransferSavedListTests
         {
             transferReads.Add(q);
             return Task.FromResult(new TransferListInfo([], null));
-        }, search, _ => "現金"));
+        }, search, _ => "現金"), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         var selected = home.Receipts.SelectedItem = home.Receipts.Rows[0];
         var continuation = home.Receipts.ObserveViewportAsync(99, true, true);
@@ -224,7 +224,7 @@ public sealed class TransferSavedListTests
             receiptReads++;
             if (failed) throw new IOException();
             return Task.FromResult(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));
-        }, search, _ => "現金"), new((_, _) => Task.FromResult(new TransferListInfo([], null)), search, _ => "現金"));
+        }, search, _ => "現金"), new((_, _) => Task.FromResult(new TransferListInfo([], null)), search, _ => "現金"), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         var row = home.Receipts.SelectedItem = home.Receipts.Rows.FirstOrDefault();
         var error = home.Receipts.Failure;
@@ -262,7 +262,7 @@ public sealed class TransferSavedListTests
             {
                 transfers.Add(q);
                 return Task.FromResult(new TransferListInfo([saved], null));
-            }, search, _ => "銀行"));
+            }, search, _ => "銀行"), BalanceListViewModelTests.Empty());
         await home.StartAsync();
         var oldReceipt = home.Receipts.SelectedItem = home.Receipts.Rows[0];
         var position = home.Receipts.ViewPosition = new ListViewportPosition(2, 30);

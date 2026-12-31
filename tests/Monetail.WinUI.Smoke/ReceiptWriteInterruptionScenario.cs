@@ -124,7 +124,7 @@ public partial class App
         }, search, id => api.PaymentName(ledger, id));
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
         typeof(MainWindow).GetMethod("ResetRecordHome", flags)!.Invoke(window, []);
-        var home = new RecordHomeViewModel(search, receipts, transfers);
+        var home = new RecordHomeViewModel(search, receipts, transfers, new((_, _) => Task.FromResult(new BalanceListInfo([], null))));
         receipts.OpenRequested += window!.OpenReceiptEditorAsync;
         typeof(MainWindow).GetField("recordHome", flags)!.SetValue(window, home);
         ShowHomeTestPage(root, "HomePage");
