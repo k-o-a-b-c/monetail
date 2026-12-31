@@ -5,9 +5,9 @@
   </PropertyGroup>
   <!-- 製品配布だけに適用する。非パッケージの開発・スモーク構成には影響しない。 -->
   <PropertyGroup Condition="'$(MonetailMsix)' == 'true'">
-    <TargetFramework>net11.0-windows10.0.28000.0</TargetFramework>
-    <TargetPlatformMinVersion>10.0.26300.0</TargetPlatformMinVersion>
-    <SupportedOSPlatformVersion>$(TargetPlatformMinVersion)</SupportedOSPlatformVersion>
+    <!-- コンパイルは共通の26100を使用し、配布先の最低OSはPackage.appxmanifestに従う。 -->
+    <AppxOSMinVersionReplaceManifestVersion>false</AppxOSMinVersionReplaceManifestVersion>
+    <AppxOSMaxVersionTestedReplaceManifestVersion>false</AppxOSMaxVersionTestedReplaceManifestVersion>
     <WindowsPackageType>MSIX</WindowsPackageType>
     <EnableMsixTooling>true</EnableMsixTooling>
     <DefineConstants>$(DefineConstants);MONETAIL_MSIX</DefineConstants>

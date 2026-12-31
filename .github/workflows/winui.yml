@@ -31,6 +31,7 @@ jobs:
   winui-build-and-startup:
     runs-on: windows-latest
     env:
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
       WINUI_CAPTURE: ${{ inputs.capture }}
     steps:
       - uses: actions/checkout@v7

@@ -1,3 +1,5 @@
+#:property PublishAot=false
+
 using System;
 using System.IO;
 using System.Reflection.Metadata;
