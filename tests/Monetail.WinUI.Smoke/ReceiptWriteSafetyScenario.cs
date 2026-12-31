@@ -180,6 +180,8 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, "ReceiptDeleteButton"));
             await ConfirmReceipt(root, true);
             await Wait(() => InvokeTargetReady(Find<Button>(root, "ReceiptLoadLatest")));
+            var panel = (Monetail.WinUI.Views.PaymentMemos.PaymentMemoPanel)root.FindName("MemoPanel");
+            var memos = panel.ViewModel;
             var reads = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
             await InvokeAsync(() => Find<Button>(root, "ReceiptLoadLatest"));
             if (login)
@@ -198,7 +200,8 @@ public partial class App
                 Find<ListView>(root, "ReceiptList").Items.Count == 0 &&
                 Find<TextBlock>(root, "ReceiptOpenMessage").Text.Contains("アクセスできなくなりました"));
             Check(ReceiptEditing is null && writes == 1 && missingReads == 1 &&
-                fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == reads + 2,
+                fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == reads + 2 &&
+                memos is { AwaitingLogin: false } && ReferenceEquals(memos, panel.ViewModel) && panel.Visibility == Visibility.Visible,
                 "確認GETの再試行・同一本人の再ログイン後も、追加の破棄確認や詳細GET・書込なしで一覧へ戻る");
         }
     }

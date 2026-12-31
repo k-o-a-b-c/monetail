@@ -28,7 +28,7 @@ public sealed partial class MainWindow
 
     private void NavigateWorkspace(WorkspaceScreen screen, object? parameter = null)
     {
-        if (closed || RecordEditorActive || EditorAwaitingLogin && screen == WorkspaceScreen.HomePage)
+        if (closed || RecordEditorActive || authentication is not null && EditorAwaitingLogin && screen == WorkspaceScreen.HomePage)
             return;
         ReleaseAuthentication();
         EndLedgerCreation();

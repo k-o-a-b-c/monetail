@@ -84,10 +84,15 @@ public sealed partial class MainWindow
 
         var api = connection.Api;
         var page = WorkspaceHost.Content;
+        var retainedPanel = paymentMemos;
         var authFlow = authentication;
         var authPage = authFlow?.Page;
-        bool CurrentWorkspace() => !closed && ReferenceEquals(api, connection.Api) && ReferenceEquals(page, WorkspaceHost.Content) &&
+        bool SameWorkspace() => !closed && ReferenceEquals(api, connection.Api) &&
             MatchesWorkspace(retained.AccountId, retained.Origin, retained.LedgerId, authenticated);
+        bool CurrentWorkspace() => SameWorkspace() && ReferenceEquals(page, WorkspaceHost.Content);
+        // 左側の復帰が「対象削除済み」でホームへ遷移しても、同じ記録機能の右パネルは生きている。
+        bool CurrentPanel() => SameWorkspace() && authentication is null && ReferenceEquals(account, authenticated) &&
+            ReferenceEquals(retainedPanel, paymentMemos);
         bool CurrentBeforeReveal() => CurrentWorkspace() && !token.IsCancellationRequested &&
             ReferenceEquals(authFlow, authentication) && ReferenceEquals(authPage, authentication?.Page) &&
             (authFlow is not null || ReferenceEquals(account, authenticated));
@@ -163,12 +168,12 @@ public sealed partial class MainWindow
                 ShowRetainedEditor();
                 home.Resume();
             }
-            if (CurrentAfterReveal() && paymentMemos is { AwaitingLogin: true } panel)
+            if (CurrentPanel() && retainedPanel is { AwaitingLogin: true } panel)
             {
                 MemoPanel.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
                 await panel.CheckDateAsync(DateOnly.FromDateTime(DateTime.Today));
                 await panel.ResumeAsync(api);
-                if (CurrentAfterReveal() && ReferenceEquals(panel, paymentMemos) && !panel.AwaitingLogin)
+                if (CurrentPanel() && !panel.AwaitingLogin)
                     MemoPanel.RestoreInput();
             }
         }
