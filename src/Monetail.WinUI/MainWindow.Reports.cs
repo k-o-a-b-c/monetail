@@ -40,7 +40,8 @@ public sealed partial class MainWindow
             !ReferenceEquals(error, model.Failure)) return;
         if (error is AuthenticationRejectedException or AuthenticationContextChangedException)
             NavigateToLogin("収支集計の取得には、もう一度ログインしてください。");
-        else if (error is LedgerRequestException { StatusCode: HttpStatusCode.NotFound })
+        else if (error is LedgerRequestException { StatusCode: HttpStatusCode.NotFound } ||
+            currentLedger is { } ledger && connection.Api.LedgerPermissions(ledger.LedgerId) is { CurrentRole: null })
             await ShowMembershipAfterRemovalAsync(connection.Api, lifetime.Token);
     }
 }

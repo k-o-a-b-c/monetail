@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         if (CashFlowPage is { } report && account is { } owner && connection.Endpoint is { } origin && currentLedger is { } ledger)
         {
             retainedReport = (owner.AuthUserId, origin.Value, ledger.LedgerId);
-            report.Release();
+            report.SuspendForAuthentication();
             recordHome?.Suspend();
             return true;
         }

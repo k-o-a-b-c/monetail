@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Views.Reports;
 using Monetail.WinUI.Views.Workspace;
 using Monetail.Windows.Presentation.Workspace;
@@ -17,6 +18,7 @@ public partial class App
         var fail = false;
         var expire = false;
         var delayed = false;
+        var expireGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.CashFlowHandler = async (request, _) =>
@@ -24,6 +26,7 @@ public partial class App
             reads.Add(TransferQueryValues(request.RequestUri!));
             if (expire)
             {
+                await expireGate.Task;
                 fixture.RejectAuthentication = true;
                 return new(HttpStatusCode.Unauthorized);
             }
@@ -104,13 +107,22 @@ public partial class App
         await Wait(() => page.ViewModel?.Report is not null && !((InfoBar)page.FindName("ReadError")).IsOpen);
         expire = true;
         await InvokeAsync(() => (Button)page.FindName("PreviousYear"));
+        try
+        {
+            await Wait(() => reads[^1]["year"] == "9997");
+            await FocusTransferControl(input);
+            input.Text = "20";
+            input.Select(1, 1);
+        }
+        finally { expireGate.TrySetResult(); }
         await Wait(() => Visible(root, "LoginPage"));
         expire = fixture.RejectSession = fixture.RejectAuthentication = false;
         fixture.CompleteLogin = true;
         await InvokeAsync(() => Find<Button>(root, "LoginButton"));
         await Wait(() => !Visible(root, "LoginPage") && host.Content is CashFlowPage { ViewModel.Report: not null } && Equals(TransferRuntime("busy"), false));
-        Check(reads[^1]["year"] == "9997" && reads[^1]["ownerPersonId"] == person.Id!.Value.ToString("D"),
-            "同一本人のログイン復帰で確定年・支払者を引き継ぎ、収支集計を新しく取得する");
+        await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) && input.SelectionStart == 1 && input.SelectionLength == 1);
+        Check(input.Text == "20" && page.ViewModel?.YearText == "20" && reads[^1]["year"] == "9997" && reads[^1]["ownerPersonId"] == person.Id!.Value.ToString("D"),
+            "同一本人の復帰で年の下書き・フォーカス・選択範囲を戻し、取得には確定年・支払者だけを使う");
         delayed = true;
         await InvokeAsync(() => Find<Button>(root, "PreviousYear"));
         await Wait(() => started.Task.IsCompleted);

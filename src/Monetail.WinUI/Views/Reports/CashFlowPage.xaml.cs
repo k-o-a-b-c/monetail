@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using System.Globalization;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Monetail.Windows.Presentation.Reports;
 using Monetail.Windows.Presentation.Workspace;
 using Monetail.WinUI.Input;
@@ -47,18 +49,60 @@ public sealed partial class CashFlowPage : Page
 
     private static string ColumnLabel(int column) => column == 13 ? "年計" : $"{column}月";
 
+    // 同一のPageを認証中だけ保持する。古い通信・表ではなく未確定入力と表示位置だけを退避する。
+    private sealed record Position(string Year, Control? Focus, int Start, int Length, double X, double Y);
+    private Position? position;
+    private Action? cancelCaretScroll;
+
+    internal void SuspendForAuthentication()
+    {
+        if (position is null && ViewModel is { } model)
+        {
+            var focus = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
+            DependencyObject? ancestor = focus;
+            while (ancestor is not null && ancestor != this) ancestor = VisualTreeHelper.GetParent(ancestor);
+            position = new(model.YearText, ancestor is null ? null : focus, ReportYear.SelectionStart,
+                ReportYear.SelectionLength, ReportScroll.HorizontalOffset, ReportScroll.VerticalOffset);
+        }
+        DetachModel();
+    }
+
     internal async Task OpenAsync(CashFlowViewModel model)
     {
-        Release();
+        DetachModel();
+        var saved = position;
+        if (saved is not null) model.YearText = saved.Year;
         ViewModel = model;
         model.PropertyChanged += ModelChanged;
         Bindings.Update();
         Render();
         await model.LoadAsync();
+        if (saved is not null && ViewModel == model)
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (!IsLoaded || ViewModel != model || position != saved) return;
+                position = null;
+                ReportScroll.UpdateLayout();
+                if (saved.Focus is { IsEnabled: true, IsLoaded: true, IsTabStop: true, Visibility: Visibility.Visible } control)
+                    control.Focus(FocusState.Programmatic);
+                var start = Math.Min(saved.Start, ReportYear.Text.Length);
+                ReportYear.Select(start, Math.Min(saved.Length, ReportYear.Text.Length - start));
+                if (ReferenceEquals(saved.Focus, ReportYear))
+                    cancelCaretScroll = RecoveryCaretScroll.SuppressNext(ReportYear);
+                ReportScroll.ChangeView(saved.X, saved.Y, null, true);
+            });
     }
 
     internal void Release()
     {
+        position = null;
+        DetachModel();
+    }
+
+    private void DetachModel()
+    {
+        cancelCaretScroll?.Invoke();
+        cancelCaretScroll = null;
         var old = ViewModel;
         ViewModel = null;
         if (old is not null)
@@ -69,6 +113,11 @@ public sealed partial class CashFlowPage : Page
         Bindings.StopTracking();
         ReportOwner.ItemsSource = null;
         AnnualTable.Visibility = Visibility.Collapsed;
+        foreach (var cell in amounts)
+        {
+            cell.Text = "";
+            AutomationProperties.SetName(cell, "");
+        }
     }
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs args)

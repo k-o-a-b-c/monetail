@@ -83,6 +83,8 @@ public sealed class CashFlowViewModelTests
         var old = model.LoadAsync();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var next = model.MoveYearAsync(1);
+        Assert.Equal(2027, model.AppliedYear);
+        Assert.Null(model.Report);
         gate.SetResult();
         await Task.WhenAll(old, next).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2L, model.Report!.Annual.Net);
@@ -114,6 +116,53 @@ public sealed class CashFlowViewModelTests
         await read;
         Assert.Null(model.Report);
         Assert.NotNull(model.Failure);
+        Assert.Equal(0, f.PermissionReads);
+    }
+
+    [Fact]
+    public async Task RetryRechecksUnconfirmedMembershipThenReadsReportWithoutRegettingPeople()
+    {
+        var reports = 0; var peopleReads = 0;
+        using var f = new ManagementTestContext(req =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/people")) { peopleReads++; return People(); }
+            return ++reports == 1 ? ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound) : Table("2");
+        }, "Viewer");
+        var api = f.Context.Api; var ledger = f.Context.LedgerId;
+        using var model = new CashFlowViewModel(ledger, api, new(new(2026, 1, 1)));
+        f.FailPermissionCheck = true;
+        await model.LoadAsync();
+        Assert.NotNull(model.Failure);
+        Assert.Null(api.LedgerPermissions(ledger));
+        Assert.Null(model.Report);
+        Assert.Equal(1, f.PermissionReads);
+        f.FailPermissionCheck = false;
+        await model.LoadAsync();
+        Assert.Null(model.Failure);
+        Assert.Equal(2L, model.Report!.Annual.Income);
+        Assert.Equal(2, reports); Assert.Equal(1, peopleReads); Assert.Equal(2, f.PermissionReads);
+        await model.LoadAsync();
+        Assert.Equal(3, reports); Assert.Equal(2, f.PermissionReads);
+    }
+
+    [Fact]
+    public async Task ExternalPermissionCheckHidesIdleTableAndKeepsExplicitRetryAfterRecovery()
+    {
+        using var f = new ManagementTestContext(req => req.RequestUri!.AbsolutePath.EndsWith("/people") ? People() : Table("0"));
+        var api = f.Context.Api; var ledger = f.Context.LedgerId;
+        using var model = new CashFlowViewModel(ledger, api, new(new(2026, 1, 1)));
+        await model.LoadAsync();
+        Assert.NotNull(model.Report);
+        api.Masters.InvalidatePermissions(api.Masters.Capture(), ledger, default);
+        await model.MastersChangedAsync();
+        Assert.Null(model.Report);
+        Assert.NotEmpty(model.ErrorText);
+        f.SetPermissions("Viewer", null);
+        await model.MastersChangedAsync();
+        Assert.Null(model.Report); Assert.NotEmpty(model.ErrorText);
+        await model.LoadAsync();
+        Assert.Equal(0L, model.Report!.Annual.Net);
+        Assert.Empty(model.ErrorText);
         Assert.Equal(0, f.PermissionReads);
     }
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Monetail.Domain.Masters;
+using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Lists;
@@ -96,12 +97,16 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
     public Task MastersChangedAsync()
     {
         if (disposed || readingPeople) return Task.CompletedTask;
-        if (api.LedgerPermissions(ledgerId) is not { CurrentRole: not null })
+        var permissions = api.LedgerPermissions(ledgerId);
+        if (permissions is not { CurrentRole: not null })
         {
             // 確認不能と参加解除の確定を区別する。確認GET実行中なら、その結果を取得元で扱う。
             Report = null;
-            if (pending is null && api.LedgerPermissions(ledgerId) is { CurrentRole: null })
-                Failure = new LedgerRequestException(HttpStatusCode.NotFound);
+            if (pending is null)
+            {
+                if (permissions is { CurrentRole: null }) Failure = new LedgerRequestException(HttpStatusCode.NotFound);
+                else Failure ??= new ApiConnectionException();
+            }
             return Task.CompletedTask;
         }
         return api.CachedPeople(ledgerId) is { } people && RefreshOwners(people) ? LoadAsync() : Task.CompletedTask;
@@ -117,6 +122,9 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
         OnPropertyChanged(nameof(IsLoading));
         try
         {
+            // 以前の参加確認が失敗した場合だけ個別GETをやり直す。未確認のままマスタを使わない。
+            if (api.LedgerPermissions(ledgerId) is null)
+                await api.GetLedgerAsync(ledgerId, wait.Token);
             var people = await api.GetCashFlowPeopleAsync(ledgerId, wait.Token);
             wait.Token.ThrowIfCancellationRequested();
             readingPeople = false;
