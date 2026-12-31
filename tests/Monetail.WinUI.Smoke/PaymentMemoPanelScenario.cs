@@ -86,9 +86,32 @@ public partial class App
         await Wait(() => Math.Abs(panel.ActualWidth - width - 8) <= 1 && Math.Abs(layout.MemoWidth - panel.ActualWidth) <= 1);
         Check(boundary.IsTabStop && !BoundaryRange(boundary).IsReadOnly, "標準RangeValueと左矢印で右領域を8 DIP広げ、実幅を保存");
 
+        var row = list.ContainerFromIndex(0);
+        bool ShowsIcon(string name) => All(row).OfType<FontIcon>().Any(icon =>
+            icon.Visibility == Visibility.Visible && AutomationProperties.GetName(icon) == name);
+        Check(ShowsIcon("本日未確認") && !ShowsIcon("未保存の変更"),
+            "未編集の行でも確認日が空なら背景色だけでなく、未保存とは別の名前付きアイコンで示す");
+
+        // 全5列を収められない幅で、右端の実入力までパネル内だけを横スクロールできる。
+        var scroll = All(list).OfType<ScrollViewer>().First();
+        var filters = Find<ScrollViewer>(root, "RecordFilterScroller");
+        var filterOffset = filters.HorizontalOffset;
+        double MemoLeft() => memo.TransformToVisual(scroll).TransformPoint(default).X;
+        await Wait(() => scroll.ScrollableWidth > 0 && memo.ActualWidth > 0);
+        scroll.ChangeView(0, null, null, true);
+        await Wait(() => scroll.HorizontalOffset == 0 && MemoLeft() + memo.ActualWidth > scroll.ViewportWidth);
+        scroll.ChangeView(scroll.ScrollableWidth, null, null, true);
+        await Wait(() => scroll.HorizontalOffset > 0 && MemoLeft() >= -1 &&
+            MemoLeft() + memo.ActualWidth <= scroll.ViewportWidth + 1);
+        Check(filters.HorizontalOffset == filterOffset && memo.IsEnabled && memo.IsTabStop &&
+            AutomationProperties.GetName(memo) == $"{vm.Rows[0].PaymentName}：メモ",
+            "パネル内の横スクロールで5列目のメモを全幅表示し、共通検索の位置を変えない");
+
         await FocusTransferControl(today);
         await PressReceiptKey(0x0D);
         await Wait(() => vm.Rows[0].IsDirty && !vm.Rows[0].IsUnchecked && save.IsEnabled);
+        Check(!ShowsIcon("本日未確認") && ShowsIcon("未保存の変更"),
+            "今日を選ぶと未確認のアイコンが消え、保存前の変更を別の名前付きアイコンで示す");
         await FocusTransferControl(memo);
         memo.Text = "未保存のメモ";
         await Wait(() => vm.Rows[0].Memo == memo.Text);

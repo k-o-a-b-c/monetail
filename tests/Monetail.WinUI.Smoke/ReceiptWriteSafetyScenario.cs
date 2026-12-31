@@ -1,9 +1,11 @@
 using System.Net;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Monetail.WinUI.Input;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Receipts;
+using Windows.System;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -24,6 +26,24 @@ public partial class App
         await FocusTransferControl(time);
         time.Text = "9:x";
         await Wait(() => !Find<Button>(root, "ReceiptRegister").IsEnabled);
+        var memo = Find<TextBox>(root, "ReceiptMemo");
+        await ActivateReceiptInputWindowAsync();
+        await FocusTransferControl(memo);
+        var enterReleased = false;
+        KeyEventHandler onKeyUp = (_, args) =>
+        {
+            if (args.Key == VirtualKey.Enter) enterReleased = true;
+        };
+        root.AddHandler(UIElement.KeyUpEvent, onKeyUp, true);
+        try
+        {
+            await PressReceiptKey(0x0D, 0x11);
+            await Wait(() => enterReleased);
+            Check(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), memo) &&
+                time.Text == "9:x" && !Find<Button>(root, "ReceiptRegister").IsEnabled && store.Writes.Count == 0,
+                "登録不可のCtrl＋Enterでは保存検証を開始せず、不正時刻と現在の入力欄のフォーカスを保持");
+        }
+        finally { root.RemoveHandler(UIElement.KeyUpEvent, onKeyUp); }
         await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
         await Wait(() => DialogInputReady(EditorDialog(root, "ReceiptConfirmationDialog")));
         var leave = Find<ContentDialog>(root, "ReceiptConfirmationDialog");
