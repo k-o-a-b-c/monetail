@@ -310,13 +310,16 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         }
     }
 
-    public static string ResumeError(Exception error) => RecordReadError.Describe(error, error switch
-    {
-        PaymentMethodRequestException payment => payment.StatusCode,
-        PeopleRequestException people => people.StatusCode,
-        LedgerRequestException ledger => ledger.StatusCode,
-        _ => null
-    });
+    public static string ResumeError(Exception error) =>
+        RecordReadError.Classify(error) == ReadFailure.Unhandled
+            ? "一覧を表示できませんでした。"
+            : RecordReadError.Describe(error, error switch
+            {
+                PaymentMethodRequestException payment => payment.StatusCode,
+                PeopleRequestException people => people.StatusCode,
+                LedgerRequestException ledger => ledger.StatusCode,
+                _ => null
+            });
 
     public void SuspendForReportAuthentication()
     {
