@@ -3,6 +3,21 @@
   <PropertyGroup>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <!-- 製品配布だけに適用する。非パッケージの開発・スモーク構成には影響しない。 -->
+  <PropertyGroup Condition="'$(MonetailMsix)' == 'true'">
+    <!-- コンパイル用SDKの版ではなく、下記の配布要件をパッケージ生成に使う。 -->
+    <AppxAddDefaultTargetDeviceFamilyItem>false</AppxAddDefaultTargetDeviceFamilyItem>
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <DefineConstants>$(DefineConstants);MONETAIL_MSIX</DefineConstants>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <MonetailAppxManifest Condition="'$(MonetailAppxManifest)' == ''">Packaging/Package.appxmanifest</MonetailAppxManifest>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MonetailMsix)' == 'true'">
+    <TargetDeviceFamily Include="Windows.Desktop" TargetPlatformMinVersion="10.0.26300.0" TargetPlatformVersion="10.0.28000.0" />
+    <AppxManifest Include="$(MonetailAppxManifest)" />
+    <Content Include="Assets/*.png" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Monetail.Windows.Authentication/Monetail.Windows.Authentication.csproj" />
     <ProjectReference Include="../Monetail.Windows.Client/Monetail.Windows.Client.csproj" />

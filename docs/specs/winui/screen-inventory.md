@@ -134,7 +134,9 @@
 
 ## 配布・更新・アンインストール
 
-**未実装・未検証**：[製品配布の確定仕様（DEC-526）](../../architecture/winui.md#製品配布更新削除dec-526)。現行の `Monetail.WinUI` は `net11.0-windows10.0.26100.0`、最小OSビルド22000、非パッケージの自己完結配置（.NET・Windows App SDK）、保存先は `%LOCALAPPDATA%\Monetail`、CIのWinUI検証はx64。MSIX Bundle生成、署名・タイムスタンプ検証、配布・更新、製品用最小OSと保存先の変更、x64・Arm64でのインストール／更新／削除（開発版データの非移行・製品版の更新時保持を含む）、初回の証明書信頼設定と署名証明書の更新、App InstallerとBundleの識別子・版・URLの一致、ダウングレードの拒否、.NET・Windows App SDKランタイムを別途導入していない環境での動作と追加MSIX依存パッケージの有無、配布先未到達時の起動、[既存のOAuthループバック認証](../../architecture/windows-authentication.md#oauthを開始する)と認証情報の保存・復元を後続で検証する。
+**組み立て・検証**：[製品配布の確定仕様（DEC-526）](../../architecture/winui.md#製品配布更新削除dec-526)に沿い、製品構成ではパッケージ専用保存先に切り替え、x64・Arm64の自己完結形式を1つの未署名MSIX Bundleにする。[Windows配布資材の検証](../../../deploy/windows/README.md)で、内部パッケージのCPU・版・最小OSビルド26300・ランタイムと、標準App Installerの整合を確認する。開発と通常のWinUIスモークは非パッケージ・最小OSビルド22000のまま。
+
+**未実装・未検証**：製品署名・タイムスタンプ・公開と証明書更新は後続。実機の信頼登録、配布元のHTTP応答、対応OSのx64／Arm64での初回導入・更新・削除、開発データの非移行、更新時の設定・認証・レイアウト保持、ダウングレード拒否、ランタイム未導入環境、配布元未到達時の起動、[OAuthループバック認証](../../architecture/windows-authentication.md#oauthを開始する)と保存・復元は未検証。未署名CIの成功はインストール成功を意味しない。
 
 ## 未決定事項
 

@@ -132,7 +132,7 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 | W-7 | 振替名の候補確定・新規保存時の補完を共通操作へ揃え、不正入力と選択を保持。残高連動はW-8、実機受入はW-10（[画面台帳 R05](specs/winui/screen-inventory.md)） |
 | W-8 | 残高一覧（[R06](https://github.com/k-o-a-b-c/monetail/pull/576)）と専用入力（R07）を接続。日付指定GET・推算の表示と反映・変更行の一括保存／削除と記録ホーム復帰に対応。支払メモと独立した専用入力（[画面台帳](specs/winui/screen-inventory.md)） |
 | W-9 | 記録内4画面の支払メモ共有パネルを接続。本日推算・変更行の一括保存と競合／認証復旧、左右の離脱確認、幅・開閉の保存に対応。横断的な実機受入はW-10 |
-| W-10 | [Windows横断受入](../tests/windows-acceptance.md)で画面別の自動検証と実機手順を整理。実端末でのIME・アクセシビリティ・高DPI、署名済みMSIX配布は未検証 |
+| W-10 | [Windows横断受入](../tests/windows-acceptance.md)で画面別の自動検証と実機手順を整理。[未署名MSIXの組み立て・検査](../deploy/windows/README.md)と、後続の署名・公開・実機導入を区別する。実端末でのIME・アクセシビリティ・高DPI、署名済み配布は未検証 |
 
 #### F・B・R：後続機能とリリース準備
 

@@ -31,6 +31,7 @@ jobs:
   winui-build-and-startup:
     runs-on: windows-latest
     env:
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
       WINUI_CAPTURE: ${{ inputs.capture }}
     steps:
       - uses: actions/checkout@v7
@@ -48,6 +49,8 @@ jobs:
           Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf' -OutFile tests/Monetail.WinUI.Smoke/Assets/PreviewFont.otf
       - name: Build WinUI 3 application
         run: dotnet build src/Monetail.WinUI/Monetail.WinUI.csproj --configuration Release --runtime win-x64 -p:Platform=x64 --output "${{ runner.temp }}/winui-app"
+      - name: Verify the development storage build
+        run: dotnet run --file deploy/windows/check-storage.cs -- "${{ runner.temp }}/winui-app/Monetail.WinUI.dll" development
       - name: Build WinUI 3 smoke test
         run: dotnet build tests/Monetail.WinUI.Smoke/Monetail.WinUI.Smoke.csproj --configuration Release --runtime win-x64 -p:Platform=x64 --output "${{ runner.temp }}/winui-smoke"
       - name: Launch product and validate the shared-window UI

@@ -1,0 +1,49 @@
+name: Windows unsigned package
+
+on:
+  pull_request:
+    paths: &package-inputs
+      - 'src/Monetail.WinUI/**'
+      - 'src/Monetail.Windows.*/**'
+      - 'src/Monetail.Domain/**'
+      - 'src/Directory.Build.*'
+      - 'deploy/windows/**'
+      - 'Directory.*'
+      - 'global.json'
+      - 'NuGet.config'
+      - 'nuget.config'
+      - '.github/workflows/windows-package.yml'
+  push:
+    branches: [main]
+    paths: *package-inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    env:
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Validate tag and endpoint inputs
+        run: python -m unittest discover -s deploy/windows -p "test_*.py"
+      - name: Build and inspect the unsigned x64 and Arm64 bundle
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP 'windows-package'
+          # CI用のタグ・予約済みドメイン。署名、接続、インストール、公開はしない。
+          $tag = 'v1.2.34'
+          $base = 'https://monetail.example.invalid/windows'
+          $version = python deploy/windows/appinstaller.py $tag $base $output
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./deploy/windows/build-bundle.ps1 -Version $version -OutputDirectory $output
+          python deploy/windows/verify_package.py $output $tag $base
