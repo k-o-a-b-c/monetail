@@ -100,6 +100,30 @@ public class PasskeyLoginTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task BackupEligibilityMustMatchRegistrationWithAZeroCounter(bool registeredEligible, bool syncedDevice)
+    {
+        await using var app = await LoginTestApp.CreateAsync(backupEligible: registeredEligible);
+        using var client = app.Client();
+        var options = await app.BeginAsync(client);
+        var before = app.Database.Snapshot();
+        using var response = await app.VerifyAsync(client, app.Assertion(options, syncedDevice: syncedDevice));
+        if (registeredEligible != syncedDevice)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(before, app.Database.Snapshot());
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1L, app.Database.Scalar("SELECT COUNT(*) FROM auth_sessions"));
+        using var me = await client.GetAsync("/auth/me");
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+    }
+
+    [Theory]
     [MemberData(nameof(LoginTestApp.AssertionCorruptions), MemberType = typeof(LoginTestApp))]
     public async Task InvalidSignedResponseDoesNotCreateSessionAndConsumesOnlyChallenge(string corruption)
     {

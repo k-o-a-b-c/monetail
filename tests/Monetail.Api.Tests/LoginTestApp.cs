@@ -29,7 +29,7 @@ internal sealed class LoginTestApp : IAsyncDisposable
     private readonly ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
     /// <summary>有効アカウントとテスト公開鍵を用意する。</summary>
-    public static async Task<LoginTestApp> CreateAsync(bool publicRegistration = false)
+    public static async Task<LoginTestApp> CreateAsync(bool publicRegistration = false, bool backupEligible = false)
     {
         var app = new LoginTestApp();
         await app.Database.InitializeAsync();
@@ -43,7 +43,7 @@ internal sealed class LoginTestApp : IAsyncDisposable
         byte[] publicKey = [0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20,
             .. point.X!, 0x22, 0x58, 0x20, .. point.Y!];
         var passkey = new UserPasskeyInfo(app.CredentialId, publicKey, app.Time.GetUtcNow(), 0,
-            ["internal"], true, false, false, [], []) { Name = "synthetic-login-key" };
+            ["internal"], true, backupEligible, false, [], []) { Name = "synthetic-login-key" };
         Assert.True((await users.AddOrUpdatePasskeyAsync(user, passkey)).Succeeded);
         user.IsEnabled = true;
         user.DisplayName = "同じ名前";
@@ -98,15 +98,15 @@ internal sealed class LoginTestApp : IAsyncDisposable
         new() { "signature", "origin", "challenge", "rp", "uv", "cross-origin", "credential", "user" };
 
     /// <summary>実際のEC秘密鍵でWebAuthn認証応答に署名し、必要時に検証項目を壊す。</summary>
-    public object Assertion(JsonElement options, string? corruption = null, uint count = 0)
-        => AssertionFor(options, UserId, CredentialId, corruption, count);
+    public object Assertion(JsonElement options, string? corruption = null, uint count = 0, bool syncedDevice = false)
+        => SignAssertion(key, options, UserId, CredentialId, corruption, count, syncedDevice);
 
     /// <summary>指定アカウントの資格情報で署名し、別アカウントの再確認拒否も検証する。</summary>
     public object AssertionFor(JsonElement options, string userId, byte[] credentialId, string? corruption = null, uint count = 0)
         => SignAssertion(key, options, userId, credentialId, corruption, count);
 
     internal static object SignAssertion(ECDsa key, JsonElement options, string userId, byte[] credentialId,
-        string? corruption = null, uint count = 0)
+        string? corruption = null, uint count = 0, bool syncedDevice = false)
     {
         var clientData = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -114,8 +114,12 @@ internal sealed class LoginTestApp : IAsyncDisposable
             origin = corruption == "origin" ? "https://other.example.test" : Origin,
             crossOrigin = corruption == "cross-origin"
         });
+        // 通常の端末固定鍵と、同期済み（BE・BSともに成立）の鍵を区別する。
+        byte flags = syncedDevice ? (byte)0x1d : (byte)0x05;
+        if (corruption == "uv")
+            flags &= 0xfb;
         byte[] authData = [.. SHA256.HashData(Encoding.UTF8.GetBytes(corruption == "rp" ? "other.example.test" : "monetail.example.test")),
-            corruption == "uv" ? (byte)0x01 : (byte)0x05, (byte)(count >> 24), (byte)(count >> 16), (byte)(count >> 8), (byte)count];
+            flags, (byte)(count >> 24), (byte)(count >> 16), (byte)(count >> 8), (byte)count];
         var signature = key.SignData([.. authData, .. SHA256.HashData(clientData)], HashAlgorithmName.SHA256,
             DSASignatureFormat.Rfc3279DerSequence);
         if (corruption == "signature") signature[^1] ^= 1;
