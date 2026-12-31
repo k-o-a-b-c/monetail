@@ -755,7 +755,7 @@ public sealed partial class RecordEditorLifecycleTests
         {
             _ when path.EndsWith($"/receipts/{saved.ReceiptId:D}") => new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(ReceiptJson.Serialize(saved)) { Headers = { ContentType = new("application/json") } }
+                Content = new ByteArrayContent(RecordPayloadJson.Serialize(saved)) { Headers = { ContentType = new("application/json") } }
             },
             _ when path.EndsWith("/categories") => Fixture.Json(new CategoriesInfo([
                 new(f.Category, "通常", IncomeExpenseKind.Expense, "Exempt", null, null, Guid.NewGuid()),
@@ -828,7 +828,7 @@ public sealed partial class RecordEditorLifecycleTests
                 [new(Guid.NewGuid(), 0, "行", 10, 1, 0, 0, null, ExpenseType.Variable, OccurrenceType.Irregular, null, [])])]);
         f.ReceiptRead = path => path.EndsWith($"/receipts/{saved.ReceiptId:D}") ? new(HttpStatusCode.OK)
         {
-            Content = new ByteArrayContent(ReceiptJson.Serialize(saved)) { Headers = { ContentType = new("application/json") } }
+            Content = new ByteArrayContent(RecordPayloadJson.Serialize(saved)) { Headers = { ContentType = new("application/json") } }
         } : null;
         var original = await ReceiptEditorViewModel.OpenAsync(f.Context, saved.ReceiptId, default);
         original.Editor.Header.ShopName = "旧入力";

@@ -38,5 +38,6 @@ public sealed class RecordSearchState(DateOnly today)
         if (!matches.PaymentMethodMatches) Receipts.PaymentMethodId = null;
         ApplySharedText(SearchText.Contains(saved.Name, AppliedTransferName) ? AppliedTransferName : "");
     }
+    public BalanceListQuery BalanceQuery() => new(Receipts.AllPeriods ? "all" : Receipts.AppliedMonth, Receipts.OwnerPersonId, Receipts.PaymentMethodId);
     public TransferListQuery TransferQuery() => new(Receipts.AllPeriods ? "all" : Receipts.AppliedMonth, Receipts.OwnerPersonId, Receipts.PaymentMethodId, AppliedTransferName);
 }

@@ -103,7 +103,7 @@ public sealed partial class MonetailApiClient
         var bytes = await SendResponseAsync(HttpMethod.Get, path, access, token, (content, ct) => ReadBusinessResponseAsync(content, ct, sizeFailure),
             recordBoundaryFailure: ReadReceiptFailure, requestFailure: (status, code, field) => new ReceiptRequestException(status, code, field),
             successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content), cursorSent: cursorSent);
-        return ReceiptJson.Read<T>(bytes);
+        return RecordPayloadJson.Read<T>(bytes);
     }
 
     private static string ReceiptPath(Guid ledgerId) { ReceiptQueries.Id(ledgerId, "ledgerId"); return $"ledgers/{ledgerId:D}"; }

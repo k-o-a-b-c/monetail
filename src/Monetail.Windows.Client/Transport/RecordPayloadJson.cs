@@ -6,8 +6,8 @@ using System.Text.Json.Serialization;
 
 namespace Monetail.Windows.Client.Transport;
 
-/// <summary>レシート・候補・税率の型と必須項目を検証し、妥当な未知の応答項目は無視する。</summary>
-internal static class ReceiptJson
+/// <summary>レシート・候補・税率・残高の型と必須項目を検証し、妥当な未知の応答項目は無視する。</summary>
+internal static class RecordPayloadJson
 {
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -20,9 +20,11 @@ internal static class ReceiptJson
             new NamedEnum<RecurrenceUnit>(), new NamedEnum<ExpenseType>(), new NamedEnum<OccurrenceType>()
         }
     };
-    private static readonly JsonSerializerOptions ResponseOptions = MonetailApiClient.WithValidatedExtensions(Options,
+    private static readonly JsonSerializerOptions ResponseOptions = MonetailApiClient.WithValidatedExtensions(
+        new JsonSerializerOptions(Options) { Converters = { new Int64Amount() } },
         typeof(ReceiptPagePayload), typeof(ReceiptSummaryInfo), typeof(ReceiptInfo), typeof(ReceiptGroupInfo), typeof(ReceiptDetailInfo),
-        typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo), typeof(TaxRatesPayload), typeof(TaxRateRowPayload));
+        typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo), typeof(TaxRatesPayload), typeof(TaxRateRowPayload),
+        typeof(BalanceListInfo), typeof(BalanceInfo));
 
     internal static T Read<T>(byte[] bytes) where T : class
     {
@@ -55,6 +57,17 @@ internal static class ReceiptJson
                 ? DateTime.SpecifyKind(date, DateTimeKind.Unspecified) : throw new JsonException();
         public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture));
     }
+    private sealed class Int64Amount : JsonConverter<long>
+    {
+        public override long Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.String && reader.GetString() is { } text && !text.Contains('\0') &&
+            long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value)
+                ? value : throw new JsonException();
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString(CultureInfo.InvariantCulture));
+    }
+
     private sealed class DecimalString : JsonConverter<decimal>
     {
         public override decimal Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
