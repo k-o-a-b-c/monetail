@@ -32,11 +32,16 @@ public partial class App
         first.ReceiptsHandler = (_, _) => Task.FromResult(PaymentServer.Json(new ReceiptListInfo([receipt], null)));
         var row = new TransferSummaryInfo(Guid.NewGuid(), date, "配置検証", masters.ActiveId, masters.OtherActiveId, 120, null);
         first.TransfersHandler = (_, _) => Task.FromResult(PaymentServer.Json(new TransferListInfo([row], null)));
+        var balance = BalanceSmokeRow(DateOnly.FromDateTime(date), masters.ActiveId);
+        first.BalancesHandler = (_, _) => Task.FromResult(PaymentServer.Json(new { balances = new[] { balance }, nextCursor = (string?)null }));
         var root = await OpenSyntheticWindow(first, layoutDirectory: directory);
         await StartSyntheticAsync();
         await ResizeLayoutHost(root, 1024, 720);
         var list = Find<ListView>(root, "TransferList");
         await Wait(() => list.Items.Count == 1 && window!.ReceiptHomeReady && window.TransferHomeReady);
+        var balances = Find<ListView>(root, "BalanceList");
+        balances.SelectedIndex = 0;
+        var selectedBalance = balances.SelectedItem;
         list.SelectedIndex = 0;
         var selected = list.SelectedItem;
         const string draft = "未確定の配置検証";
@@ -46,7 +51,7 @@ public partial class App
         var heightRange = BoundaryRange(height);
         var widthRange = BoundaryRange(width);
         int Reads() => first.Requests.Count(path => path.EndsWith("/receipts", StringComparison.Ordinal) ||
-            path.EndsWith("/transfers", StringComparison.Ordinal));
+            path.EndsWith("/transfers", StringComparison.Ordinal) || path.EndsWith("/balances", StringComparison.Ordinal));
         var initialReads = Reads();
         (double Top, double Left) Display() => LayoutFractions(root);
         await Wait(() => CloseRatio(Display().Top, 0.6) && CloseRatio(Display().Left, 2d / 3));
@@ -61,11 +66,11 @@ public partial class App
         {
             heightRange.SetValue(endpoint);
             await Wait(() => CloseRatio(Display().Top, endpoint) &&
-                FirstLayoutRowVisible(Find<ListView>(root, "ReceiptList")) && FirstLayoutRowVisible(list));
+                FirstLayoutRowVisible(Find<ListView>(root, "ReceiptList")) && FirstLayoutRowVisible(list) && FirstLayoutRowVisible(balances));
         }
         heightRange.SetValue(.6);
         await Wait(() => CloseRatio(Display().Top, .6));
-        Check(true, "上下境界の両端でもレシートと振替の見出しと実データ先頭行を表示");
+        Check(true, "上下境界の両端でも3一覧の見出しと実データ先頭行を表示");
 
         await FocusTransferControl(height);
         await PressReceiptKey(0x09, 0x10);
@@ -171,7 +176,8 @@ public partial class App
             presenter.PreferredMinimumHeight == limits.H && presenter.PreferredMinimumWidth == limits.W &&
             CloseRatio(Display().Top, savedTop) && CloseRatio(Display().Left, savedLeft));
         Check(window.AppWindow.ClientSize.Equals(size) && File.ReadAllBytes(file).SequenceEqual(storedBefore) &&
-            ReferenceEquals(list.SelectedItem, selected) && Find<TextBox>(root, "RecordKeyword").Text == draft &&
+            ReferenceEquals(list.SelectedItem, selected) && selectedBalance is not null && ReferenceEquals(balances.SelectedItem, selectedBalance) &&
+            Find<TextBox>(root, "RecordKeyword").Text == draft &&
             Reads() == initialReads, "元の文字倍率で表示だけを復元し、保存値・選択・下書き・GET回数を維持");
 
         async Task Reset(bool accept)

@@ -75,6 +75,7 @@ public sealed partial class RecordListPanel : UserControl
 
     private static void Refresh(DependencyObject owner, DependencyPropertyChangedEventArgs args) =>
         ((RecordListPanel)owner).Bindings.Update();
+    private bool HasRegistration(ICommand? command) => command is not null;
     private Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private string Id(string prefix, string suffix) => prefix + suffix;
     private string FailureTitle(string heading) => heading + "を取得できませんでした";

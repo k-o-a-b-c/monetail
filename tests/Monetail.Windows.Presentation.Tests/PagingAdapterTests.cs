@@ -51,7 +51,7 @@ public sealed class PagingAdapterTests
             _ => throw new InvalidOperationException()
         };
 
-        static async Task Verify<T>(CursorListViewModel<T> model, Func<T, Guid> id, Guid[] ids) where T : class
+        static async Task Verify<T>(CursorListViewModel<T, Guid> model, Func<T, Guid> id, Guid[] ids) where T : class
         {
             var selected = model.Rows[68];
             model.SelectedItem = selected;

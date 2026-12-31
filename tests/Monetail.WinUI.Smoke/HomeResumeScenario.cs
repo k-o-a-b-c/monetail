@@ -76,7 +76,7 @@ public partial class App
             }
             await initial;
             priming = false;
-            var home = new Monetail.Windows.Presentation.Workspace.RecordHomeViewModel(search, receiptModel, transferModel);
+            var home = new Monetail.Windows.Presentation.Workspace.RecordHomeViewModel(search, receiptModel, transferModel, new((_, _) => Task.FromResult(new BalanceListInfo([], null))));
             typeof(MainWindow).GetField("recordHome", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, home);
             ShowHomeTestPage(root, "HomePage");
             await Wait(() => calls == 1);

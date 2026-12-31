@@ -1,3 +1,5 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,13 +12,12 @@ using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority
 
 namespace Monetail.WinUI.Views;
 
-/// <summary>両一覧共通のスクロール操作意図、可視範囲測定、表示位置復元を管理する。</summary>
-internal sealed class ListViewportController
+/// <summary>記録一覧共通のスクロール操作意図、可視範囲測定、表示位置復元を管理する。</summary>
+internal sealed class ListViewportController<TItem, TKey> where TItem : class where TKey : struct, IEquatable<TKey>
 {
     private readonly UserControl owner;
     private readonly ListView list;
-    private readonly Func<IRecordListState?> model;
-    private readonly Func<int, bool, bool, Task> observe;
+    private readonly Func<CursorListViewModel<TItem, TKey>?> model;
     private ScrollViewer? scroller;
     private bool viewportQueued, scrollIntent, queuedUserScroll;
     private double previousOffset;
@@ -24,13 +25,11 @@ internal sealed class ListViewportController
     private double previousDragValue;
     private uint dragPointerId;
 
-    internal ListViewportController(UserControl owner, ListView list, Func<IRecordListState?> model,
-        Func<int, bool, bool, Task> observe)
+    internal ListViewportController(UserControl owner, ListView list, Func<CursorListViewModel<TItem, TKey>?> model)
     {
         this.owner = owner;
         this.list = list;
         this.model = model;
-        this.observe = observe;
         list.AddHandler(UIElement.PointerWheelChangedEvent,
             new PointerEventHandler((_, _) => scrollIntent = scroller?.ScrollableHeight > 0), true);
         list.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
@@ -73,14 +72,36 @@ internal sealed class ListViewportController
         list.SizeChanged += (_, _) => Observe();
     }
 
-    internal void ResetForModel()
+    internal void ChangeModel(CursorListViewModel<TItem, TKey>? previous, CursorListViewModel<TItem, TKey>? current)
     {
+        if (previous is not null)
+        {
+            previous.PropertyChanged -= ModelChanged;
+            ((INotifyCollectionChanged)previous.Rows).CollectionChanged -= RowsChanged;
+        }
         ResetViewport();
+        if (current is not null)
+        {
+            current.PropertyChanged += ModelChanged;
+            ((INotifyCollectionChanged)current.Rows).CollectionChanged += RowsChanged;
+        }
+        Observe();
     }
 
-    internal void RowsChanged(System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+    private void ModelChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+        var current = model();
+        if (args.PropertyName == nameof(current.SelectedItem))
+            ShowSavedSelection(current);
+        // 全行重複だと行の通知は来ない。残っている補充を実際の表示領域で判定する。
+        if (args.PropertyName == nameof(current.IsLoading) &&
+            current is { IsLoading: false, HasLoaded: true, Failure: null, NextCursor: not null, AutomaticFillCount: < 2 })
+            Observe();
+    }
+
+    private void RowsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    {
+        if (args.Action == NotifyCollectionChangedAction.Reset)
             ResetViewport();
         Observe();
     }
@@ -135,19 +156,18 @@ internal sealed class ListViewportController
         }
     });
 
-    internal void ShowSavedSelection<TItem>(CursorListViewModel<TItem>? model,
-        Func<CursorListViewModel<TItem>?> current) where TItem : class
+    private void ShowSavedSelection(CursorListViewModel<TItem, TKey>? source)
     {
-        if (model is not { IsFindingSaved: true, SelectedItem: { } selected })
+        if (source is not { IsFindingSaved: true, SelectedItem: { } selected })
             return;
         owner.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            if (!ReferenceEquals(current(), model) || !ReferenceEquals(model.SelectedItem, selected))
+            if (!ReferenceEquals(model(), source) || !ReferenceEquals(source.SelectedItem, selected))
                 return;
 
             // 保存行を含むページへ差し替えた後のレイアウトで、行の位置を決める。
             list.UpdateLayout();
-            if (!ReferenceEquals(current(), model) || !ReferenceEquals(model.SelectedItem, selected))
+            if (!ReferenceEquals(model(), source) || !ReferenceEquals(source.SelectedItem, selected))
                 return;
 
             var index = list.Items.IndexOf(selected);
@@ -191,7 +211,8 @@ internal sealed class ListViewportController
             if (!CanObserve() || scroller is null)
                 return;
             var panel = list.ItemsPanelRoot as ItemsStackPanel;
-            await observe(panel?.LastVisibleIndex ?? -1, scroller.ScrollableHeight > 0, scrolled);
+            if (model() is { } current)
+                await current.ObserveViewportAsync(panel?.LastVisibleIndex ?? -1, scroller.ScrollableHeight > 0, scrolled);
         });
     }
 

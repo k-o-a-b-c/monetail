@@ -3,6 +3,7 @@ using Monetail.Windows.Authentication;
 using System.ComponentModel;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
+using Monetail.Windows.Presentation.Balances;
 using Monetail.Windows.Presentation.Receipts;
 using Monetail.Windows.Presentation.Transfers;
 using Monetail.Windows.Presentation.Workspace;
@@ -14,10 +15,12 @@ public sealed partial class MainWindow
     private RecordHomeViewModel? recordHome;
     private ReceiptListViewModel? ReceiptListModel => recordHome?.Receipts;
     private TransferListViewModel? TransferListModel => recordHome?.Transfers;
+    private BalanceListViewModel? BalanceListModel => recordHome?.Balances;
     private RecordSearchState? recordSearch => recordHome?.Search;
     private ReceiptSearchState? receiptSearch => recordSearch?.Receipts;
 
-    internal bool ReceiptHomeReady => account is null || (ReceiptListModel is { HasLoaded: true } or { Failure: not null }) && TransferHomeReady;
+    internal bool ReceiptHomeReady => account is null || (ReceiptListModel is { HasLoaded: true } or { Failure: not null }) && TransferHomeReady &&
+        (BalanceListModel is { HasLoaded: true } or { Failure: not null });
     internal bool TransferHomeReady => account is null || TransferListModel is { HasLoaded: true } or { Failure: not null };
 
     private void InitializeReceipts() => connection.MastersChanged += ReceiptMasterChanged;
@@ -31,6 +34,7 @@ public sealed partial class MainWindow
         recordHome.Transfers.OpenRequested += OpenTransferEditorAsync;
         recordHome.Receipts.PropertyChanged += ReceiptListChanged;
         recordHome.Transfers.PropertyChanged += ReceiptListChanged;
+        recordHome.Balances.PropertyChanged += ReceiptListChanged;
         recordHome.RetryReceiptRequested += RetryReceiptOpeningAsync;
         recordHome.RetryTransferRequested += RetryTransferOpeningAsync;
         UpdateReceiptActions();
@@ -48,6 +52,7 @@ public sealed partial class MainWindow
             model.Transfers.OpenRequested -= OpenTransferEditorAsync;
             model.Receipts.PropertyChanged -= ReceiptListChanged;
             model.Transfers.PropertyChanged -= ReceiptListChanged;
+            model.Balances.PropertyChanged -= ReceiptListChanged;
             model.RetryReceiptRequested -= RetryReceiptOpeningAsync;
             model.RetryTransferRequested -= RetryTransferOpeningAsync;
             model.Dispose();
@@ -84,9 +89,15 @@ public sealed partial class MainWindow
 
     private async void ReceiptListChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (closed || (sender != ReceiptListModel && sender != TransferListModel) || args.PropertyName != "Failure")
+        if (closed || (sender != ReceiptListModel && sender != TransferListModel && sender != BalanceListModel) || args.PropertyName != "Failure")
             return;
-        var failure = sender == ReceiptListModel ? ReceiptListModel?.Failure : TransferListModel?.Failure;
+        var failure = sender switch
+        {
+            ReceiptListViewModel receipts => receipts.Failure,
+            TransferListViewModel transfers => transfers.Failure,
+            BalanceListViewModel balances => balances.Failure,
+            _ => null
+        };
         if (!RecordEditorActive && IsRecordPageVisible)
         {
             if (failure is AuthenticationRejectedException or AuthenticationContextChangedException)

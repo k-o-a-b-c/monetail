@@ -51,6 +51,7 @@ public sealed partial class RecordHomePage : Page
             // x:Bindは途中の参照がnullになると接続先を更新しないため、購読を明示的に解除する。
             ReceiptsView.ViewModel = null;
             TransfersView.ViewModel = null;
+            BalancesView.ViewModel = null;
         }
     }
 
@@ -58,12 +59,14 @@ public sealed partial class RecordHomePage : Page
     {
         ReceiptsView.RememberPosition();
         TransfersView.RememberPosition();
+        BalancesView.RememberPosition();
     }
 
     public void RestorePositions()
     {
         ReceiptsView.RestorePosition();
         TransfersView.RestorePosition();
+        BalancesView.RestorePosition();
     }
 
     public void Resume()
@@ -98,6 +101,7 @@ public sealed partial class RecordHomePage : Page
                     return;
                 ReceiptsView.ObserveViewport();
                 TransfersView.ObserveViewport();
+                BalancesView.ObserveViewport();
             }
             catch (OperationCanceledException)when (pending.IsCancellationRequested)
             {
@@ -131,6 +135,7 @@ public sealed partial class RecordHomePage : Page
         Bindings.StopTracking();
         ReceiptsView.ViewModel = null;
         TransfersView.ViewModel = null;
+        BalancesView.ViewModel = null;
         ViewModel = null;
         Failed = null;
     }

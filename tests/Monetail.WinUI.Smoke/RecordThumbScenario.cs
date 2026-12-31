@@ -11,7 +11,7 @@ public partial class App
 {
     // 両一覧の実Thumbで、復元・押下・途中の表示確定を末尾到達と区別する。
     private async Task CheckRecordThumb<T>(FrameworkElement root, UserControl view, Action restore, ListView list,
-        ScrollViewer scroll, CursorListViewModel<T> model, List<int> reads, bool down) where T : class
+        ScrollViewer scroll, CursorListViewModel<T, Guid> model, List<int> reads, bool down) where T : class
     {
         var bar = All(scroll).OfType<ScrollBar>().First(b => b.Orientation == Orientation.Vertical);
         var thumb = All(bar).OfType<Thumb>().Single(t => t.Name == "VerticalThumb");

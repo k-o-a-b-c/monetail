@@ -8,11 +8,11 @@ public sealed partial class RecordHomeViewModel
 
     // 確定済みの書込は保持しない。必要だった一覧の読取結果を、同じ適用条件で復旧するまで保持する。
     private sealed record WriteRefresh(ReceiptListQuery ReceiptQuery, TransferListQuery TransferQuery,
-        bool Deleted, ReadState Receipt, ReadState Transfer);
+        bool Deleted, ReadState Receipt, ReadState Transfer, ReadState Balance);
     private WriteRefresh? writeRefresh;
 
     public string? WriteNotice => writeRefresh is { } refresh &&
-        (refresh.Receipt == ReadState.Failed || refresh.Transfer == ReadState.Failed)
+        (refresh.Receipt == ReadState.Failed || refresh.Transfer == ReadState.Failed || refresh.Balance == ReadState.Failed)
         ? refresh.Deleted ? "削除しました。一覧を更新できませんでした" : "保存しました。一覧を更新できませんでした"
         : null;
 
@@ -20,6 +20,7 @@ public sealed partial class RecordHomeViewModel
     {
         Receipts.ReadCompleted += ReceiptReadCompleted;
         Transfers.ReadCompleted += TransferReadCompleted;
+        Balances.ReadCompleted += BalanceReadCompleted;
     }
 
     private void BeginWriteRefresh(bool receiptWritten, bool deleted)
@@ -29,7 +30,8 @@ public sealed partial class RecordHomeViewModel
         var transfer = Search.TransferQuery();
         SetWriteRefresh(new(receipt, transfer, deleted,
             NextRead(writeRefresh?.Receipt, receiptWritten || receipt != Receipts.Conditions || Receipts.NeedsResume),
-            NextRead(writeRefresh?.Transfer, !receiptWritten || transfer != Transfers.Conditions || Transfers.NeedsResume)));
+            NextRead(writeRefresh?.Transfer, !receiptWritten || transfer != Transfers.Conditions || Transfers.NeedsResume),
+            NextRead(writeRefresh?.Balance, Search.BalanceQuery() != Balances.Conditions || Balances.NeedsResume)));
     }
 
     // 同じ条件では、直前の書込に伴う一覧の失敗も、実際に取得成功するまでは残す。
@@ -55,10 +57,16 @@ public sealed partial class RecordHomeViewModel
             SetWriteRefresh(refresh with { Transfer = success ? ReadState.Unrelated : ReadState.Failed });
     }
 
+    private void BalanceReadCompleted(bool success)
+    {
+        if (writeRefresh is { Balance: not ReadState.Unrelated } refresh)
+            SetWriteRefresh(refresh with { Balance = success ? ReadState.Unrelated : ReadState.Failed });
+    }
+
     private void SetWriteRefresh(WriteRefresh? next)
     {
         var previous = WriteNotice;
-        writeRefresh = next is { Receipt: ReadState.Unrelated, Transfer: ReadState.Unrelated } ? null : next;
+        writeRefresh = next is { Receipt: ReadState.Unrelated, Transfer: ReadState.Unrelated, Balance: ReadState.Unrelated } ? null : next;
         if (previous != WriteNotice)
             OnPropertyChanged(nameof(WriteNotice));
     }

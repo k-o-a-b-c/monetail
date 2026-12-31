@@ -147,7 +147,7 @@ public partial class App
         root.RequestedTheme = ElementTheme.Dark; await Settle(); Check(root.ActualTheme == ElementTheme.Dark && list.Items.Count == 1, "振替一覧と共通フィルターは標準ダークテーマで状態を保持"); root.RequestedTheme = ElementTheme.Default;
         Check(fixture.Requests.Where(p => p.Contains("/transfers", StringComparison.Ordinal)).All(p => p.EndsWith("/transfers", StringComparison.Ordinal)), "この工程は振替一覧GETだけを接続し詳細・書込を呼ばない");
         fixture.TransfersHandler = (_, _) => Task.FromResult(NotFoundProblem());
-        await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch")); await Wait(() => state.IsInitialFailure); var missingReads = fixture.Requests.Count;
+        await InvokeAsync(() => Find<Button>(root, "RecordKeywordSearch")); await Wait(() => window!.ReceiptHomeReady && state.IsInitialFailure); var missingReads = fixture.Requests.Count;
         await Settle(); Check(Find<TextBlock>(root, "TransferInitialError").Text.Contains("参加状態") && fixture.Requests.Count == missingReads, "振替のアクセス喪失は専用メッセージで自動再試行しない");
         fixture.RejectSession = true; await InvokeAsync(() => Find<Button>(root, "TransferInitialRetry")); await Wait(() => Visible(root, "LoginPage"));
         var stoppedReads = fixture.Requests.Count; await Settle(); Check(list.Items.Count == 0 && fixture.Requests.Count == stoppedReads, "振替401は既存ログインへ戻り一覧を破棄し無限再試行しない");

@@ -7,7 +7,7 @@ public sealed class CursorListViewModelTests
 {
     private sealed class InvalidCursor : Exception;
     private sealed class ListModel(Func<string?, CancellationToken, Task<CursorPage<string>>> load)
-        : CursorListViewModel<string>
+        : CursorListViewModel<string, Guid>
     {
         private bool started;
         protected override bool HasQuery => started;

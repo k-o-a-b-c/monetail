@@ -360,6 +360,7 @@ public partial class App
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ReceiptsHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ReceiptHistoryHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? TransfersHandler;
+        internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? BalancesHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? TaxRatesHandler;
         internal int TaxRatesRequests;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? PeopleHandler;
@@ -709,6 +710,8 @@ public partial class App
                 return ReceiptHistoryHandler is null ? Json(new ReceiptAutofillInfo(null, null, null, null)) : await ReceiptHistoryHandler(request, token);
             if (path.EndsWith("/receipts", StringComparison.Ordinal) || path.Contains("/receipts/", StringComparison.Ordinal))
                 return ReceiptsHandler is not null ? await ReceiptsHandler(request, token) : Json(new ReceiptListInfo([], null));
+            if (path.EndsWith("/balances", StringComparison.Ordinal) && request.Method == HttpMethod.Get)
+                return BalancesHandler is not null ? await BalancesHandler(request, token) : Json(new BalanceListInfo([], null));
             if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal))
                 return TransfersHandler is not null ? await TransfersHandler(request, token) : Json(new TransferListInfo([], null));
             var ledger = path.StartsWith($"/ledgers/{second.LedgerId:D}/", StringComparison.Ordinal) ? second : FirstLedger;

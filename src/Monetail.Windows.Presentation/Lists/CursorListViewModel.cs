@@ -5,7 +5,8 @@ using CommunityToolkit.Mvvm.Input;
 namespace Monetail.Windows.Presentation.Lists;
 
 /// <summary>行と選択、カーソル取得の寿命を所有する。検索条件と通信契約は派生VMに残す。</summary>
-public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRecordListState, IDisposable where TItem : class
+public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObject, IRecordListState, IDisposable
+    where TItem : class where TKey : struct, IEquatable<TKey>
 {
     public bool HasStarted => HasQuery;
     public ListViewportPosition ViewPosition { get; set; }
@@ -29,10 +30,10 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     {
         get;
     }
-    protected abstract Guid RowId(TItem row);
-    protected Guid? SelectionAfterLoad { get; private set; }
+    protected abstract TKey RowId(TItem row);
+    protected TKey? SelectionAfterLoad { get; private set; }
     private bool showSavedSelection;
-    protected Guid? PendingSavedTarget => showSavedSelection ? SelectionAfterLoad : null;
+    protected TKey? PendingSavedTarget => showSavedSelection ? SelectionAfterLoad : null;
     public bool IsFindingSaved => showSavedSelection && SelectionAfterLoad is not null && IsLoading;
     protected abstract Task<CursorPage<TItem>> LoadPageAsync(string? cursor, CancellationToken token);
     protected abstract ReadFailure ClassifyFailure(Exception error);
@@ -68,7 +69,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     {
         get; private set;
     }
-    private HashSet<Guid>? shownIds;
+    private HashSet<TKey>? shownIds;
     private bool appendedNoRows;
     public bool CanContinue => HasLoaded && !IsLoading && Failure is null && NextCursor is not null &&
         (ViewportFilled ? appendedNoRows : AutomaticFillCount >= 2);
@@ -82,7 +83,7 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
     private sealed record PendingRead(bool Append, bool AutomaticFill);
     private PendingRead? activeRead, interruptedRead;
 
-    protected void ResetPages(Guid? selectAfterLoad = null, bool showSaved = false)
+    protected void ResetPages(TKey? selectAfterLoad = null, bool showSaved = false)
     {
         Stop(false, false);
         suspended = false;
@@ -198,9 +199,9 @@ public abstract partial class CursorListViewModel<TItem> : ObservableObject, IRe
                     appendedNoRows = append && rows.Count == previousCount;
                     NextCursor = page.NextCursor;
                     HasLoaded = true;
-                    if (SelectionAfterLoad is Guid id)
+                    if (SelectionAfterLoad is TKey id)
                     {
-                        SelectedItem = rows.FirstOrDefault(row => RowId(row) == id);
+                        SelectedItem = rows.FirstOrDefault(row => RowId(row).Equals(id));
                         SelectionAfterLoad = null;
                     }
                     outcome = true;
