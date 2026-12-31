@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         {
             retainedReport = (owner.AuthUserId, origin.Value, ledger.LedgerId);
             report.SuspendForAuthentication();
-            recordHome?.Suspend();
+            recordHome?.SuspendForReportAuthentication();
             return true;
         }
         if (retainedReport is not null) return true;

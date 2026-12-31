@@ -5,6 +5,7 @@ using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Presentation.Balances;
+using Monetail.Windows.Presentation.Lists;
 using Monetail.Windows.Presentation.Receipts;
 using Monetail.Windows.Presentation.Transfers;
 
@@ -87,7 +88,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         var current = client ?? throw new InvalidOperationException();
         var (people, methods) = await current.LoadTransferMastersAsync(ledgerId, token);
         token.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(current, client))
+        if (disposed || !ReferenceEquals(current, client))
             throw new OperationCanceledException(token);
         // キャッシュ通知がUIキューに残っていても、無効な条件の業務GETを先に送らない。
         if (ClearMissingChoices(people, methods))
@@ -110,7 +111,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     }
 
     // 同じ支払者でも記録は月、集計は年で候補を判定する。非表示の記録が選択を解除しないようにする。
-    private bool reportActive;
+    private bool reportActive, restoreReportPayments;
     public void SetReportActive(bool active)
     {
         if (disposed || reportActive == active)
@@ -284,17 +285,44 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public async Task ResumeAsync(CancellationToken token = default)
     {
+        if (disposed || reportActive || token.IsCancellationRequested)
+            return;
         // 集計で再認証したときは人物だけが復元される。一覧の読取があればそこで支払方法も取得する。
-        var restorePayments = !disposed && !reportActive && !token.IsCancellationRequested && client is not null &&
-            client.CachedPayments(ledgerId) is null && client.LedgerPermissions(ledgerId)?.CurrentRole is not null &&
-            SameConditions(Search.Receipts.Query()) && !Receipts.NeedsResume && !Transfers.NeedsResume && !Balances.NeedsResume;
-        // 補完に失敗しても、既存一覧の再試行・追加読込は可能にする。
-        await ReadFiltersAsync(resume: true, token: token);
-        if (restorePayments)
+        var restore = restoreReportPayments && client is not null && client.CachedPayments(ledgerId) is null &&
+            client.LedgerPermissions(ledgerId)?.CurrentRole is not null && SameConditions(Search.Receipts.Query()) &&
+            !Receipts.NeedsResume && !Transfers.NeedsResume && !Balances.NeedsResume;
+        try
         {
-            await GetMastersAsync(token);
-            MastersChanged(ledgerId);
+            // 補完に失敗しても、既存一覧の再試行・追加読込は可能にする。
+            await ReadFiltersAsync(resume: true, token: token);
+            if (restore)
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, windowLifetime);
+                await GetMastersAsync(wait.Token);
+                MastersChanged(ledgerId);
+            }
         }
+        finally
+        {
+            // 離脱で中断した場合だけ次回に持ち越す。通信失敗は明示操作を待つ。
+            if (!token.IsCancellationRequested && !reportActive)
+                restoreReportPayments = false;
+        }
+    }
+
+    public static string ResumeError(Exception error) => RecordReadError.Describe(error, error switch
+    {
+        PaymentMethodRequestException payment => payment.StatusCode,
+        PeopleRequestException people => people.StatusCode,
+        LedgerRequestException ledger => ledger.StatusCode,
+        _ => null
+    });
+
+    public void SuspendForReportAuthentication()
+    {
+        // 所属一覧の更新でも呼ばれるRebindでは、補完を予約しない。
+        restoreReportPayments = true;
+        Suspend();
     }
 
     public void Suspend()

@@ -110,7 +110,7 @@ public sealed partial class RecordHomePage : Page
             {
                 System.Diagnostics.Trace.TraceError("Record home resume failed: {0}", error.GetType().FullName);
                 if (Current(pending))
-                    Failed?.Invoke(this, "一覧を表示できませんでした。", error);
+                    Failed?.Invoke(this, RecordHomeViewModel.ResumeError(error), error);
             }
             finally
             {

@@ -427,8 +427,10 @@ public sealed class RecordHomeOwnershipTests
         Assert.Equal(reads, fixture.Paths.Count);
     }
 
-    [Fact]
-    public async Task ReturningFromReauthenticatedReportRestoresMissingPaymentsWithoutReloadingUnchangedLists()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReturningFromReauthenticatedReportRestoresMissingPaymentsWithoutReloadingUnchangedLists(bool interrupted)
     {
         using var fixture = new Fixture();
         using var home = fixture.Create();
@@ -438,17 +440,51 @@ public sealed class RecordHomeOwnershipTests
         await home.SetPaymentCommand.ExecuteAsync(payment);
         var selected = home.Receipts.SelectedItem = Assert.Single(home.Receipts.Rows);
         home.SetReportActive(true);
+        home.SuspendForReportAuthentication();
         fixture.Cache.Clear();
         fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
+        home.Rebind(fixture.Api, default);
         await fixture.Api.GetCashFlowPeopleAsync(fixture.Ledger, default);
         var reads = fixture.Paths.Count;
         home.SetReportActive(false);
-        await home.ResumeAsync();
+        if (interrupted)
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.BeforePayments = gate.Task;
+            using var page = new CancellationTokenSource();
+            var first = home.ResumeAsync(page.Token);
+            Assert.Equal(reads + 1, fixture.Paths.Count);
+            home.Suspend();
+            page.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            var resumed = home.ResumeAsync();
+            gate.SetResult();
+            await resumed;
+        }
+        else
+            await home.ResumeAsync();
         Assert.Equal(payment, home.Payment);
         Assert.Same(selected, home.Receipts.SelectedItem);
         Assert.EndsWith("/payment-methods", Assert.Single(fixture.Paths.Skip(reads)));
         await home.ResumeAsync();
         Assert.Equal(reads + 1, fixture.Paths.Count);
+    }
+
+    [Theory]
+    [InlineData("people")]
+    [InlineData("payment-methods")]
+    public async Task ReturningToFailedListsDoesNotRetryMasters(string endpoint)
+    {
+        using var fixture = new Fixture { OversizedEndpoint = endpoint, OversizedStatus = HttpStatusCode.OK };
+        using var home = fixture.Create();
+        await home.StartAsync();
+        Assert.True(home.Receipts.IsInitialFailure && home.Transfers.IsInitialFailure && home.Balances.IsInitialFailure);
+        var reads = fixture.Paths.Count;
+        home.SetReportActive(true);
+        home.Rebind(fixture.Api, default);
+        home.SetReportActive(false);
+        await home.ResumeAsync();
+        Assert.Equal(reads, fixture.Paths.Count);
     }
 
     [Fact]
@@ -464,13 +500,21 @@ public sealed class RecordHomeOwnershipTests
         await home.StartAsync();
         Assert.True(home.Receipts.IsInitialFailure);
         home.SetReportActive(true);
+        home.SuspendForReportAuthentication();
         fixture.Cache.Clear();
         fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
+        home.Rebind(fixture.Api, default);
         await fixture.Api.GetCashFlowPeopleAsync(fixture.Ledger, default);
         home.SetReportActive(false);
         fixture.Observe = _ => throw new HttpRequestException();
-        await Assert.ThrowsAsync<ApiConnectionException>(() => home.ResumeAsync());
+        var error = await Assert.ThrowsAsync<ApiConnectionException>(() => home.ResumeAsync());
+        Assert.Equal("サーバーと通信できませんでした。", RecordHomeViewModel.ResumeError(error));
         Assert.Equal(1, fixture.Count("receipts"));
+
+        var reads = fixture.Paths.Count;
+        home.Suspend();
+        await home.ResumeAsync();
+        Assert.Equal(reads, fixture.Paths.Count);
 
         fixture.Observe = null;
         await home.Receipts.RetryAsync();
@@ -572,6 +616,7 @@ public sealed class RecordHomeOwnershipTests
         {
             get; set;
         }
+        public Task? BeforePayments { get; set; }
         public Func<Task<HttpResponseMessage>>? BalanceResponse { get; init; }
         public string? OversizedEndpoint { get; init; }
         public HttpStatusCode OversizedStatus { get; init; }
@@ -605,8 +650,12 @@ public sealed class RecordHomeOwnershipTests
                     return PermissionFailure is not null ? ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound) : Json(People);
                 }
                 if (path.EndsWith("/payment-methods", StringComparison.Ordinal))
+                {
+                    if (BeforePayments is { } pending)
+                        await pending.WaitAsync(token);
                     return Json(new PaymentMethodsInfo([new(payment, Person, "現金", null, null, Guid.NewGuid())],
                         [new(Person, Guid.NewGuid())]));
+                }
                 if (path.EndsWith("/receipts", StringComparison.Ordinal))
                     return Json(new ReceiptListInfo(ReceiptListViewModelTests.Rows(0, 1), null));
                 if (path.EndsWith("/transfers", StringComparison.Ordinal))
