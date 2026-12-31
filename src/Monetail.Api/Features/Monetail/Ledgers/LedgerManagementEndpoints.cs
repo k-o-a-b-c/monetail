@@ -15,6 +15,9 @@ public static class LedgerManagementEndpoints
         global::Monetail.Api.Features.Monetail.Receipts.ReceiptHistoryEndpoints.Map(app);
         var routes = app.MapGroup("/ledgers/{ledgerId:guid}").RequireAuthorization()
             .RequireBusinessBodyProtection().AddEndpointFilter<LedgerApiFilter>();
+        routes.MapGet("/reports/cash-flow", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
+            Results.Ok(await service.CashFlowAsync(ledgerId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
+            .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetCategoriesAsync(ledgerId, http.Request.Query.Keys.FirstOrDefault(), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
