@@ -43,14 +43,16 @@ public sealed class BalanceEstimateApiTests
             """);
     }
 
-    private static string Receipt(RecordApiFixture f, int id, string at, int total, bool provisional = false)
+    private static string Receipt(RecordApiFixture f, int id, string at, int total, bool provisional = false,
+        string? storedId = null)
     {
         var key = DbUuid(SeedList(f, 1, at: at, start: id - 1)[0]);
+        var idToStore = storedId is null ? key : DbUuid(storedId);
         f.App.Database.Execute($"""
-            UPDATE ledger_receipts SET total_amount={total},is_provisional={(provisional ? 1 : 0)}
+            UPDATE ledger_receipts SET id='{idToStore}',total_amount={total},is_provisional={(provisional ? 1 : 0)}
             WHERE ledger_id='{DbUuid(f.Ledger)}' AND id='{key}';
             """);
-        return key;
+        return idToStore;
     }
 
     [Fact]
@@ -103,7 +105,7 @@ public sealed class BalanceEstimateApiTests
         const string at = "2026-01-02T12:00:00";
         // 先に出金・次に入金を挿入し、同日時ではIDまたは種類で入金が先になるデータ。
         if (order == "receipt-id")
-            Receipt(f, 2, at, 1);
+            Receipt(f, 2, at, 1, storedId: "80000000-0000-4000-8000-000000000002");
         else
             SeedTransferList(f, 1, at: at, start: order == "transfer-id" ? 1 : 0);
         string table;
@@ -116,7 +118,9 @@ public sealed class BalanceEstimateApiTests
         else
         {
             table = "ledger_receipts";
-            id = Receipt(f, order == "receipt-id" ? 1 : 2, at, -1);
+            id = order == "receipt-id"
+                ? Receipt(f, 1, at, -1, storedId: "7fffffff-0000-4000-8000-000000000001")
+                : Receipt(f, 2, at, -1);
         }
         var rows = await Read(f, "2026-01-02");
         Assert.Equal(("overflow", (string?)null), rows[f.Payment]);
