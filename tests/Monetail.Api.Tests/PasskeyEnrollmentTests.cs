@@ -134,6 +134,29 @@ public class PasskeyEnrollmentTests
         Assert.Equal(HttpStatusCode.NoContent, valid.StatusCode);
     }
 
+    [Fact]
+    public async Task CredentialIdLengthBoundaryUsesTheSameRegistrationPath()
+    {
+        await using var app = await EnrollmentApp.CreateAsync();
+        using var client = app.Client();
+        var id = RandomNumberGenerator.GetBytes(1024);
+        var options = await app.BeginAsync(client);
+        var before = app.Database.Snapshot();
+        using var rejected = await app.VerifyAsync(client, Credential(options, id: id));
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(before, app.Database.Snapshot());
+
+        var retry = await app.BeginAsync(client);
+        var atLimit = id[..^1];
+        using var accepted = await app.VerifyAsync(client, Credential(retry, id: atLimit));
+        Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AuthUser>>();
+        var user = (await users.FindByIdAsync(app.Code.AuthUserId))!;
+        var stored = Assert.Single(await users.GetPasskeysAsync(user));
+        Assert.Equal(atLimit, stored.CredentialId);
+    }
+
     [Theory]
     [InlineData("reissue")]
     [InlineData("expired")]
@@ -359,11 +382,16 @@ public class PasskeyEnrollmentTests
         byte[] publicKey = [0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20,
             .. point.X!, 0x22, 0x58, 0x20, .. point.Y!];
         byte[] authData = [.. SHA256.HashData(Encoding.UTF8.GetBytes(corruption == "rp" ? "other.example.test" : "monetail.example.test")),
-            corruption == "uv" ? (byte)0x41 : (byte)0x45, 0, 0, 0, 0, .. (aaguid?.ToByteArray(bigEndian: true) ?? new byte[16]), 0, 32, .. id, .. publicKey];
+            corruption == "uv" ? (byte)0x41 : (byte)0x45, 0, 0, 0, 0, .. (aaguid?.ToByteArray(bigEndian: true) ?? new byte[16]),
+            (byte)(id.Length >> 8), (byte)id.Length, .. id, .. publicKey];
+        // 短い通常IDと上限付近のIDを同じ正規CBOR表現でエンコードする。
+        byte[] byteStringHeader = authData.Length <= byte.MaxValue
+            ? [0x58, (byte)authData.Length]
+            : [0x59, (byte)(authData.Length >> 8), (byte)authData.Length];
         // CBORマップのfmt=noneは、端末証明書を要求しない標準の登録応答。
         byte[] attestation = [0xA3, 0x63, (byte)'f', (byte)'m', (byte)'t', 0x64, (byte)'n', (byte)'o', (byte)'n', (byte)'e',
             0x67, .. Encoding.ASCII.GetBytes("attStmt"), 0xA0,
-            0x68, .. Encoding.ASCII.GetBytes("authData"), 0x58, (byte)authData.Length, .. authData];
+            0x68, .. Encoding.ASCII.GetBytes("authData"), .. byteStringHeader, .. authData];
         return new
         {
             id = WebEncoders.Base64UrlEncode(id), rawId = WebEncoders.Base64UrlEncode(id), type = "public-key",
