@@ -84,7 +84,11 @@ public partial class App
         async Task<string> PreviewCandidate(string phase)
         {
             await WaitForNameState($"{phase}の候補一覧", () => HasNameFocus() && name.IsSuggestionListOpen && CandidateList() is { } popup &&
-                popup.Items.Count == matches.Length && Enumerable.Range(0, matches.Length).All(i => Equals(popup.Items[i], matches[i])));
+                name.ItemsSource is string[] source && source.SequenceEqual(matches, StringComparer.Ordinal) &&
+                popup.Items.Count == matches.Length &&
+                // 標準AutoSuggestBoxは入力欄の上に開く場合だけ内部一覧を逆順にする。業務側の候補順は常に固定。
+                (Enumerable.Range(0, matches.Length).All(i => Equals(popup.Items[i], matches[i])) ||
+                 Enumerable.Range(0, matches.Length).All(i => Equals(popup.Items[i], matches[^(i + 1)]))));
             var list = CandidateList()!;
             list.UpdateLayout();
             // 合成HTTP応答の期待文字列から行を逆引きせず、表示中の一覧のインデックスで実行時の行を確認する。
