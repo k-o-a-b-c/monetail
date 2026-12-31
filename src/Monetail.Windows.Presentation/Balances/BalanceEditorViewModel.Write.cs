@@ -15,7 +15,7 @@ public sealed partial class BalanceEditorViewModel
     private readonly WriteCapacity capacity = new();
     public bool HasUnknownWrite => pending is not null && unknown;
     private bool ReplayRole => Permissions?.CurrentRole is LedgerRole.Admin or LedgerRole.Editor;
-    public bool CanRetryWrite => Active && !IsBusy && !needsMasters && denial is null && pending is not null &&
+    public bool CanRetryWrite => Active && !IsBusy && !MasterBlocked && denial is null && pending is not null &&
         capacity.Allows(pending.BodyByteCount) && (unknown ? ReplayRole : !IsReadOnly && !conflict);
 
     private BalanceWriteRequest Prepare(bool delete) => BalanceWriteRequest.Create(Context.LedgerId,
@@ -101,7 +101,7 @@ public sealed partial class BalanceEditorViewModel
         if (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
             MastersChanged();
-            if (!Active) return;
+            if (!Active || pending is null) return;
             denial = error.StatusCode;
             ResolveDenial();
             return;
@@ -156,7 +156,6 @@ public sealed partial class BalanceEditorViewModel
         if (denial is not { } status) return;
         if (Permissions is null)
         {
-            needsMasters = true;
             notice = "家計簿への参加状態と権限を確認できませんでした。";
             return;
         }

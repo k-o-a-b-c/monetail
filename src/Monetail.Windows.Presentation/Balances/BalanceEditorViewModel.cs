@@ -36,7 +36,7 @@ public sealed partial class BalanceEditorViewModel : ObservableObject
     public bool AwaitingLogin => suspended;
     public bool IsBusy => busy;
     public bool IsReadOnly => stopped || !Writable(Permissions);
-    internal bool CanEditInputs => Active && !IsBusy && !IsReadOnly && !conflict && !needsMasters && pending is null;
+    internal bool CanEditInputs => Active && !IsBusy && !IsReadOnly && !conflict && !MasterBlocked && pending is null && denial is null;
     public bool CanChangeDate => CanEditInputs && Rows.Where(r => r.Saved is not null).All(r => r.Owned);
     public bool CanDelete => CanEditInputs && OriginalDate.HasValue && saved.Length != 0 && CanChangeDate && CapacityAllows(true);
     public bool IsDirty => dateText != DateTimeInput.FormatDate(initialDate) && (!DateIsConfirmed || Date != initialDate)
@@ -167,6 +167,7 @@ public sealed partial class BalanceEditorViewModel : ObservableObject
 
     private void StopForLostAccess()
     {
+        if (stopped && pending is null) return;
         stopped = true;
         if (pending is not null && (!busy || unknown) && (!HasUnknownWrite || !ReplayRole))
         {

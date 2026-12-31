@@ -183,6 +183,54 @@ public sealed class BalanceEditorViewModelTests
     }
 
     [Fact]
+    public async Task EstimateReferenceRefreshFailureLocksWritingUntilOnlyMissingMastersAreRetried()
+    {
+        using var f = new Fixture();
+        var vm = await f.Open();
+        vm.Rows[0].BalanceText = "123";
+        // サーバーで支払方法が期間外に。推算では消えているがローカルマスタにはまだ存在。
+        f.EndOtherMethod();
+        f.Estimate = day => Task.FromResult(ManagementTestContext.Json(new { date = day,
+            estimates = new[] { new { paymentMethodId = f.Method, status = "calculated", amount = "71" } } }));
+        f.FailMaster = true;
+        await vm.StartAsync();
+        Assert.True(vm.CanRetryMasters);
+        Assert.False(vm.CanRetryEstimate);
+        Assert.False(vm.CanSave);
+        Assert.False(vm.Rows[0].CanEdit);
+        await vm.SaveAsync(false);
+        Assert.Empty(f.Writes);
+        f.FailMaster = false;
+        await vm.RetryMastersAsync();
+        Assert.True(vm.CanSave);
+        Assert.False(vm.CanRetryMasters);
+        Assert.Equal("123", vm.Rows[0].BalanceText);
+        Assert.Equal("71", vm.Rows[0].EstimateText);
+        Assert.Single(f.EstimateReads);
+        Assert.Single(f.DateReads);
+        Assert.Empty(f.Writes);
+    }
+
+    [Fact]
+    public async Task DuplicateDateDisappearingBeforeExplicitOpenReturnsHome()
+    {
+        using var f = new Fixture();
+        f.Day = d => Task.FromResult(f.Stored(d));
+        var vm = await f.Open();
+        await vm.StartAsync();
+        Assert.True(vm.CanOpenExisting);
+        f.Day = _ => Task.FromResult(f.Empty());
+        var results = new List<(DateOnly, bool)>();
+        vm.Completed += (date, deleted) => { results.Add((date, deleted)); return Task.CompletedTask; };
+        await vm.OpenExistingAsync();
+        Assert.True(vm.MissingOnReload);
+        Assert.Equal((vm.Date!.Value, true), Assert.Single(results));
+        Assert.False(vm.CanSave);
+        Assert.False(vm.CanOpenExisting);
+        Assert.Empty(f.Writes);
+    }
+
+    [Fact]
     public async Task FailedDateCheckDoesNotPermitPartialSaveOrForceAnEstimateRetry()
     {
         using var f = new Fixture();
@@ -201,27 +249,34 @@ public sealed class BalanceEditorViewModelTests
         Assert.Single(f.EstimateReads);
     }
 
-    [Fact]
-    public async Task AToBToADoesNotAdoptFirstDaysLateDuplicateOrEstimate()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AToBToADoesNotAdoptFirstDaysLateDuplicateOrEstimate(bool delayDateRead)
     {
         using var f = new Fixture();
-        var firstDay = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstEstimate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<HttpResponseMessage> Delay(DateOnly day)
+        {
+            began.SetResult();
+            return firstResponse.Task;
+        }
         var vm = await f.Open();
         var original = vm.Date!.Value;
-        f.Day = _ => firstDay.Task;
-        f.Estimate = _ => firstEstimate.Task;
+        if (delayDateRead) f.Day = Delay;
+        else f.Estimate = Delay;
         var first = vm.StartAsync();
+        await began.Task.WaitAsync(TimeSpan.FromSeconds(5));
         vm.Rows[0].BalanceText = "41";
         f.Day = _ => Task.FromResult(f.Empty());
         f.Estimate = d => Task.FromResult(f.Estimates(d, "14"));
         vm.DateText = original.AddDays(-1).ToString("yyyy/MM/dd");
-        await vm.CommitDateAsync();
+        var second = vm.CommitDateAsync();
         vm.DateText = original.ToString("yyyy/MM/dd");
-        await vm.CommitDateAsync();
-        firstDay.SetResult(f.Stored(original));
-        firstEstimate.SetResult(f.Estimates(original, "999"));
-        await first;
+        var third = vm.CommitDateAsync();
+        firstResponse.SetResult(delayDateRead ? f.Stored(original) : f.Estimates(original, "999"));
+        await Task.WhenAll(first, second, third).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(vm.CanSave);
         Assert.False(vm.CanOpenExisting);
         Assert.Equal("14", vm.Rows[0].EstimateText);
@@ -275,6 +330,57 @@ public sealed class BalanceEditorViewModelTests
     }
 
     [Fact]
+    public async Task DeniedWriteWaitsForExplicitPermissionRecheckAndNeverSavesAPartialDate()
+    {
+        using var f = new Fixture();
+        f.Day = d => Task.FromResult(f.Stored(d, true));
+        var vm = await f.Open(Date);
+        vm.Rows[1].BalanceText = "21";
+        f.Write = () => new(HttpStatusCode.Forbidden);
+        f.Permission = () => ManagementTestContext.StoreUnavailable();
+        await vm.SaveAsync(false);
+        Assert.True(vm.CanRetryMasters);
+        Assert.False(vm.CanSave);
+        Assert.False(vm.CanRetryWrite);
+        Assert.False(vm.CanReload);
+        Assert.Equal("21", vm.Rows[1].BalanceText);
+        f.Permission = () => ManagementTestContext.Json(new LedgerInfo(f.Context.LedgerId, "台帳", LedgerRole.Editor, f.Version, f.Person));
+        await vm.RetryMastersAsync();
+        Assert.True(vm.CanReload);
+        Assert.False(vm.CanSave);
+        Assert.Equal("21", vm.Rows[1].BalanceText);
+        Assert.Single(f.Writes);
+        Assert.Single(f.DateReads);
+        Assert.Equal(2, f.PermissionReads);
+        Assert.Equal(0, f.MasterReads);
+    }
+
+    [Fact]
+    public async Task SuccessfulEmptyReloadReturnsHomeInsteadOfOpeningAnEmptyEditor()
+    {
+        using var f = new Fixture();
+        f.Day = d => Task.FromResult(f.Stored(d));
+        var vm = await f.Open(Date);
+        vm.Rows[0].Memo = "維持";
+        f.Write = () => Conflict("revision_conflict", "balances[0].revision");
+        await vm.SaveAsync(false);
+        var completions = new List<(DateOnly, bool)>();
+        vm.Completed += (date, deleted) =>
+        {
+            completions.Add((date, deleted));
+            return Task.CompletedTask;
+        };
+        f.Day = _ => Task.FromResult(f.Empty());
+        await vm.ReloadAsync();
+        Assert.Equal((Date, true), Assert.Single(completions));
+        Assert.True(vm.MissingOnReload);
+        Assert.False(vm.CanReload);
+        Assert.False(vm.CanSave);
+        Assert.Single(f.Writes);
+        Assert.Empty(f.EstimateReads);
+    }
+
+    [Fact]
     public async Task NewDuplicateIsNeverMergedAndMovedDateCanBeCorrectedWithoutDiscarding()
     {
         using var f = new Fixture();
@@ -319,9 +425,14 @@ public sealed class BalanceEditorViewModelTests
         internal List<DateOnly> EstimateReads { get; } = [];
         internal List<(string Key, string Body)> Writes { get; } = [];
         internal Func<DateOnly, Task<HttpResponseMessage>> Day, Estimate;
+        internal Func<HttpResponseMessage>? Permission;
+        internal int PermissionReads, MasterReads;
         internal Func<HttpResponseMessage> Write = () => new(HttpStatusCode.NoContent);
         private readonly PeopleInfo people;
-        private readonly PaymentMethodsInfo methods;
+        private PaymentMethodsInfo methods;
+        internal bool FailMaster;
+        internal void EndOtherMethod() => methods = methods with { PaymentMethods = methods.PaymentMethods.Select(m =>
+            m.OwnerPersonId == other ? m with { ValidTo = DateOnly.FromDateTime(DateTime.Today).AddDays(-1) } : m).ToArray() };
         private readonly HttpClient http;
         internal RecordEditorContext Context { get; }
         internal Fixture()
@@ -361,8 +472,17 @@ public sealed class BalanceEditorViewModelTests
                 Writes.Add((request.Headers.GetValues("Idempotency-Key").Single(), await request.Content!.ReadAsStringAsync()));
                 return Write();
             }
-            if (uri.AbsolutePath.EndsWith("/people")) return ManagementTestContext.Json(people);
-            if (uri.AbsolutePath.EndsWith("/payment-methods")) return ManagementTestContext.Json(methods);
+            if (uri.AbsolutePath == $"/ledgers/{ledger:D}")
+            {
+                PermissionReads++;
+                return Permission!();
+            }
+            if (uri.AbsolutePath.EndsWith("/people") || uri.AbsolutePath.EndsWith("/payment-methods"))
+            {
+                MasterReads++;
+                if (FailMaster) return ManagementTestContext.StoreUnavailable();
+                return uri.AbsolutePath.EndsWith("/people") ? ManagementTestContext.Json(people) : ManagementTestContext.Json(methods);
+            }
             var day = DateOnly.ParseExact(uri.Query["?date=".Length..], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             if (uri.AbsolutePath.EndsWith("/estimates")) { EstimateReads.Add(day); return await Estimate(day); }
             DateReads.Add(day); return await Day(day);
@@ -374,9 +494,10 @@ public sealed class BalanceEditorViewModelTests
         }
         private sealed class Store : ITokenStore
         {
-            public TokenSet? Load(ApiEndpoint e) => new("access", "refresh", DateTimeOffset.UtcNow.AddMinutes(10));
-            public void Save(ApiEndpoint e, TokenSet t) { }
-            public void Clear() { }
+            private TokenSet? saved = new("access", "refresh", DateTimeOffset.UtcNow.AddMinutes(10));
+            public TokenSet? Load(ApiEndpoint e) => saved;
+            public void Save(ApiEndpoint e, TokenSet t) => saved = t;
+            public void Clear() => saved = null;
         }
     }
 }

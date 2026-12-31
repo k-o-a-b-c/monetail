@@ -12,16 +12,19 @@ public sealed partial class BalanceEditorViewModel
     private ReadState dayState, estimateState;
     private CancellationTokenSource reads = new();
     private bool refreshingMasters;
+    // GETに成功した推算を同じ確定日・読取世代だけで保持し、失敗したマスタ取得だけを再試行する。
+    private BalanceEstimateInfo[]? estimatesAwaitingMasters;
+    private bool MasterBlocked => needsMasters || estimatesAwaitingMasters is not null;
     private string? dayFailure, estimateFailure;
     internal bool HasEstimates => estimateState == ReadState.Ready;
     internal bool EstimateLoading => estimateState == ReadState.Loading;
     internal bool EstimateFailed => estimateState == ReadState.Failed;
-    private bool CanRead => Active && !needsMasters && Permissions?.CurrentRole is not null;
+    private bool CanRead => Active && !MasterBlocked && Permissions?.CurrentRole is not null;
     public bool CanRetryDay => CanRead && !IsBusy && DateIsConfirmed && dayState == ReadState.Failed;
     public bool CanRetryEstimate => CanRead && !IsBusy && DateIsConfirmed && EstimateFailed;
-    public bool CanRetryMasters => Active && !IsBusy && !refreshingMasters && (needsMasters || Permissions is null);
+    public bool CanRetryMasters => Active && !IsBusy && !refreshingMasters && (needsMasters || estimatesAwaitingMasters is not null && EstimateFailed || Permissions is null || denial.HasValue);
     public bool CanOpenExisting => CanEditInputs && OriginalDate is null && DateIsConfirmed && dayState == ReadState.Duplicate;
-    public bool CanReload => Active && !stopped && conflict && !IsBusy && pending is null && !needsMasters && Permissions?.CurrentRole is not null;
+    public bool CanReload => Active && !stopped && conflict && !IsBusy && pending is null && !MasterBlocked && Permissions?.CurrentRole is not null;
     public string? EstimateMessage => EstimateFailed && DateIsConfirmed ? estimateFailure : null;
     public string? DayMessage => !DateIsConfirmed ? null : dayState switch
     {
@@ -35,6 +38,7 @@ public sealed partial class BalanceEditorViewModel
     {
         var old = reads;
         reads = new();
+        estimatesAwaitingMasters = null;
         dayState = estimateState = ReadState.Idle;
         dayRead = estimateRead = Task.CompletedTask;
         old.Cancel();
@@ -76,8 +80,8 @@ public sealed partial class BalanceEditorViewModel
         return waitForEstimates ? started : dayRead;
     }
 
-    public Task RetryDayAsync(CancellationToken token = default) => CanRetryDay ? ReadDateAsync(false, token) : Task.CompletedTask;
-    public Task RetryEstimateAsync(CancellationToken token = default) => CanRetryEstimate ? ReadDateAsync(true, token) : Task.CompletedTask;
+    public Task RetryDayAsync(CancellationToken token = default) => CanRetryDay ? dayRead = ReadDateAsync(false, token) : Task.CompletedTask;
+    public Task RetryEstimateAsync(CancellationToken token = default) => CanRetryEstimate ? estimateRead = ReadDateAsync(true, token) : Task.CompletedTask;
     private async Task ReadDateAsync(bool estimates, CancellationToken token)
     {
         var api = Context.Api;
@@ -118,7 +122,12 @@ public sealed partial class BalanceEditorViewModel
             }
             State(ReadState.Failed);
             var detail = RecordReadError.Describe(e, (e as BalanceRequestException)?.StatusCode);
-            if (estimates) estimateFailure = "推算残高を取得できませんでした。" + detail;
+            if (estimates && estimatesAwaitingMasters is not null)
+            {
+                notice = "マスタ情報を取得できませんでした。入力を保持しています。";
+                estimateFailure = null;
+            }
+            else if (estimates) estimateFailure = "推算残高を取得できませんでした。" + detail;
             else dayFailure = "登録済みの日付か確認できませんでした。" + detail;
         }
         finally
@@ -138,11 +147,19 @@ public sealed partial class BalanceEditorViewModel
         var methods = api.CachedPayments(Context.LedgerId);
         if (people is null || methods is null || !MatchesActiveMethods(result, day, people, methods))
         {
+            estimatesAwaitingMasters = result;
+            Refresh();
             (people, methods) = await api.RefreshTransferMastersAsync(Context.LedgerId, token);
             if (!current() || token.IsCancellationRequested) return;
-            if (!MatchesActiveMethods(result, day, people, methods)) throw new ApiConnectionException();
+            estimatesAwaitingMasters = null;
             Rebuild(people, methods, assessLoss: true);
+            if (!MatchesActiveMethods(result, day, people, methods)) throw new ApiConnectionException();
         }
+        ApplyEstimates(result);
+    }
+
+    private void ApplyEstimates(BalanceEstimateInfo[] result)
+    {
         var byId = result.ToDictionary(e => e.PaymentMethodId);
         foreach (var row in Rows) row.Estimate = byId.GetValueOrDefault(row.PaymentMethodId);
         estimateState = ReadState.Ready;
@@ -179,16 +196,8 @@ public sealed partial class BalanceEditorViewModel
             if (!Current() || stopped) return;
             if (stored.Length == 0 && (OriginalDate.HasValue || openExisting))
             {
-                if (openExisting)
-                {
-                    dayState = ReadState.Ready;
-                    notice = "この日付の残高は削除されました。新規入力を続けられます。";
-                }
-                else
-                {
-                    MissingOnReload = completed = true;
-                    if (Completed is { } done) await done(day, true);
-                }
+                MissingOnReload = completed = true;
+                if (Completed is { } done) await done(day, true);
                 return;
             }
             var (people, methods) = await LoadReferencedAsync(Context, stored, operation.Token);
@@ -228,6 +237,7 @@ public sealed partial class BalanceEditorViewModel
         reads = new();
         if (dayState == ReadState.Loading) dayState = ReadState.Idle;
         if (estimateState == ReadState.Loading) estimateState = ReadState.Idle;
+        estimatesAwaitingMasters = null;
         previous.Cancel();
         previous.Dispose();
         Refresh();
@@ -247,6 +257,7 @@ public sealed partial class BalanceEditorViewModel
         var source = reads;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, source.Token);
         bool Current() => Active && ReferenceEquals(reads, source) && ReferenceEquals(api, Context.Api) && !operation.IsCancellationRequested;
+        var stale = MasterBlocked;
         refreshingMasters = needsMasters = true;
         Refresh();
         try
@@ -258,12 +269,25 @@ public sealed partial class BalanceEditorViewModel
                 EndMembership();
                 return;
             }
-            var (people, methods) = await api.RefreshTransferMastersAsync(Context.LedgerId, operation.Token);
+            var people = api.CachedPeople(Context.LedgerId);
+            var methods = api.CachedPayments(Context.LedgerId);
+            if (stale || people is null || methods is null)
+                (people, methods) = await api.RefreshTransferMastersAsync(Context.LedgerId, operation.Token);
             if (!Current()) return;
             needsMasters = false;
             Rebuild(people, methods, assessLoss: true);
             bool wasDenied = denial.HasValue;
             ResolveDenial();
+            if (estimatesAwaitingMasters is { } values && Date is { } day)
+            {
+                estimatesAwaitingMasters = null;
+                if (MatchesActiveMethods(values, day, people, methods)) ApplyEstimates(values);
+                else
+                {
+                    estimateState = ReadState.Failed;
+                    estimateFailure = "推算残高の支払方法が一致しません。推算残高を再取得してください。";
+                }
+            }
             if (!wasDenied && !conflict && !stopped) notice = pending is null ? "マスタを再取得しました。入力内容を確認してください。" :
                 "元の要求を保持しています。保存は再開していません。";
         }
@@ -273,7 +297,11 @@ public sealed partial class BalanceEditorViewModel
             if (Current())
             {
                 if (Permissions is { CurrentRole: null }) EndMembership();
-                else notice = "マスタまたは参加権限を確認できませんでした。入力を保持しています。";
+                else
+                {
+                    needsMasters = stale || Permissions is not null;
+                    notice = "マスタまたは参加権限を確認できませんでした。入力を保持しています。";
+                }
             }
         }
         finally
