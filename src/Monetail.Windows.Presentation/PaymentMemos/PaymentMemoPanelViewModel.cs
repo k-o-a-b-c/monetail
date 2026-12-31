@@ -12,7 +12,7 @@ public sealed partial class PaymentMemoPanelViewModel(RecordEditorContext contex
     public RecordEditorContext Context { get; } = context;
     public DateOnly Today { get; private set; } = today;
     public IReadOnlyList<PaymentMemoPanelRow> Rows { get; private set; } = [];
-    public bool IsBusy { get; private set; }
+    public bool IsBusy => sending is not null;
     public bool IsDirty => Rows.Any(r => r.IsDirty);
     public bool AwaitingLogin { get; private set; }
     public string? Message { get; private set; }
@@ -114,13 +114,21 @@ public sealed partial class PaymentMemoPanelViewModel(RecordEditorContext contex
     public async Task MastersChangedAsync()
     {
         if (!Active || LoadingMasters) return;
-        if (Permissions is { CurrentRole: null }) { EndMembership(); return; }
+        if (Permissions is { CurrentRole: null })
+        {
+            EndMembership();
+            return;
+        }
         if (Permissions is null)
         {
             Notify(); // 通信中の権限再確認を二重に実行しない。
             return;
         }
-        if (People is not { } people || Methods is not { } methods) { Notify(); return; }
+        if (People is not { } people || Methods is not { } methods)
+        {
+            Notify();
+            return;
+        }
         bool changedMethods = !activeMethods.SetEquals(CurrentActiveMethods(people, methods));
         Rebuild();
         if (changedMethods && estimateState != State.Idle) await InvalidateEstimateAsync();
@@ -132,7 +140,11 @@ public sealed partial class PaymentMemoPanelViewModel(RecordEditorContext contex
         expanded = value;
         CancelReads();
         if (!value || !Active) return;
-        if (MasterError is not null) { Notify(); return; }
+        if (MasterError is not null)
+        {
+            Notify();
+            return;
+        }
         if (!await LoadMastersAsync(denial.HasValue || stagedMemos is not null || stagedEstimates is not null, entering: true) || !Active || !expanded) return;
         ResolveDenial();
         await Task.WhenAll(!IsDirty && pending is null && !IsBusy && !conflict && !ended ? ReadMemosAsync() : Task.CompletedTask,
@@ -169,7 +181,11 @@ public sealed partial class PaymentMemoPanelViewModel(RecordEditorContext contex
     public async Task ResumeAsync(MonetailApiClient api)
     {
         if (released || !AwaitingLogin) return;
-        if (IsBusy && pending is not null && denial is null && !ReferenceEquals(api, Api)) unknown = true;
+        if (IsBusy && pending is not null && denial is null && !ReferenceEquals(api, Api))
+        {
+            unknown = true;
+            Message = "保存結果を確認できませんでした。元の要求を保持しています。";
+        }
         Context.Rebind(api);
         AwaitingLogin = false;
         if (!expanded)
@@ -182,6 +198,9 @@ public sealed partial class PaymentMemoPanelViewModel(RecordEditorContext contex
         if (await LoadMastersAsync(denial.HasValue || stagedMemos is not null || stagedEstimates is not null))
         {
             ResolveDenial();
+            if (pending is not null && !unknown && denial is null)
+                Message = "元の保存要求を保持しています。保存は再開していません。";
+            Notify();
             await ContinueReadsAsync();
         }
     }

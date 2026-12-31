@@ -9,7 +9,7 @@ namespace Monetail.Windows.Presentation.PaymentMemos;
 public sealed partial class PaymentMemoPanelViewModel
 {
     private readonly WriteCapacity capacity = new();
-    private PaymentMemoWriteRequest? pending;
+    private PaymentMemoWriteRequest? pending, sending;
     private bool unknown;
     private HttpStatusCode? denial;
     public bool HasUnknownWrite => pending is not null && unknown;
@@ -30,7 +30,7 @@ public sealed partial class PaymentMemoPanelViewModel
         var request = pending!;
         var api = Api;
         bool Current() => !released && ReferenceEquals(api, Api) && ReferenceEquals(pending, request);
-        IsBusy = true;
+        sending = request;
         Message = null;
         Notify();
         try
@@ -39,6 +39,7 @@ public sealed partial class PaymentMemoPanelViewModel
             if (!Current()) return;
             CancelRead(ref memoRead);
             ClearPending();
+            sending = null;
             // PATCH成功は確定済み。後続のマスタ照合が失敗しても変更を二重保存しない。
             AcceptMemos(result);
             if (!MemosMatch(result))
@@ -85,14 +86,18 @@ public sealed partial class PaymentMemoPanelViewModel
         }
         finally
         {
-            IsBusy = false;
+            if (ReferenceEquals(sending, request)) sending = null;
             if (!released) Rebuild();
         }
     }
     private void ResolveDenial()
     {
         if (denial is not { } status || Permissions is null) return;
-        if (Permissions.CurrentRole is null) { EndMembership(); return; }
+        if (Permissions.CurrentRole is null)
+        {
+            EndMembership();
+            return;
+        }
         denial = null;
         if (HasUnknownWrite && status == HttpStatusCode.Forbidden)
         {

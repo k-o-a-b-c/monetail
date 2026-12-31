@@ -52,7 +52,7 @@ public sealed partial class PaymentMemoPanelViewModel
     }
 
     private Task ContinueReadsAsync() => !expanded || !Active || MasterError is not null ? Task.CompletedTask : Task.WhenAll(
-        memoState == State.Idle && !conflict && !IsBusy && pending is null && !IsDirty ? ReadMemosAsync() : Task.CompletedTask,
+        memoState == State.Idle && !IsBusy && pending is null && (conflict || !IsDirty) ? ReadMemosAsync() : Task.CompletedTask,
         estimateState == State.Idle ? ReadEstimatesAsync() : Task.CompletedTask);
 
     private Task<bool> LoadMastersAsync(bool force, bool entering = false)
@@ -72,7 +72,11 @@ public sealed partial class PaymentMemoPanelViewModel
             {
                 if (Permissions is null) await api.GetLedgerAsync(Ledger, source.Token);
                 if (!Current()) return false;
-                if (Permissions is { CurrentRole: null }) { EndMembership(); return false; }
+                if (Permissions is { CurrentRole: null })
+                {
+                    EndMembership();
+                    return false;
+                }
                 if (denial.HasValue && !ReplayRole)
                 {
                     MasterError = null;
@@ -162,7 +166,11 @@ public sealed partial class PaymentMemoPanelViewModel
     }
     private async Task HandleReadFailureAsync(bool estimate, Exception e)
     {
-        if (Permissions is { CurrentRole: null }) { EndMembership(); return; }
+        if (Permissions is { CurrentRole: null })
+        {
+            EndMembership();
+            return;
+        }
         var status = e is BalanceRequestException balance ? balance.StatusCode : (e as PaymentMemoRequestException)?.StatusCode;
         var detail = RecordReadError.Describe(e, status);
         if (estimate)

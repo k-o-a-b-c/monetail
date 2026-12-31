@@ -98,7 +98,11 @@ public sealed class PaymentMemoPanelTests
         using var f = new Fixture();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        f.Memos = () => { start.TrySetResult(); return gate.Task; };
+        f.Memos = () =>
+        {
+            start.TrySetResult();
+            return gate.Task;
+        };
         f.Estimate = _ => ManagementTestContext.StoreUnavailable();
         var reading = f.Open();
         await start.Task;
@@ -149,11 +153,7 @@ public sealed class PaymentMemoPanelTests
     {
         using var f = new Fixture();
         await f.Open();
-        f.Write = () => new(HttpStatusCode.Conflict)
-        {
-            Content = JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
-                title = "競合", status = 409, detail = "更新されています。", field = "paymentMemos[0].revision" }, mediaType: new("application/problem+json"))
-        };
+        f.Write = Conflict;
         f.Self.Memo = "自分";
         f.Other.Memo = "他";
         await f.Model.SaveAsync();
@@ -267,7 +267,11 @@ public sealed class PaymentMemoPanelTests
         using var f = new Fixture();
         var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var delayed = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        f.Memos = () => { began.TrySetResult(); return delayed.Task; };
+        f.Memos = () =>
+        {
+            began.TrySetResult();
+            return delayed.Task;
+        };
         var initial = f.Open();
         await began.Task;
         await f.Model.SetExpandedAsync(false);
@@ -351,6 +355,35 @@ public sealed class PaymentMemoPanelTests
     }
 
     [Fact]
+    public async Task InterruptedConflictReloadResumesOnlyTheExplicitRead()
+    {
+        using var f = new Fixture();
+        await f.Open();
+        f.Self.Memo = "破棄同意済み";
+        f.Write = Conflict;
+        await f.Model.SaveAsync();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayed = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Memos = () =>
+        {
+            started.TrySetResult();
+            return delayed.Task;
+        };
+        var reload = f.Model.ReloadAsync();
+        await started.Task;
+        f.Model.SuspendForAuthentication();
+        f.Memos = () => Task.FromResult(f.Stored("最新"));
+        var restored = f.Model.ResumeAsync(f.Api);
+        delayed.SetResult(f.Stored("旧要求"));
+        await Task.WhenAll(reload, restored);
+        Assert.Equal("最新", f.Self.Memo);
+        Assert.False(f.Model.IsDirty);
+        Assert.False(f.Model.CanReload);
+        Assert.Equal(1, f.EstimateGets);
+        Assert.Single(f.Writes);
+    }
+
+    [Fact]
     public async Task LostReplayRoleTerminatesUncertainOperationEvenIfLaterPromoted()
     {
         using var f = new Fixture();
@@ -370,6 +403,12 @@ public sealed class PaymentMemoPanelTests
         Assert.Equal("保持", f.Self.Memo);
         Assert.Single(f.Writes);
     }
+
+    private static HttpResponseMessage Conflict() => new(HttpStatusCode.Conflict)
+    {
+        Content = JsonContent.Create(new { type = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#revision_conflict",
+            title = "競合", status = 409, detail = "更新されています。", field = "paymentMemos[0].revision" }, mediaType: new("application/problem+json"))
+    };
 
     private sealed class Fixture : IDisposable
     {
@@ -443,7 +482,11 @@ public sealed class PaymentMemoPanelTests
             }
             var uri = req.RequestUri!;
             if (uri.AbsolutePath == $"/ledgers/{ledger:D}") return Permission!();
-            if (uri.AbsolutePath.EndsWith("/payment-memos")) { Reads.Add("memos"); return await Memos(); }
+            if (uri.AbsolutePath.EndsWith("/payment-memos"))
+            {
+                Reads.Add("memos");
+                return await Memos();
+            }
             if (uri.AbsolutePath.EndsWith("/estimates"))
             {
                 Reads.Add("estimates");
@@ -456,7 +499,12 @@ public sealed class PaymentMemoPanelTests
             }
             throw new InvalidOperationException(uri.AbsolutePath);
         }
-        public void Dispose() { Model.Release(); Api.Dispose(); http.Dispose(); }
+        public void Dispose()
+        {
+            Model.Release();
+            Api.Dispose();
+            http.Dispose();
+        }
         private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token) => respond(req);
