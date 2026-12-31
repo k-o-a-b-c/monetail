@@ -22,7 +22,7 @@ public sealed class CashFlowReportTests
                 (group.CategoryId == salary ? Income : Expense, (decimal?)null, detail.NetAmount))));
 
         Assert.Equal((20L, 5L), amounts);
-        Assert.Equal(((long?)20, (long?)5, (long?)15), CashFlowReport.Total([amounts]));
+        Assert.Equal(((long?)20, (long?)5, (long?)15), Total([amounts]));
         // レシート会計と従来の明細符号別額は新しい収支集計で置き換えない。
         Assert.Equal((-15, -30, 15), (calculated.TotalAmount, calculated.IncomeAmount, calculated.ExpenseAmount));
     }
@@ -34,7 +34,7 @@ public sealed class CashFlowReportTests
             [(Expense, 10m, -5m), (Income, 10m, 7m)]);
 
         Assert.Equal((-7L, -5L), receipt);
-        Assert.Equal((long?)-2, CashFlowReport.Total([receipt]).Net);
+        Assert.Equal((long?)-2, Total([receipt]).Net);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class CashFlowReportTests
         Assert.Equal(41L, CashFlowReport.ForReceipt(input.TaxInclusionMode, input.TaxRoundingMode, rows).Expense);
 
         var separate = CashFlowReport.ForReceipt(input.TaxInclusionMode, input.TaxRoundingMode, [(Expense, 10m, 19m)]);
-        Assert.Equal((long?)40, CashFlowReport.Total([separate, separate]).Expense);
+        Assert.Equal((long?)40, Total([separate, separate]).Expense);
     }
 
     [Theory]
@@ -76,26 +76,33 @@ public sealed class CashFlowReportTests
         Assert.Equal(19, ReceiptCalculator.Calculate(inputs).TotalAmount);
         var receipt = CashFlowReport.ForReceipt(inputs.TaxInclusionMode, inputs.TaxRoundingMode,
             [(Income, 10m, -1m), (Expense, 10m, 19m)]);
-        Assert.Equal(((long?)2, (long?)20, (long?)-18), CashFlowReport.Total([receipt]));
+        Assert.Equal(((long?)2, (long?)20, (long?)-18), Total([receipt]));
     }
 
     [Fact]
     public void EmptyPeriodAndCancellingAmountsAreNumericZero()
     {
-        Assert.Equal(((long?)0, (long?)0, (long?)0), CashFlowReport.Total([]));
-        Assert.Equal(CashFlowReport.Total([]), CashFlowReport.Total([(20, 5), (-20, -5)]));
+        Assert.Equal(((long?)0, (long?)0, (long?)0), Total([]));
+        Assert.Equal(Total([]), Total([(20, 5), (-20, -5)]));
     }
 
     [Fact]
     public void RangeIsCheckedIndependentlyAfterAccumulation()
     {
         (long Income, long Expense)[] receipts = [(long.MaxValue, long.MaxValue), (1, 1)];
-        Assert.Equal(((long?)null, (long?)null, (long?)0), CashFlowReport.Total(receipts));
-        Assert.Equal(((long?)long.MaxValue, (long?)-1, (long?)null), CashFlowReport.Total([(long.MaxValue, -1)]));
-        Assert.Equal(((long?)long.MinValue, (long?)1, (long?)null), CashFlowReport.Total([(long.MinValue, 1)]));
+        Assert.Equal(((long?)null, (long?)null, (long?)0), Total(receipts));
+        Assert.Equal(((long?)long.MaxValue, (long?)-1, (long?)null), Total([(long.MaxValue, -1)]));
+        Assert.Equal(((long?)long.MinValue, (long?)1, (long?)null), Total([(long.MinValue, 1)]));
         var withRefund = receipts.Append((-1L, -1L)).ToArray();
-        Assert.Equal(((long?)long.MaxValue, (long?)long.MaxValue, (long?)0), CashFlowReport.Total(withRefund));
-        Assert.Equal(CashFlowReport.Total(withRefund), CashFlowReport.Total(withRefund.Reverse()));
+        Assert.Equal(((long?)long.MaxValue, (long?)long.MaxValue, (long?)0), Total(withRefund));
+        Assert.Equal(Total(withRefund), Total(withRefund.Reverse()));
+    }
+
+    private static (long? Income, long? Expense, long? Net) Total(IEnumerable<(long Income, long Expense)> receipts)
+    {
+        var period = new CashFlowPeriod();
+        foreach (var receipt in receipts) period.Add(receipt);
+        return period.Amounts;
     }
 
     private static ReceiptCalculationDetail Line(int amount, decimal? rate = null) =>

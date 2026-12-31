@@ -36,19 +36,22 @@ public static class CashFlowReport
         }
         return ((long)income, (long)expense);
     }
+}
 
-    /// <summary>対象月または年のレシート別収支を合算する。税をかけ直さず、最終の欄ごとに判定する。</summary>
-    public static (long? Income, long? Expense, long? Net) Total(IEnumerable<(long Income, long Expense)> receipts)
+/// <summary>月または年のレシート別収支を逐次合算し、最終額だけを欄ごとに範囲判定する。</summary>
+public sealed class CashFlowPeriod
+{
+    private Int128 income;
+    private Int128 expense;
+
+    public void Add((long Income, long Expense) receipt)
     {
-        Int128 income = 0;
-        Int128 expense = 0;
-        foreach (var row in receipts)
-        {
-            income += row.Income;
-            expense += row.Expense;
-        }
-        return (InRange(income), InRange(expense), InRange(income - expense));
+        income += receipt.Income;
+        expense += receipt.Expense;
     }
+
+    public (long? Income, long? Expense, long? Net) Amounts =>
+        (InRange(income), InRange(expense), InRange(income - expense));
 
     private static long? InRange(Int128 value) =>
         value < long.MinValue || value > long.MaxValue ? null : (long)value;

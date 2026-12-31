@@ -12,6 +12,13 @@ public static class ReceiptCalculator
         return CalculateAmounts(receipt.Groups, tax);
     }
 
+    /// <summary>保存・収支集計で共通の値引後、税適用前の明細額。</summary>
+    public static decimal NetAmount(int unitPrice, int quantity, int discountAmount, decimal discountRate)
+    {
+        var basis = (decimal)unitPrice * quantity - discountAmount;
+        return basis - decimal.Ceiling(basis * discountRate / 100m);
+    }
+
     private static ReceiptAmounts CalculateAmounts(IReadOnlyList<ParsedGroup> input, ReceiptTax tax)
     {
         var all = new List<NetDetail>();
@@ -25,11 +32,7 @@ public static class ReceiptCalculator
             {
                 var detail = group.Details[j];
                 var field = $"groups[{i}].details[{j}]";
-                var net = Amount(field, () =>
-                {
-                    var basis = (decimal)detail.UnitPrice * detail.Quantity - detail.DiscountAmount;
-                    return basis - decimal.Ceiling(basis * detail.DiscountRate / 100m);
-                });
+                var net = Amount(field, () => NetAmount(detail.UnitPrice, detail.Quantity, detail.DiscountAmount, detail.DiscountRate));
                 var item = new NetDetail(detail.TaxRate, net);
                 nets.Add(item);
                 all.Add(item);

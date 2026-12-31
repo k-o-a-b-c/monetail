@@ -80,6 +80,27 @@ public sealed class ReceiptSearchStateTests
         Assert.False(state.CanMove(delta));
     }
     [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 9999)]
+    public void ReportChangesOnlyTheCommittedYearAndNeverAppliesRecordDrafts(bool all, int year)
+    {
+        var state = new ReceiptSearchState(new(2026, 11, 2)) { AllPeriods = all, ShopText = "未確定" };
+        Assert.True(state.SetReportYear(year));
+        Assert.Equal(new DateOnly(year, 11, 1), state.Month);
+        Assert.Equal(state.AppliedMonth, state.MonthText);
+        state.MonthText = "編集中";
+        Assert.True(state.SetReportYear(2027));
+        Assert.False(state.SetReportYear(0));
+        Assert.False(state.SetReportYear(10000));
+        Assert.Equal("2027-11", state.AppliedMonth);
+        Assert.Equal("編集中", state.MonthText);
+        Assert.Equal(all, state.AllPeriods);
+        Assert.Equal(all ? "all" : "2027-11", state.Query().Month);
+        Assert.Equal("", state.Query().Q);
+        Assert.Equal("未確定", state.ShopText);
+    }
+
+    [Theory]
     [InlineData("0001-01", -1)]
     [InlineData("9999-12", 1)]
     public void MonthNavigationDoesNotOverflow(string month, int delta)

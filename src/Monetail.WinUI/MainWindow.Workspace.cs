@@ -13,6 +13,7 @@ public sealed partial class MainWindow
         ReceiptEditor,
         TransferEditor,
         BalanceEditor,
+        AnalyticsPage,
         ManagementPage,
         LedgerChoicePage
     }
@@ -37,12 +38,17 @@ public sealed partial class MainWindow
         RecordSelectionIndicator.Visibility = screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? Visibility.Visible : Visibility.Collapsed;
         RecordButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
             screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? "選択中" : "");
+        AnalyticsIndicator.Visibility = screen == WorkspaceScreen.AnalyticsPage ? Visibility.Visible : Visibility.Collapsed;
+        AnalyticsButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
+            screen == WorkspaceScreen.AnalyticsPage ? "選択中" : "");
         SettingsButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
             screen == WorkspaceScreen.ManagementPage ? "選択中" : "");
         ErrorNotice.IsOpen = false;
         ErrorNotice.Visibility = Visibility.Collapsed;
-        if (screen is WorkspaceScreen.ManagementPage or WorkspaceScreen.LedgerChoicePage)
+        if (screen is WorkspaceScreen.AnalyticsPage or WorkspaceScreen.ManagementPage or WorkspaceScreen.LedgerChoicePage)
             ResetMemoPanel();
+        if (screen == WorkspaceScreen.HomePage)
+            recordHome?.SetReportActive(false);
         if (screen == WorkspaceScreen.HomePage && RecordPage is { } current)
         {
             if (!RecordEditorActive)
@@ -92,6 +98,13 @@ public sealed partial class MainWindow
                 BalancePage.AuthenticationRequired += StopEditorAuthentication;
                 BalancePage.ParticipationEnded += () => ShowMembershipAfterRemovalAsync(connection.Api, lifetime.Token);
                 break;
+            case WorkspaceScreen.AnalyticsPage:
+                EnsureRecordHome();
+                recordHome!.SetReportActive(true);
+                WorkspaceHost.Navigate(typeof(Views.Reports.CashFlowPage));
+                CashFlowPage!.ReadFailed += ReportReadFailed;
+                _ = LoadCashFlowAsync();
+                break;
             case WorkspaceScreen.ManagementPage:
                 EnsureManagement();
                 WorkspaceHost.Navigate(typeof(ManagementPage), management);
@@ -112,9 +125,11 @@ public sealed partial class MainWindow
             ShowMemoPanel();
     }
 
-    private void WorkspaceFailed(object? sender, string message)
+    private async void WorkspaceFailed(RecordHomePage sender, string message, Exception? error)
     {
-        if (!closed && ReferenceEquals(sender, RecordPage) && IsRecordPageVisible)
+        if (closed || !ReferenceEquals(sender, RecordPage) || !IsRecordPageVisible)
+            return;
+        if (error is null || !await HandleRecordReadFailureAsync(error))
             ShowError(message);
     }
 
@@ -127,6 +142,12 @@ public sealed partial class MainWindow
             settings.ReturnRequested -= ReturnFromManagement;
             settings.Release();
         }
+        if (CashFlowPage is { } report)
+        {
+            report.ReadFailed -= ReportReadFailed;
+            report.Release();
+            retainedReport = null;
+        }
         (WorkspaceHost.Content as LedgerChoiceView)?.Release();
         ReceiptPage?.Release();
         TransferPage?.Release();
@@ -137,7 +158,7 @@ public sealed partial class MainWindow
     private void HideWorkspace()
     {
         SuspendRecordReads();
-        if (paymentMemos?.AwaitingLogin != true && (!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameRecovery is null && creationOwner is null)
+        if (retainedReport is null && paymentMemos?.AwaitingLogin != true && (!RecordEditorActive || !EditorAwaitingLogin) && management?.Context.IsSuspended != true && listRecoveryOwner is null && renameRecovery is null && creationOwner is null)
             ReleaseWorkspace();
         WorkspaceHost.Visibility = WorkspaceHeader.Visibility = MemoPanel.Visibility = Visibility.Collapsed;
     }

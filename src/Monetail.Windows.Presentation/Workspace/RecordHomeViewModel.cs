@@ -5,6 +5,7 @@ using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Presentation.Balances;
+using Monetail.Windows.Presentation.Lists;
 using Monetail.Windows.Presentation.Receipts;
 using Monetail.Windows.Presentation.Transfers;
 
@@ -87,7 +88,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         var current = client ?? throw new InvalidOperationException();
         var (people, methods) = await current.LoadTransferMastersAsync(ledgerId, token);
         token.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(current, client))
+        if (disposed || !ReferenceEquals(current, client))
             throw new OperationCanceledException(token);
         // キャッシュ通知がUIキューに残っていても、無効な条件の業務GETを先に送らない。
         if (ClearMissingChoices(people, methods))
@@ -101,12 +102,25 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public bool MastersChanged(Guid ledger)
     {
-        if (disposed || client is null || ledger != ledgerId)
+        if (disposed || reportActive || client is null || ledger != ledgerId)
             return false;
         var changed = RefreshCachedChoices();
         Receipts.RefreshNames();
         Transfers.RefreshNames();
         return changed;
+    }
+
+    // 同じ支払者でも記録は月、集計は年で候補を判定する。非表示の記録が選択を解除しないようにする。
+    private bool reportActive, restoreReportPayments;
+    public void SetReportActive(bool active)
+    {
+        if (disposed || reportActive == active)
+            return;
+        reportActive = active;
+        if (active)
+            Suspend();
+        else
+            MastersChanged(ledgerId);
     }
 
     private bool disposed;
@@ -176,15 +190,17 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public Task ApplyChangedFiltersAsync() => ReadFiltersAsync();
 
+    private bool SameConditions(ReceiptListQuery receipts) =>
+        receipts == Receipts.Conditions && Search.TransferQuery() == Transfers.Conditions && Search.BalanceQuery() == Balances.Conditions;
+
     private Task ReadFiltersAsync(bool search = false, bool resume = false, CancellationToken token = default)
     {
-        if (disposed || token.IsCancellationRequested)
+        if (disposed || reportActive || token.IsCancellationRequested)
             return Task.CompletedTask;
         ClearChangedWriteRefresh();
         var receiptQuery = Search.Receipts.Query();
         // 同じ条件での明示検索だけは、3一覧を先頭から読み、結果内にある選択を維持する。
-        var repeat = search && receiptQuery == Receipts.Conditions && Search.TransferQuery() == Transfers.Conditions &&
-            Search.BalanceQuery() == Balances.Conditions;
+        var repeat = search && SameConditions(receiptQuery);
         var receipt = repeat || receiptQuery != Receipts.Conditions
             ? Receipts.StartAsync(receiptQuery, token, repeat)
             : resume ? Receipts.ResumeAsync(token) : Task.CompletedTask;
@@ -267,7 +283,51 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         return Task.WhenAll(primary, receipt, transfer, balance);
     }
 
-    public Task ResumeAsync(CancellationToken token = default) => ReadFiltersAsync(resume: true, token: token);
+    public async Task ResumeAsync(CancellationToken token = default)
+    {
+        if (disposed || reportActive || token.IsCancellationRequested)
+            return;
+        // 集計で再認証したときは人物だけが復元される。一覧の読取があればそこで支払方法も取得する。
+        var restore = restoreReportPayments && client is not null && client.CachedPayments(ledgerId) is null &&
+            client.LedgerPermissions(ledgerId)?.CurrentRole is not null && SameConditions(Search.Receipts.Query()) &&
+            !Receipts.NeedsResume && !Transfers.NeedsResume && !Balances.NeedsResume;
+        try
+        {
+            // 補完に失敗しても、既存一覧の再試行・追加読込は可能にする。
+            await ReadFiltersAsync(resume: true, token: token);
+            if (restore)
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(token, windowLifetime);
+                await GetMastersAsync(wait.Token);
+                MastersChanged(ledgerId);
+            }
+        }
+        finally
+        {
+            // 離脱で中断した場合だけ次回に持ち越す。通信失敗は明示操作を待つ。
+            if (!token.IsCancellationRequested && !reportActive)
+                restoreReportPayments = false;
+        }
+    }
+
+    public static string ResumeError(Exception error) =>
+        RecordReadError.Classify(error) == ReadFailure.Unhandled
+            ? "一覧を表示できませんでした。"
+            : RecordReadError.Describe(error, error switch
+            {
+                PaymentMethodRequestException payment => payment.StatusCode,
+                PeopleRequestException people => people.StatusCode,
+                LedgerRequestException ledger => ledger.StatusCode,
+                _ => null
+            });
+
+    public void SuspendForReportAuthentication()
+    {
+        // 所属一覧の更新でも呼ばれるRebindでは、補完を予約しない。
+        restoreReportPayments = true;
+        Suspend();
+    }
+
     public void Suspend()
     {
         Receipts.Suspend();

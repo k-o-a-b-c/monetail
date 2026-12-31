@@ -177,6 +177,13 @@ public partial class App
         await Wait(() => MemoDialog() is null);
         Check(Visible(root, "HomePage") && balanceWrites == 1 && vm.Rows[0].Memo == "次の確認" &&
             vm.IsDirty && writes.Count == 1, "記録外移動の左保存成功→右の取消はホームに留まり、左の保存を取り消さず右の入力を保持");
+        await InvokeAsync(() => Find<Button>(root, "AnalyticsButton"));
+        await Wait(() => DialogInputReady(MemoDialog()));
+        await InvokeAsync(() => Choose(MemoDialog()!, "編集に戻る"));
+        await Wait(() => MemoDialog() is null);
+        Check(Visible(root, "HomePage") && vm.IsDirty && vm.Rows[0].Memo == "次の確認" &&
+            !fixture.Requests.Any(path => path.EndsWith("/reports/cash-flow", StringComparison.Ordinal)),
+            "集計への移動も未保存支払メモの確認を経由し、取消なら集計を取得しない");
         First<TextBox>("PaymentMemoText").Text = saved;
         await Wait(() => !vm.IsDirty);
         await InvokeAsync(() => Part<Button>("MemoCollapse"));

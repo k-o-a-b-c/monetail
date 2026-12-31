@@ -16,7 +16,7 @@ public sealed partial class RecordHomePage : Page
 
     private readonly FormKeyboard keyboard;
     private CancellationTokenSource? homeResume;
-    public event EventHandler<string>? Failed;
+    public event Action<RecordHomePage, string, Exception?>? Failed;
     public RecordHomePage()
     {
         InitializeComponent();
@@ -96,7 +96,7 @@ public sealed partial class RecordHomePage : Page
                 await Task.Yield();
                 if (!Current(pending))
                     return;
-                await ViewModel!.ResumeAsync();
+                await ViewModel!.ResumeAsync(pending.Token);
                 if (!Current(pending))
                     return;
                 ReceiptsView.ObserveViewport();
@@ -110,7 +110,7 @@ public sealed partial class RecordHomePage : Page
             {
                 System.Diagnostics.Trace.TraceError("Record home resume failed: {0}", error.GetType().FullName);
                 if (Current(pending))
-                    Failed?.Invoke(this, "一覧を表示できませんでした。");
+                    Failed?.Invoke(this, RecordHomeViewModel.ResumeError(error), error);
             }
             finally
             {
@@ -122,9 +122,9 @@ public sealed partial class RecordHomePage : Page
 
     public void Suspend()
     {
+        ViewModel?.Suspend();
         homeResume?.Cancel();
         homeResume = null;
-        ViewModel?.Suspend();
     }
 
     public void Release()
@@ -152,7 +152,7 @@ public sealed partial class RecordHomePage : Page
         {
             System.Diagnostics.Trace.TraceError("Record search failed: {0}", error.GetType().FullName);
             if (ReferenceEquals(ViewModel, model) && Visible())
-                Failed?.Invoke(this, "一覧を表示できませんでした。");
+                Failed?.Invoke(this, "一覧を表示できませんでした。", error);
         }
 
         if (ViewModel?.MonthError is not null)

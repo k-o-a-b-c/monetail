@@ -43,6 +43,19 @@ public sealed class ReceiptSearchState
         if (!pendingText) MonthText = Format(Month);
         return true;
     }
+    // 集計は記録の適用年だけを変える。入力中の年月・一覧の月・全期間モードは確定し直さない。
+    public bool SetReportYear(int year)
+    {
+        if (year is < 1 or > 9999)
+            return false;
+
+        bool editing = MonthText != Format(Month);
+        Month = new DateOnly(year, Month.Month, 1);
+        if (!editing)
+            MonthText = Format(Month);
+        return true;
+    }
+
     public void SelectMonth(DateOnly date)
     {
         Month = new(date.Year, date.Month, 1); MonthText = Format(Month); AllPeriods = false; MonthError = null;

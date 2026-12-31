@@ -91,6 +91,7 @@ public sealed partial class MainWindow
         UpdateReceiptActions();
         UpdateTransferActions();
         UpdateBalanceActions();
+        if (CashFlowPage?.ViewModel is { } report) await report.MastersChangedAsync();
         if (paymentMemos is { AwaitingLogin: false } panel)
             await panel.MastersChangedAsync();
         if (filtersChanged && ReferenceEquals(home, recordHome) && IsRecordPageVisible && !RecordEditorActive && RecordPage is { } page)
@@ -108,22 +109,30 @@ public sealed partial class MainWindow
             BalanceListViewModel balances => balances.Failure,
             _ => null
         };
-        if (!RecordEditorActive && IsRecordPageVisible)
-        {
-            if (failure is AuthenticationRejectedException or AuthenticationContextChangedException)
-                NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
-            else if (failure is not null && currentLedger is { } ledger && account is not null)
-            {
-                var api = connection.Api;
-                var permissions = api.LedgerPermissions(ledger.LedgerId);
-                if (permissions is { CurrentRole: null })
-                    await RunAsync(() => ShowMembershipAfterRemovalAsync(api, lifetime.Token));
-                else if (permissions is null && !busy)
-                    ShowPermissionCheckError(ledger.LedgerId, api);
-            }
-        }
+        if (failure is not null && !RecordEditorActive && IsRecordPageVisible)
+            await HandleRecordReadFailureAsync(failure);
         UpdateTransferActions();
         UpdateBalanceActions();
+    }
+
+    private async Task<bool> HandleRecordReadFailureAsync(Exception failure)
+    {
+        if (failure is AuthenticationRejectedException or AuthenticationContextChangedException)
+        {
+            NavigateToLogin("ログインを継続できません。もう一度ログインしてください。");
+            return true;
+        }
+        if (currentLedger is not { } ledger || account is null)
+            return false;
+        var api = connection.Api;
+        var permissions = api.LedgerPermissions(ledger.LedgerId);
+        if (permissions is { CurrentRole: null })
+            await RunAsync(() => ShowMembershipAfterRemovalAsync(api, lifetime.Token));
+        else if (permissions is null && !busy)
+            ShowPermissionCheckError(ledger.LedgerId, api);
+        else
+            return false;
+        return true;
     }
 
     private void UpdateReceiptActions()

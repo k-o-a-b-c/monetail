@@ -126,7 +126,7 @@ public sealed partial class RecordHomePage
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Failed?.Invoke(this, "表示レイアウトを保存できませんでした。");
+            Failed?.Invoke(this, "表示レイアウトを保存できませんでした。", null);
         }
     }
 
