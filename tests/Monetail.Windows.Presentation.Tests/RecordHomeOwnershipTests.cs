@@ -428,6 +428,57 @@ public sealed class RecordHomeOwnershipTests
     }
 
     [Fact]
+    public async Task ReturningFromReauthenticatedReportRestoresMissingPaymentsWithoutReloadingUnchangedLists()
+    {
+        using var fixture = new Fixture();
+        using var home = fixture.Create();
+        await home.StartAsync();
+        home.MastersChanged(fixture.Ledger);
+        var payment = home.Payments[1];
+        await home.SetPaymentCommand.ExecuteAsync(payment);
+        var selected = home.Receipts.SelectedItem = Assert.Single(home.Receipts.Rows);
+        home.SetReportActive(true);
+        fixture.Cache.Clear();
+        fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
+        await fixture.Api.GetCashFlowPeopleAsync(fixture.Ledger, default);
+        var reads = fixture.Paths.Count;
+        home.SetReportActive(false);
+        await home.ResumeAsync();
+        Assert.Equal(payment, home.Payment);
+        Assert.Same(selected, home.Receipts.SelectedItem);
+        Assert.EndsWith("/payment-methods", Assert.Single(fixture.Paths.Skip(reads)));
+        await home.ResumeAsync();
+        Assert.Equal(reads + 1, fixture.Paths.Count);
+    }
+
+    [Fact]
+    public async Task PaymentRestoreFailureDoesNotBlockExistingReceiptRetry()
+    {
+        using var fixture = new Fixture();
+        using var home = fixture.Create();
+        fixture.Observe = uri =>
+        {
+            if (uri.AbsolutePath.EndsWith("/receipts", StringComparison.Ordinal))
+                throw new HttpRequestException();
+        };
+        await home.StartAsync();
+        Assert.True(home.Receipts.IsInitialFailure);
+        home.SetReportActive(true);
+        fixture.Cache.Clear();
+        fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
+        await fixture.Api.GetCashFlowPeopleAsync(fixture.Ledger, default);
+        home.SetReportActive(false);
+        fixture.Observe = _ => throw new HttpRequestException();
+        await Assert.ThrowsAsync<ApiConnectionException>(() => home.ResumeAsync());
+        Assert.Equal(1, fixture.Count("receipts"));
+
+        fixture.Observe = null;
+        await home.Receipts.RetryAsync();
+        Assert.Equal(2, fixture.Count("receipts"));
+        Assert.Single(home.Receipts.Rows);
+    }
+
+    [Fact]
     public async Task ClearedCacheIsNotDeletionAndAHiddenMasterChangeWaitsForResume()
     {
         using var fixture = new Fixture();

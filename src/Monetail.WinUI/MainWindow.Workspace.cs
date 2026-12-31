@@ -125,9 +125,11 @@ public sealed partial class MainWindow
             ShowMemoPanel();
     }
 
-    private void WorkspaceFailed(object? sender, string message)
+    private async void WorkspaceFailed(RecordHomePage sender, string message, Exception? error)
     {
-        if (!closed && ReferenceEquals(sender, RecordPage) && IsRecordPageVisible)
+        if (closed || !ReferenceEquals(sender, RecordPage) || !IsRecordPageVisible)
+            return;
+        if (error is null || !await HandleRecordReadFailureAsync(error))
             ShowError(message);
     }
 

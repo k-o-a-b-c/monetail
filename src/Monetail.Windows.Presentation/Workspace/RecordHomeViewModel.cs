@@ -189,6 +189,9 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
 
     public Task ApplyChangedFiltersAsync() => ReadFiltersAsync();
 
+    private bool SameConditions(ReceiptListQuery receipts) =>
+        receipts == Receipts.Conditions && Search.TransferQuery() == Transfers.Conditions && Search.BalanceQuery() == Balances.Conditions;
+
     private Task ReadFiltersAsync(bool search = false, bool resume = false, CancellationToken token = default)
     {
         if (disposed || reportActive || token.IsCancellationRequested)
@@ -196,8 +199,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         ClearChangedWriteRefresh();
         var receiptQuery = Search.Receipts.Query();
         // 同じ条件での明示検索だけは、3一覧を先頭から読み、結果内にある選択を維持する。
-        var repeat = search && receiptQuery == Receipts.Conditions && Search.TransferQuery() == Transfers.Conditions &&
-            Search.BalanceQuery() == Balances.Conditions;
+        var repeat = search && SameConditions(receiptQuery);
         var receipt = repeat || receiptQuery != Receipts.Conditions
             ? Receipts.StartAsync(receiptQuery, token, repeat)
             : resume ? Receipts.ResumeAsync(token) : Task.CompletedTask;
@@ -280,7 +282,21 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         return Task.WhenAll(primary, receipt, transfer, balance);
     }
 
-    public Task ResumeAsync(CancellationToken token = default) => ReadFiltersAsync(resume: true, token: token);
+    public async Task ResumeAsync(CancellationToken token = default)
+    {
+        // 集計で再認証したときは人物だけが復元される。一覧の読取があればそこで支払方法も取得する。
+        var restorePayments = !disposed && !reportActive && !token.IsCancellationRequested && client is not null &&
+            client.CachedPayments(ledgerId) is null && client.LedgerPermissions(ledgerId)?.CurrentRole is not null &&
+            SameConditions(Search.Receipts.Query()) && !Receipts.NeedsResume && !Transfers.NeedsResume && !Balances.NeedsResume;
+        // 補完に失敗しても、既存一覧の再試行・追加読込は可能にする。
+        await ReadFiltersAsync(resume: true, token: token);
+        if (restorePayments)
+        {
+            await GetMastersAsync(token);
+            MastersChanged(ledgerId);
+        }
+    }
+
     public void Suspend()
     {
         Receipts.Suspend();
