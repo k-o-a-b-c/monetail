@@ -10,7 +10,7 @@ using Microsoft.UI.Xaml.Media;
 using Monetail.Windows.Presentation.Reports;
 using Monetail.Windows.Presentation.Workspace;
 using Monetail.WinUI.Input;
-using Windows.System;
+using VirtualKey = Windows.System.VirtualKey;
 using Windows.UI.Core;
 
 namespace Monetail.WinUI.Views.Reports;
