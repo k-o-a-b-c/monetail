@@ -49,10 +49,11 @@ internal sealed class FormKeyboard
         }), true);
         foreach (var input in inputs) ObserveInput(input);
     }
-    private readonly HashSet<TextBox> observed = [];
+    // 共有パネルは記録Pageより長寿命。仮想化で外れた入力を一覧で保持しない。
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBox, object> observed = new();
     internal void ObserveInput(TextBox input)
     {
-        if (!observed.Add(input)) return;
+        if (!observed.TryAdd(input, this)) return;
         input.TextCompositionStarted += (_, _) => composing.Add(input);
         input.TextCompositionEnded += (_, _) =>
         {
@@ -82,10 +83,15 @@ internal sealed class FormKeyboard
         var combo = Ancestor<ComboBox>(focused);
         if (input is { AcceptsReturn: true } || Ancestor<RichEditBox>(focused) is not null || combo is { IsDropDownOpen: true })
             return null;
+        if (control && editsListRows)
+        {
+            // 表のどの行・ボタンでも、領域の保存だけを実行する。無効時は通常Enterに流さない。
+            return canSave() && save is not null ? save() : Task.CompletedTask;
+        }
         if (Ancestor<ListViewBase>(focused) is not null)
         {
-            // 通常一覧のキー操作には介入しない。編集表の行ボタンではCtrl+Enterだけを保存に使う。
-            if (!editsListRows || input is not { IsReadOnly: false } && !(control && Ancestor<Button>(focused) is not null))
+            // 通常一覧と編集表の行ボタンの通常Enterは標準操作に任せる。
+            if (!editsListRows || input is not { IsReadOnly: false })
                 return null;
         }
         if (control)

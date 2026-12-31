@@ -73,7 +73,8 @@ public sealed partial class MainWindow : Window
 
     private async void ShowManagement(object sender, RoutedEventArgs e)
     {
-        if (busy || selectingLedger || ManagementDialogOpen || !await LeaveRecordEditorAsync()) return;
+        if (busy || selectingLedger || ManagementDialogOpen || !await ConfirmRecordDepartureAsync()) return;
+        ResetRecordEditorsForDeparture();
         if (ManagementPage is null)
             NavigateWorkspace(WorkspaceScreen.ManagementPage);
         if (ManagementPage is { } page)

@@ -17,10 +17,17 @@ namespace Monetail.WinUI;
 public sealed partial class MainWindow
 {
     private bool closeApproved;
-    private bool WindowCloseBlocked => selectingLedger || orderLeaveDialog is not null || OrderEditing && OrderDepartureBusy(closingWindow: true);
+    private void ResetRecordEditorsForDeparture()
+    {
+        ResetBalanceEditor();
+        ResetTransferEditor();
+        ResetReceiptEditor();
+    }
+
+    private bool WindowCloseBlocked => paymentMemos?.IsBusy == true || selectingLedger || orderLeaveDialog is not null || OrderEditing && OrderDepartureBusy(closingWindow: true);
     private bool NeedsWindowLeaveConfirmation => NeedsOrderLeaveConfirmation ||
         !EditorAwaitingLogin && listRecoveryOwner is null &&
-        (RecordEditorActive || ManagementPage?.RequiresInvitationLeaveConfirmation == true);
+        (RecordEditorActive || paymentMemos is { IsDirty: true } or { HasUnknownWrite: true } || ManagementPage?.RequiresInvitationLeaveConfirmation == true);
 
     private async void ConfirmWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
@@ -37,7 +44,7 @@ public sealed partial class MainWindow
         if (NeedsWindowLeaveConfirmation &&
             (!await ConfirmOrderLeaveAsync(closingWindow: true) ||
              !EditorAwaitingLogin && listRecoveryOwner is null &&
-             (!await LeaveRecordEditorAsync() || ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync())))
+             (!await ConfirmRecordDepartureAsync() || ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync())))
             return;
         if (closed || WindowCloseBlocked)
             return;
@@ -175,9 +182,11 @@ public sealed partial class MainWindow
         if (closed || ReceiptPage?.ViewModel?.Context is not { } context || !EditorContextMatches(context))
             return false;
         var methods = context.Api.CachedPayments(context.LedgerId);
+        var affected = completion.AffectedEstimates(ReceiptPage.ViewModel!.Editor, DateOnly.FromDateTime(DateTime.Today)).ToArray();
         ResetReceiptEditor();
         ReturnFromReleasedEditor();
         var page = RecordPage;
+        var estimates = InvalidateMemoEstimateAsync(affected);
         if (recordHome is { } home)
         {
             if (completion.Request.Operation == ReceiptWriteOperation.Delete)
@@ -185,6 +194,7 @@ public sealed partial class MainWindow
             else if (completion.SavedId is Guid id && completion.Snapshot is { } saved && methods is not null)
                 await home.ShowSavedReceiptAsync(id, saved, methods, lifetime.Token);
         }
+        await estimates;
         return !closed && page is not null && IsRecordPageVisible && ReferenceEquals(page, RecordPage) && EditorContextMatches(context);
     }
 
@@ -377,9 +387,11 @@ public sealed partial class MainWindow
         if (closed || TransferPage?.ViewModel?.Context is not { } context || !EditorContextMatches(context))
             return false;
         var methods = TransferMethods;
+        var affected = completion.AffectedEstimates(TransferPage.ViewModel!.Editor, DateOnly.FromDateTime(DateTime.Today)).ToArray();
         ResetTransferEditor();
         ReturnFromReleasedEditor();
         var savedPage = RecordPage;
+        var estimates = InvalidateMemoEstimateAsync(affected);
         if (recordHome is { } home)
         {
             if (deleted)
@@ -387,6 +399,7 @@ public sealed partial class MainWindow
             else if (completion.SavedId is Guid id && snapshot is not null && methods is not null)
                 await home.ShowSavedTransferAsync(id, snapshot, methods, lifetime.Token);
         }
+        await estimates;
         // 一覧再取得中の認証喪失・終了後は、保存して移動の後続遷移を許可しない。
         return !closed && savedPage is not null && IsRecordPageVisible && ReferenceEquals(savedPage, RecordPage) && EditorContextMatches(context);
     }

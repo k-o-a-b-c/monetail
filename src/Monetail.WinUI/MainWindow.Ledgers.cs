@@ -150,6 +150,7 @@ public sealed partial class MainWindow
     // 家計簿を離れることが確定した時だけ呼ぶ。401退避では振替の入力を保持する。
     private void DiscardLedgerContents()
     {
+        ResetMemoPanel();
         ResetTransferEditor();
         ResetBalanceEditor();
         ResetReceiptEditor();
@@ -193,7 +194,7 @@ public sealed partial class MainWindow
     }
 
     private bool selectingLedger;
-    private bool LedgerNavigationBlocked => closed || busy || selectingLedger || ManagementDialogOpen ||
+    private bool LedgerNavigationBlocked => paymentMemos?.IsBusy == true || closed || busy || selectingLedger || ManagementDialogOpen ||
         authentication is not null || receiptOpening is not null || transferOpening is not null || balanceOpening is not null ||
         BalancePage?.ViewModel?.IsBusy == true ||
         ReceiptPage?.ViewModel is { IsTransitioning: true } or { IsSending: true } or { IsReloadingConflict: true } ||
@@ -218,9 +219,7 @@ public sealed partial class MainWindow
         try
         {
             // 破棄の承認ではまだ編集を解放しない。保存して移動の場合だけ通常の保存後一覧へ戻る。
-            if (balance is not null && !await balance.TryLeaveAsync() ||
-                transfer is not null && !await transfer.TryLeaveAsync() ||
-                receipt is not null && !await receipt.TryLeaveAsync() ||
+            if (!await ConfirmRecordDepartureAsync() ||
                 !await ConfirmOrderLeaveAsync(switchLedger: true) ||
                 ManagementPage is { } managementPage && !await managementPage.ConfirmInvitationLeaveAsync())
                 return;

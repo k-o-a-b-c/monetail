@@ -226,10 +226,14 @@ public partial class App
         await Wait(() => CloseRatio(Display().Top, savedTop) && CloseRatio(Display().Left, savedLeft));
         Check(true, "新しいWindow・家計簿でも同じWindowsユーザーの保存済み2比率を復元する");
         Find<TextBox>(root, "RecordKeyword").Text = draft;
+        // リセットは支払メモも初期幅で展開する。左右を合わせて初期比率を測定できる幅を確保する。
+        await ResizeLayoutHost(root, 1200, 720);
         await Reset(true);
         await Wait(() => CloseRatio(Display().Top, .6) && CloseRatio(Display().Left, 2d / 3));
-        Check((!File.Exists(file) || Stored(.6, 2d / 3)) && Find<TextBox>(root, "RecordKeyword").Text == draft,
-            "管理メニューの標準確認から確定すると2比率が初期値に戻り、検索下書きは消えない");
+        var defaults = new HomeLayoutSettings(directory);
+        Check(Stored(.6, 2d / 3) && defaults.MemoExpanded && defaults.MemoWidth == HomeLayoutSettings.DefaultMemoWidth &&
+            Find<TextBox>(root, "RecordKeyword").Text == draft,
+            "管理メニューの標準確認で2比率・パネル幅・開閉の4項目が初期値に戻り、検索下書きは消えない");
     }
 
     private static bool FirstLayoutRowVisible(ListView list)

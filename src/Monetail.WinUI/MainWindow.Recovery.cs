@@ -11,6 +11,7 @@ public sealed partial class MainWindow
         ReceiptPage?.ViewModel?.Context is { } receipt ? (receipt.AccountId, receipt.Origin, receipt.LedgerId) :
         TransferPage?.ViewModel?.Context is { } transfer ? (transfer.AccountId, transfer.Origin, transfer.LedgerId) :
         BalancePage?.ViewModel?.Context is { } balance ? (balance.AccountId, balance.Origin, balance.LedgerId) :
+        paymentMemos is { AwaitingLogin: true, Context: { } memo } ? (memo.AccountId, memo.Origin, memo.LedgerId) :
         management?.Context is { IsSuspended: true } settings ? (settings.AccountId, settings.Origin, settings.LedgerId) :
         null;
 
@@ -19,29 +20,26 @@ public sealed partial class MainWindow
 
     private bool SuspendWorkspaceForAuthentication()
     {
-        if (EditorAwaitingLogin)
-        {
-            if (BalancePage?.ViewModel?.AwaitingLogin == true)
-            {
-                BalancePage.SuspendForAuthentication();
-                recordHome?.Suspend();
-            }
-            if (management?.Context.IsSuspended == true)
-                ManagementPage?.SuspendForAuthentication();
-            return true;
-        }
+        var retainedMemo = SuspendMemoPanel();
+        // 左右のいずれの401でも両方を退避する。既に退避中の左入力・位置を上書きしない。
         if (ReceiptPage is { ViewModel.Context: not null } receipt)
-            receipt.SuspendForAuthentication();
+        {
+            if (!receipt.ViewModel!.AwaitingLogin)
+                receipt.SuspendForAuthentication();
+        }
         else if (TransferPage is { ViewModel.Context: not null } transfer)
-            transfer.SuspendForAuthentication();
+        {
+            if (!transfer.ViewModel!.AwaitingLogin)
+                transfer.SuspendForAuthentication();
+        }
         else if (BalancePage is { ViewModel: not null } balance)
             balance.SuspendForAuthentication();
-        else if (ManagementPage?.SuspendForAuthentication() == true)
+        else if (ManagementPage?.SuspendForAuthentication() == true || management?.Context.IsSuspended == true)
         {
             ResetRecordHome();
             return true;
         }
-        else
+        else if (!retainedMemo)
             return false;
 
         recordHome?.Suspend();
@@ -159,6 +157,19 @@ public sealed partial class MainWindow
             {
                 ShowRetainedEditor();
                 await balancePage.ResumeAsync(api, lifetime.Token);
+            }
+            else if (RecordPage is { } home && paymentMemos?.AwaitingLogin == true)
+            {
+                ShowRetainedEditor();
+                home.Resume();
+            }
+            if (CurrentAfterReveal() && paymentMemos is { AwaitingLogin: true } panel)
+            {
+                MemoPanel.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
+                await panel.CheckDateAsync(DateOnly.FromDateTime(DateTime.Today));
+                await panel.ResumeAsync(api);
+                if (CurrentAfterReveal() && ReferenceEquals(panel, paymentMemos) && !panel.AwaitingLogin)
+                    MemoPanel.RestoreInput();
             }
         }
         catch (Exception error) when (error is AuthenticationRejectedException or AuthenticationContextChangedException)

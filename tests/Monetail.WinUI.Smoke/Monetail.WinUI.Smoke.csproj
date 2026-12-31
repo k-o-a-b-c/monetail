@@ -60,9 +60,12 @@
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Recovery.cs" Link="MainWindow.Recovery.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Receipts.cs" Link="MainWindow.Receipts.cs" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Balances.cs" Link="MainWindow.Balances.cs" />
+    <Compile Include="../../src/Monetail.WinUI/MainWindow.PaymentMemos.cs" Link="MainWindow.PaymentMemos.cs" />
     <Page Include="../../src/Monetail.WinUI/Views/Balances/BalanceEditorPage.xaml" Link="Views/Balances/BalanceEditorPage.xaml" />
     <Compile Include="../../src/Monetail.WinUI/Views/Balances/BalanceEditorPage.xaml.cs" Link="Views/Balances/BalanceEditorPage.xaml.cs" />
 
+    <Page Include="../../src/Monetail.WinUI/Views/PaymentMemos/*.xaml" Link="Views/PaymentMemos/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Monetail.WinUI/Views/PaymentMemos/*.cs" Link="Views/PaymentMemos/%(Filename)%(Extension)" />
     <Page Include="../../src/Monetail.WinUI/Views/Management/*.xaml" Link="Views/Management/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/Views/Management/*.cs" Link="Views/Management/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Management.cs" Link="MainWindow.Management.cs" />

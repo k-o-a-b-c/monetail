@@ -129,7 +129,11 @@ public sealed partial class MainWindow
 
     private async Task ShowConnectionAsync()
     {
-        if (!EditorAwaitingLogin && !await LeaveRecordEditorAsync()) return;
+        if (!EditorAwaitingLogin)
+        {
+            if (!await ConfirmRecordDepartureAsync()) return;
+            ResetRecordEditorsForDeparture();
+        }
         if (account is not null && currentLedger is not null)
         {
             if (ManagementPage is null)
@@ -145,12 +149,16 @@ public sealed partial class MainWindow
 
     private async Task ConnectAsync(ApiEndpoint candidate, CancellationToken token)
     {
-        if (!EditorAwaitingLogin && !await LeaveRecordEditorAsync()) return;
+        if (!EditorAwaitingLogin)
+        {
+            if (!await ConfirmRecordDepartureAsync()) return;
+            ResetRecordEditorsForDeparture();
+        }
         if (!closed && !token.IsCancellationRequested)
             await GetAuthentication().ConnectAsync(candidate, token);
     }
 
-    private bool EditorAwaitingLogin => BalancePage?.ViewModel?.AwaitingLogin == true || TransferPage?.ViewModel?.AwaitingLogin == true || ReceiptPage?.ViewModel?.AwaitingLogin == true || management?.Context.IsSuspended == true;
+    private bool EditorAwaitingLogin => paymentMemos?.AwaitingLogin == true || BalancePage?.ViewModel?.AwaitingLogin == true || TransferPage?.ViewModel?.AwaitingLogin == true || ReceiptPage?.ViewModel?.AwaitingLogin == true || management?.Context.IsSuspended == true;
 
     // ログインへの移動準備。画面表示だけでは編集状態を破棄しない。
     private void NavigateToLogin(string? message = null)
@@ -195,8 +203,9 @@ public sealed partial class MainWindow
     {
         if (account is null || authentication is not null || selectingLedger || !await ConfirmOrderLeaveAsync() ||
             ManagementPage is { } page && !await page.ConfirmInvitationLeaveAsync() ||
-            !await LeaveRecordEditorAsync())
+            !await ConfirmRecordDepartureAsync())
             return;
+        ResetRecordEditorsForDeparture();
         ReturnFromReleasedEditor();
         await RunAsync(async () =>
         {
@@ -358,6 +367,7 @@ public sealed partial class MainWindow
         try
         {
             AppWindow.Closing -= ConfirmWindowClosing;
+            ResetMemoPanel();
             renameRecovery = null;
             OrderChoices?.CloseRowDialog();
             RecordPage?.Suspend();

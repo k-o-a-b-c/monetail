@@ -58,6 +58,8 @@ public partial class App
         new("balance-list", "record-lists", CheckBalanceList),
         new("balance-editor", "record-lists", CheckBalanceEditor),
         new("balance-editor-recovery", "record-lists", CheckBalanceEditorRecovery),
+        new("payment-memo-panel", "record-lists", CheckPaymentMemoPanel),
+        new("payment-memo-authentication", "record-lists", CheckPaymentMemoAuthentication),
         new("transfer-list", "record-lists", CheckTransferList),
         new("transfer-navigation", "record-lists", CheckTransferNavigation),
         new("receipt-navigation", "record-lists", CheckReceiptNavigation),

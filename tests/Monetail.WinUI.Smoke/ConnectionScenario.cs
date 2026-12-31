@@ -361,6 +361,7 @@ public partial class App
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ReceiptHistoryHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? TransfersHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? BalancesHandler;
+        internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? PaymentMemosHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? TaxRatesHandler;
         internal int TaxRatesRequests;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? PeopleHandler;
@@ -426,8 +427,12 @@ public partial class App
         internal bool OtherServerAuthenticated;
         internal bool IgnoreConnectionCancellation;
 
-        internal SyntheticConnection(bool saved = false)
+        internal SyntheticConnection(bool saved = false, bool defaultPanelLayout = false)
         {
+            // 左領域だけを対象とする既存シナリオは折りたたみ済みの実設定で検証する。
+            // 支払メモの専用シナリオは設定なしの既定展開で入り、左右を同時に操作する。
+            if (!defaultPanelLayout)
+                new Monetail.WinUI.Views.Workspace.HomeLayoutSettings(directory).SetMemoLayout(420, false);
             Settings = new(directory);
             if (!saved) return;
             Settings.Save(Endpoint);
@@ -710,6 +715,12 @@ public partial class App
                 return ReceiptHistoryHandler is null ? Json(new ReceiptAutofillInfo(null, null, null, null)) : await ReceiptHistoryHandler(request, token);
             if (path.EndsWith("/receipts", StringComparison.Ordinal) || path.Contains("/receipts/", StringComparison.Ordinal))
                 return ReceiptsHandler is not null ? await ReceiptsHandler(request, token) : Json(new ReceiptListInfo([], null));
+            if (path.EndsWith("/payment-memos", StringComparison.Ordinal))
+                return PaymentMemosHandler is not null ? await PaymentMemosHandler(request, token) :
+                    request.Method == HttpMethod.Get ? Json(new { paymentMemos = Array.Empty<object>() }) :
+                    throw new InvalidOperationException("想定しない支払メモの書込です。");
+            if (path.EndsWith("/balances/estimates", StringComparison.Ordinal) && BalancesHandler is null)
+                return Json(new { date = TransferQueryValues(request.RequestUri!)["date"], estimates = Array.Empty<object>() });
             if (path.EndsWith("/balances", StringComparison.Ordinal) || path.EndsWith("/balances/estimates", StringComparison.Ordinal))
                 return BalancesHandler is not null ? await BalancesHandler(request, token) : Json(new BalanceListInfo([], null));
             if (path.EndsWith("/transfers", StringComparison.Ordinal) || path.Contains("/transfers/", StringComparison.Ordinal))
