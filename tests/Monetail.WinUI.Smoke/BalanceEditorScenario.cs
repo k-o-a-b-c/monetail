@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Monetail.Windows.Presentation.Balances;
 using Monetail.WinUI.Views.Balances;
+using Windows.System;
 
 namespace Monetail.WinUI.Smoke;
 
@@ -23,6 +24,7 @@ public partial class App
         fixture.PaymentsHandler = masters.HandleAsync;
         var today = masters.Today;
         var dayReads = 0;
+        var dayGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var estimateReads = 0;
         var failDetail = false;
         var estimateFailure = true;
@@ -63,7 +65,7 @@ public partial class App
             }
             if (TransferQueryValues(uri).ContainsKey("date"))
             {
-                dayReads++;
+                if (++dayReads == 1) await dayGate.Task.WaitAsync(token);
                 if (failDetail) return new(HttpStatusCode.ServiceUnavailable);
             }
             var rows = existing ? new object[] { new { balanceId = id, date = today, paymentMethodId = masters.ActiveId,
@@ -74,7 +76,7 @@ public partial class App
         await StartSyntheticAsync();
         BalanceEditorPage? Page() => (root.FindName("WorkspaceHost") as Frame)?.Content as BalanceEditorPage;
         await InvokeAsync(() => Find<Button>(root, "BalanceRegister"));
-        await Wait(() => Page()?.ViewModel is { CanRetryEstimate: true } && Find<ListView>(root, "BalanceRows").ContainerFromIndex(1) is not null);
+        await Wait(() => dayReads == 1 && Page()?.ViewModel is not null && Find<ListView>(root, "BalanceRows").ContainerFromIndex(1) is not null);
         var page = Page()!;
         var model = page.ViewModel!;
         var list = Find<ListView>(root, "BalanceRows");
@@ -89,8 +91,33 @@ public partial class App
             AutomationProperties.GetName(amount).Contains("本日有効") && !apply.IsEnabled,
             "R07は専用Pageと標準の仮想化入力表。支払方法名を読み上げ、評価額の対象外行を区別");
         memo.Text = "手入力";
-        amount.Text = "-12";
-        await Wait(() => Find<Button>(root, "BalanceSave").IsEnabled);
+        amount.Text = "-11";
+        await ActivateReceiptInputWindowAsync();
+        await FocusTransferControl(amount);
+        Check(!model.CanSave && !Find<Button>(root, "BalanceSave").IsEnabled && model.DayMessage is not null,
+            "登録日の確認中は有効な手入力があっても保存ボタンを無効にする");
+        // ネイティブキーがページへ届く前にGETを解放しない。固定時間の待機に依存しない。
+        var enterReleased = false;
+        KeyEventHandler onKeyUp = (_, args) =>
+        {
+            if (args.Key == VirtualKey.Enter) enterReleased = true;
+        };
+        page.AddHandler(UIElement.KeyUpEvent, onKeyUp, true);
+        try
+        {
+            await PressReceiptKey(0x0D, 0x11);
+            await Wait(() => enterReleased);
+            amount.Text = "-12";
+            await Wait(() => model.Rows.Single(r => r.PaymentMethodId == masters.ActiveId).BalanceText == "-12");
+        }
+        finally
+        {
+            page.RemoveHandler(UIElement.KeyUpEvent, onKeyUp);
+            dayGate.TrySetResult();
+        }
+        await Wait(() => writes.Count != 0 || model.CanRetryEstimate && Find<Button>(root, "BalanceSave").IsEnabled);
+        Check(writes.Count == 0 && ReferenceEquals(page, Page()) && amount.Text == "-12",
+            "確認GET中のCtrl+Enterは保存を予約せず、確認後もPATCHせずに変更後の入力を保持する");
         Check(Find<InfoBar>(root, "BalanceEstimateNotice").IsOpen && dayReads == 1 && estimateReads == 1,
             "日付確認と推算取得は独立し、推算取得だけ失敗しても手入力で登録可能");
         await InvokeAsync(() => Find<Button>(root, "BalanceBack"));

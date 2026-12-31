@@ -29,7 +29,7 @@ public sealed partial class BalanceEditorPage : Page
     public BalanceEditorPage()
     {
         InitializeComponent();
-        keyboard = FormKeyboard.ForInputRows(this, () => ViewModel is { IsReadOnly: false, IsBusy: false } && !HasDialog, () => SaveAsync(false), BalanceDate);
+        keyboard = FormKeyboard.ForInputRows(this, () => ViewModel?.CanSave == true && !HasDialog, () => SaveAsync(false), BalanceDate);
         BalanceDate.IsCancellationTarget = target => ReferenceEquals(target, BalanceBack) || IsCancellationTarget?.Invoke(target) == true;
         BalanceDate.LosingFocus += (_, args) =>
             navigatingAway = BalanceDate.IsCancellationTarget(args.NewFocusedElement);
