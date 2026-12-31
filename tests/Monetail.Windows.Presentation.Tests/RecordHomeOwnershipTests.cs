@@ -456,6 +456,32 @@ public sealed class RecordHomeOwnershipTests
         });
     }
 
+    [Fact]
+    public async Task BalanceSaveClearsOnlyTheFilterThatIsUnavailableInTheSavedMonth()
+    {
+        using var fixture = new Fixture();
+        using var home = fixture.Create();
+        await home.SetPeriodCommand.ExecuteAsync(true);
+        home.MastersChanged(fixture.Ledger); // Shellのマスタ取得通知と同じ入口。
+        var owner = fixture.Person;
+        var method = Assert.Single(home.Payments, choice => choice.Id is not null).Id;
+        var original = fixture.People;
+        fixture.Cache.UpdatePeople(fixture.Cache.Capture(), fixture.Ledger,
+            original with { People = [original.People[0] with { ValidTo = new DateOnly(2026, 11, 30) }] });
+        await home.SetOwnerCommand.ExecuteAsync(new RecordFilterChoice(owner, "本人"));
+        await home.SetPaymentCommand.ExecuteAsync(new RecordFilterChoice(method, "現金"));
+        var queries = new List<Uri>();
+        fixture.Observe = queries.Add;
+        await home.ShowSavedBalanceAsync(new(2026, 12, 1));
+        Assert.Null(home.Search.Receipts.OwnerPersonId);
+        Assert.Equal(method, home.Search.Receipts.PaymentMethodId);
+        var query = Assert.Single(queries, uri => uri.AbsolutePath.EndsWith("/balances", StringComparison.Ordinal)).Query;
+        Assert.Contains("month=2026-12", query);
+        Assert.Contains($"paymentMethodId={method:D}", query);
+        Assert.DoesNotContain("ownerPersonId", query);
+        Assert.Null(home.Balances.SelectedDate);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly HttpClient http;

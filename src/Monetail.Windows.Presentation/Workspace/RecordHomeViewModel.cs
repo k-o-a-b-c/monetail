@@ -148,7 +148,7 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     public bool CanMovePrevious => Search.Receipts.CanMove(-1);
     public bool CanMoveNext => Search.Receipts.CanMove(1);
 
-    private RecordOpeningNotice? receiptOpening, transferOpening;
+    private RecordOpeningNotice? receiptOpening, transferOpening, balanceOpening;
     public RecordOpeningNotice? ReceiptOpening
     {
         get => receiptOpening; set => SetProperty(ref receiptOpening, value);
@@ -158,6 +158,14 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         get => transferOpening; set => SetProperty(ref transferOpening, value);
     }
 
+    public RecordOpeningNotice? BalanceOpening
+    {
+        get => balanceOpening; set => SetProperty(ref balanceOpening, value);
+    }
+
+    public event Func<Task>? RetryBalanceRequested;
+    [RelayCommand]
+    private Task RetryBalanceAsync() => RetryBalanceRequested?.Invoke() ?? Task.CompletedTask;
     public event Func<Task>? RetryReceiptRequested;
     public event Func<Task>? RetryTransferRequested;
     [RelayCommand]
@@ -203,44 +211,60 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         Search.ApplySavedReceipt(saved, methods);
-        return RefreshAfterWriteAsync(receiptWritten: true, savedId, token);
+        return RefreshAfterWriteAsync(RecordKind.Receipt, savedId, null, token);
     }
 
     public Task ShowDeletedReceiptAsync(CancellationToken token = default) =>
-        RefreshAfterWriteAsync(receiptWritten: true, savedId: null, token);
+        RefreshAfterWriteAsync(RecordKind.Receipt, null, null, token);
 
     public Task ShowSavedTransferAsync(Guid savedId, TransferSnapshot saved, PaymentMethodsInfo methods, CancellationToken token = default)
     {
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         Search.ApplySavedTransfer(saved, methods);
-        return RefreshAfterWriteAsync(receiptWritten: false, savedId, token);
+        return RefreshAfterWriteAsync(RecordKind.Transfer, savedId, null, token);
     }
 
     public Task ShowDeletedTransferAsync(CancellationToken token = default) =>
-        RefreshAfterWriteAsync(receiptWritten: false, savedId: null, token);
+        RefreshAfterWriteAsync(RecordKind.Transfer, null, null, token);
 
-    private Task RefreshAfterWriteAsync(bool receiptWritten, Guid? savedId, CancellationToken token)
+    public Task ShowSavedBalanceAsync(DateOnly savedDate, CancellationToken token = default)
     {
-        if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
+        if (disposed || token.IsCancellationRequested)
+            return Task.CompletedTask;
+        Search.Receipts.SelectMonth(savedDate);
+        Search.ApplySharedText(Search.AppliedTransferName);
+        return RefreshAfterWriteAsync(RecordKind.Balance, null, savedDate, token);
+    }
+
+    public Task ShowDeletedBalanceAsync(CancellationToken token = default) =>
+        RefreshAfterWriteAsync(RecordKind.Balance, null, null, token);
+
+    private enum RecordKind { Receipt, Transfer, Balance }
+    private Task RefreshAfterWriteAsync(RecordKind written, Guid? savedId, DateOnly? savedDate, CancellationToken token)
+    {
+        if (disposed || token.IsCancellationRequested)
+            return Task.CompletedTask;
         RefreshCachedChoices();
-        BeginWriteRefresh(receiptWritten, deleted: savedId is null);
-        // 書込対象は保存行を選択／削除後は未選択。他の一覧は条件変更なら先頭、同条件なら中断した読取だけ再開。
-        Task primary, other;
-        if (receiptWritten)
+        BeginWriteRefresh(written, deleted: savedId is null && savedDate is null);
+        // 書込対象は成功時だけ再取得し、条件に一致した保存行を選択する。他の一覧は条件変更時に先頭から、同条件なら未完了の読取だけを再開する。
+        var primary = written switch
         {
-            primary = savedId is Guid id ? Receipts.ShowSavedAsync(id, token) : Receipts.ShowDeletedAsync(token);
-            if (disposed || token.IsCancellationRequested) return primary;
-            var query = Search.TransferQuery();
-            other = query == Transfers.Conditions ? Transfers.ResumeAsync(token) : Transfers.StartAsync(query, token);
-        }
-        else
-        {
-            primary = savedId is Guid id ? Transfers.ShowSavedAsync(id, token) : Transfers.ShowDeletedAsync(token);
-            if (disposed || token.IsCancellationRequested) return primary;
-            var query = Search.Receipts.Query();
-            other = query == Receipts.Conditions ? Receipts.ResumeAsync(token) : Receipts.StartAsync(query, token);
-        }
-        return Task.WhenAll(primary, other, ReadBalancesAsync(repeat: false, resume: true, token));
+            RecordKind.Receipt => savedId is Guid r ? Receipts.ShowSavedAsync(r, token) : Receipts.ShowDeletedAsync(token),
+            RecordKind.Transfer => savedId is Guid t ? Transfers.ShowSavedAsync(t, token) : Transfers.ShowDeletedAsync(token),
+            _ => Balances.AfterWriteAsync(Search.BalanceQuery(), savedDate, token)
+        };
+        if (disposed || token.IsCancellationRequested)
+            return primary;
+        var receiptQuery = Search.Receipts.Query();
+        var receipt = written == RecordKind.Receipt ? Task.CompletedTask : receiptQuery == Receipts.Conditions
+            ? Receipts.ResumeAsync(token) : Receipts.StartAsync(receiptQuery, token);
+        if (disposed || token.IsCancellationRequested)
+            return Task.WhenAll(primary, receipt);
+        var transferQuery = Search.TransferQuery();
+        var transfer = written == RecordKind.Transfer ? Task.CompletedTask : transferQuery == Transfers.Conditions
+            ? Transfers.ResumeAsync(token) : Transfers.StartAsync(transferQuery, token);
+        var balance = written == RecordKind.Balance ? Task.CompletedTask : ReadBalancesAsync(repeat: false, resume: true, token);
+        return Task.WhenAll(primary, receipt, transfer, balance);
     }
 
     public Task ResumeAsync(CancellationToken token = default) => ReadFiltersAsync(resume: true, token: token);
@@ -392,5 +416,6 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         Balances.Dispose();
         RetryReceiptRequested = null;
         RetryTransferRequested = null;
+        RetryBalanceRequested = null;
     }
 }
