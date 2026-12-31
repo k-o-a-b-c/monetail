@@ -78,6 +78,10 @@ class SelectionTests(unittest.TestCase):
     def test_browser_workflow_is_not_an_input_to_required_checks(self):
         self.assertFalse(any(select([".github/workflows/authentication-browser.yml"]).values()))
 
+    def test_unsigned_windows_package_uses_its_dedicated_workflow(self):
+        self.assert_flags(["deploy/windows/build-bundle.ps1", "deploy/windows/removed.py", ".github/workflows/windows-package.yml"])
+        self.assert_flags(["deploy/windows/check-storage.cs"], "winui")
+
     def test_independent_domain_workflow_and_tests_do_not_select_required_jobs(self):
         for path in (".github/workflows/domain.yml",
                      "tests/Monetail.Domain.Tests/Monetail.Domain.Tests.csproj",

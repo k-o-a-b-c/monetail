@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Monetail.Windows.Authentication;
+using Windows.Storage;
 using Windows.System;
 
 namespace Monetail.WinUI;
@@ -12,7 +13,11 @@ internal static class WindowComposition
 
     internal static MainWindow Open(Func<ClientConnection>? createConnection = null, Action<MainWindow>? beforeActivate = null, string? layoutDirectory = null)
     {
+#if MONETAIL_MSIX
+        var directory = ApplicationData.Current.LocalFolder.Path;
+#else
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Monetail");
+#endif
         var services = new ServiceCollection();
         services.AddSingleton(_ => createConnection is null ? CreateConnection(directory) : createConnection());
         var provider = services.BuildServiceProvider();

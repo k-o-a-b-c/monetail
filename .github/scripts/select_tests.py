@@ -96,6 +96,12 @@ def selected_inputs(paths, *, strict=True):
         # 独立したブラウザーCI自身で検証し、必須CIの入力指紋には含めない。
         if path == ".github/workflows/authentication-browser.yml":
             continue
+        # 未署名Windows製品パッケージは、配布資材・WinUI参照元を含む専用CIで実物を検証する。
+        if path == "deploy/windows/check-storage.cs":
+            result["winui"].add(path)
+            continue
+        if path == ".github/workflows/windows-package.yml" or path.startswith("deploy/windows/"):
+            continue
         # DomainのテストとワークフローはDomain専用CIで検証する。
         if path == ".github/workflows/domain.yml" or path.startswith("tests/Monetail.Domain.Tests/"):
             continue
