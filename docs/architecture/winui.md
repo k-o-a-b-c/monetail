@@ -73,7 +73,7 @@
 
 確定仕様はレシート・振替・残高の3一覧と記録内で共有する支払メモパネル。共通フィルター・各一覧の取得と復帰は[記録ホーム](../specs/winui/features/record-home.md)、パネルの入力・保存・離脱は[支払メモ](../specs/winui/features/payment-memos.md)に従う。レシート・振替の月指定は全件を取得し、保存行をIDで選択する。残高一覧は同日分を登録日1行にまとめる。残高入力画面と支払メモパネルは後続工程。
 
-`RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と両一覧VMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
+`RecordHomePage`が共通検索と各一覧の入力・フォーカス・IMEを扱う。家計簿単位の`RecordHomeViewModel`が共通検索の`RecordSearchState`と3一覧のVMを持ち、Viewの再生成でも確定条件・下書き・行・選択・縦横位置を再利用する。共通キーワードは同じ入口から店名・振替名へ適用する。表示位置は一覧VMが保持し、Viewの`ListViewportController`が測定と適用を行う。
 
 ### 記録ホームのレイアウト設定
 
