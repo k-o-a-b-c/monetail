@@ -172,6 +172,31 @@ public sealed class BalanceListClientTests
         Assert.Equal(2, f.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(403)]
+    [InlineData(429)]
+    public async Task SupportsHtmlBoundaryDenialsButRejectsMalformedJsonAtTheSameStatus(int status)
+    {
+        var media = "text/html";
+        using var f = new Fixture(_ => new((HttpStatusCode)status)
+        {
+            Content = new StringContent("<html>拒否</html>", Encoding.UTF8, media)
+        });
+        var refusal = await Assert.ThrowsAsync<BalanceRequestException>(() => f.Api.ListBalancesAsync(Ledger, new("all")));
+        Assert.Equal((HttpStatusCode)status, refusal.StatusCode);
+        media = "application/json";
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListBalancesAsync(Ledger, new("all")));
+    }
+
+    [Fact]
+    public async Task KeepsNetworkFailureCauseAndDoesNotRetryWithoutUserAction()
+    {
+        using var f = new Fixture(_ => throw new HttpRequestException("synthetic interruption"));
+        var error = await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.ListBalancesAsync(Ledger, new("all")));
+        Assert.IsType<HttpRequestException>(error.InnerException);
+        Assert.Single(f.Requests);
+    }
+
     [Fact]
     public async Task VerifiesMembershipAfterFormal404ButNotAfterMalformed404()
     {

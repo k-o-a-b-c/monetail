@@ -26,6 +26,7 @@ public sealed partial class MonetailApiClient
         {
             var bytes = await SendResponseAsync(HttpMethod.Get, path, access, ct,
                 (content, readToken) => ReadBusinessResponseAsync(content, readToken, ResponseSizeFailure.SearchResult),
+                recordBoundaryFailure: (status, _) => new BalanceRequestException(status, null),
                 successStatus: HttpStatusCode.OK, validateSuccess: response => RequireJsonContent(response.Content),
                 requestFailure: (status, code, _) => new BalanceRequestException(status, code), cursorSent: query.Cursor is not null);
             var page = RecordPayloadJson.Read<BalanceListInfo>(bytes);
