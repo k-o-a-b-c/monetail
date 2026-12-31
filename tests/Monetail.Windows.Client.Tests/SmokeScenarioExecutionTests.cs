@@ -8,6 +8,7 @@ public sealed class SmokeScenarioExecutionTests
     private static readonly SmokeScenario[] Catalog =
     [
         new("first", "transfer-editor", () => Task.CompletedTask),
+        new("masters", "master-editors", () => Task.CompletedTask),
         new("connection-flow", "connection-flow", () => Task.CompletedTask),
         new("third", "existing", () => Task.CompletedTask),
         new("lists", "record-lists", () => Task.CompletedTask),
@@ -19,14 +20,15 @@ public sealed class SmokeScenarioExecutionTests
     {
         Assert.Equal(Catalog, SmokeScenarioExecution.Select(Catalog, []));
         var fullRun = SmokeScenarioExecution.Select(Catalog, ["--transfer-editor-only"])
+            .Concat(SmokeScenarioExecution.Select(Catalog, ["--master-editors-only"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--scenario", "connection-flow"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--existing-only"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--record-lists-only"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--receipt-editor-only"]))
             .Concat(SmokeScenarioExecution.Select(Catalog, ["--receipt-history-only"]));
         Assert.Equal(Catalog, fullRun);
-        Assert.Equal(Catalog[3], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "lists"])));
-        Assert.Equal(Catalog[4], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "fourth"])));
+        Assert.Equal(Catalog[4], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "lists"])));
+        Assert.Equal(Catalog[5], Assert.Single(SmokeScenarioExecution.Select(Catalog, ["--scenario", "fourth"])));
     }
     [Theory]
     [InlineData("--scenario")]

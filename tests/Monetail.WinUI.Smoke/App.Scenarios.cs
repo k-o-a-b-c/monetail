@@ -23,9 +23,9 @@ public partial class App
         new("transfer-saved-month", "transfer-editor", CheckTransferSavedMonth),
         new("transfer-opening", "transfer-editor", CheckTransferOpening),
         new("editor-page-lifetime", "transfer-editor", CheckEditorPageLifetime),
-        new("person-deletion", "transfer-editor", CheckPersonDeletion),
-        new("person-order", "transfer-editor", CheckPersonOrder),
-        new("categories", "transfer-editor", CheckCategories),
+        new("person-deletion", "master-editors", CheckPersonDeletion),
+        new("person-order", "master-editors", CheckPersonOrder),
+        new("categories", "master-editors", CheckCategories),
         // 起動・接続・家計簿は単独実行し、各プロセスの120秒上限に収める。
         new("connection-flow", "connection-flow", () => CheckConnectionFlow(output, capture)),
         new("shell", "existing", () => CheckShell(output, capture)),
