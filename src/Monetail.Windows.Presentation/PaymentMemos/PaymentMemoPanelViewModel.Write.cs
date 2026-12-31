@@ -38,6 +38,7 @@ public sealed partial class PaymentMemoPanelViewModel
             var result = await api.WritePaymentMemosAsync(request, Context.WindowToken, status => { if (Current()) denial = status; });
             if (!Current()) return;
             CancelRead(ref memoRead);
+            stagedMemos = null;
             ClearPending();
             sending = null;
             // PATCH成功は確定済み。後続のマスタ照合が失敗しても変更を二重保存しない。

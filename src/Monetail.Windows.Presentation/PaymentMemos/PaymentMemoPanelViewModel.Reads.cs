@@ -201,6 +201,7 @@ public sealed partial class PaymentMemoPanelViewModel
         if (estimate)
         {
             CancelRead(ref estimateRead);
+            stagedEstimates = null;
             estimateRead = source;
             estimateState = State.Loading;
             EstimateError = null;
@@ -208,6 +209,7 @@ public sealed partial class PaymentMemoPanelViewModel
         else
         {
             CancelRead(ref memoRead);
+            stagedMemos = null;
             memoRead = source;
             memoState = State.Loading;
             MemoError = null;
@@ -226,7 +228,7 @@ public sealed partial class PaymentMemoPanelViewModel
             {
                 var result = await api.GetPaymentMemosAsync(Ledger, source.Token);
                 if (!Current()) return;
-                if (MemosMatch(result)) AcceptMemos(result);
+                if (MasterError is null && MemosMatch(result)) AcceptMemos(result);
                 else stagedMemos = result;
             }
             if (estimate ? stagedEstimates is not null : stagedMemos is not null)

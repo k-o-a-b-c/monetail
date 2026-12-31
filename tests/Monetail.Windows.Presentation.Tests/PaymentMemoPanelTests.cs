@@ -173,6 +173,60 @@ public sealed class PaymentMemoPanelTests
         Assert.Single(f.Writes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NewConflictReloadSupersedesMemoListAwaitingMasters(bool latestGetFailsFirst)
+    {
+        using var f = new Fixture();
+        await f.Open();
+        f.Self.Memo = "入力を保持";
+        f.Write = Conflict;
+        await f.Model.SaveAsync();
+
+        f.AddNewMethodOnServer();
+        f.Memos = () => Task.FromResult(f.Stored("他端末で削除するメモ", id: f.NewMethod));
+        f.FailMasters = true;
+        await f.Model.ReloadAsync();
+        Assert.True(f.Model.CanReload);
+        Assert.True(f.Model.CanRetryMasters);
+        Assert.Equal("入力を保持", f.Self.Memo);
+        f.FailMasters = false;
+
+        if (latestGetFailsFirst)
+        {
+            f.Memos = () => Task.FromResult(ManagementTestContext.StoreUnavailable());
+            await f.Model.ReloadAsync();
+            await f.Model.RetryMastersAsync();
+            Assert.True(f.Model.CanReload);
+            Assert.False(f.Self.CanEdit);
+            Assert.Equal("入力を保持", f.Self.Memo);
+        }
+
+        var latestRevision = Guid.NewGuid();
+        f.Memos = () => Task.FromResult(ManagementTestContext.Json(new
+        {
+            paymentMemos = new[] { new PaymentMemoInfo(f.SelfPay, null, "最新のメモ", latestRevision) }
+        }));
+        await f.Model.ReloadAsync();
+        Assert.Equal("最新のメモ", f.Self.Memo);
+        Assert.Empty(f.Model.Rows.Single(r => r.PaymentMethodId == f.NewMethod).Memo);
+        Assert.False(f.Model.IsDirty);
+        Assert.False(f.Model.CanReload);
+        Assert.True(f.Self.CanEdit);
+        Assert.Single(f.Writes);
+        Assert.Equal(latestGetFailsFirst ? 4 : 3, f.MemoGets);
+
+        f.Self.Memo = "新しい変更";
+        f.Write = f.Empty;
+        await f.Model.SaveAsync();
+        Assert.Equal(2, f.Writes.Count);
+        using var document = JsonDocument.Parse(f.Writes[1].Body);
+        var row = Assert.Single(document.RootElement.GetProperty("paymentMemos").EnumerateArray());
+        Assert.Equal(f.SelfPay, row.GetProperty("paymentMethodId").GetGuid());
+        Assert.Equal(latestRevision, row.GetProperty("revision").GetGuid());
+    }
+
     [Fact]
     public async Task UnknownWriteKeepsOriginalBytesThroughAuthenticationAndChangedOwnership()
     {
