@@ -39,7 +39,7 @@ public partial class App
         input.SelectAll();
         var data = new DataPackage();
         data.SetText(raw);
-        Clipboard.SetContent(data);
+        await WaitForClipboard(() => Clipboard.SetContent(data));
         try
         {
             await PressReceiptKey(0x56, 0x11);
@@ -51,8 +51,24 @@ public partial class App
         }
         finally
         {
-            Clipboard.Clear();
+            await WaitForClipboard(Clipboard.Clear);
         }
+    }
+    private static Task WaitForClipboard(Action change)
+    {
+        // 他プロセスがクリップボードを開いている間だけ待つ。貼り付け操作自体は再送しない。
+        return Wait(() =>
+        {
+            try
+            {
+                change();
+                return true;
+            }
+            catch (COMException error) when (error.HResult == unchecked((int)0x800401D0)) // CLIPBRD_E_CANT_OPEN
+            {
+                return false;
+            }
+        });
     }
     private async Task TypeTransferName(FrameworkElement root, string text, bool replaceExisting = false)
     {
