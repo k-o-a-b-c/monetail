@@ -184,7 +184,7 @@ public partial class App
         {
             if (!request.RequestUri!.AbsolutePath.EndsWith("/estimates", StringComparison.Ordinal))
                 return PaymentServer.Json(new { balances = Array.Empty<object>(), nextCursor = (string?)null });
-            if (++estimates == 1)
+            if (++estimates == 2)
             {
                 await expire.Task.WaitAsync(token);
                 fixture.RejectAuthentication = true;
@@ -197,9 +197,10 @@ public partial class App
         };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
-        await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
         var panel = (PaymentMemoPanel)root.FindName("MemoPanel");
         var list = (ListView)panel.FindName("MemoRows");
+        await Wait(() => estimates == 1 && panel.ViewModel is { EstimatesLoading: false, MemosLoading: false, EstimateError: null, Rows.Count: 2 });
+        await InvokeAsync(() => Find<Button>(root, "NewReceiptButton"));
         await Wait(() => ReceiptEditing is not null && reads == 1 && estimates == 1 && panel.ViewModel?.Rows.Count == 2 &&
             panel.ViewModel.Rows[0].CanEdit && list.ContainerFromIndex(0) is not null);
         var editor = ReceiptEditing!;
@@ -211,15 +212,21 @@ public partial class App
         await ActivateReceiptInputWindowAsync();
         await FocusTransferControl(Right());
         Right().Text = "confirm later";
-        Right().Select(2, 4);
         await Wait(() => vm.Rows[0].Memo == "confirm later" && vm.CanSave);
+        // 先行するレシート編集用マスタGETは完了済み。未保存の再展開では推算だけを取得する。
+        await InvokeAsync(() => (Button)panel.FindName("MemoCollapse"));
+        await InvokeAsync(() => (Button)panel.FindName("MemoExpand"));
+        await Wait(() => estimates == 2 && vm.EstimatesLoading && list.ContainerFromIndex(0) is not null);
+        await FocusTransferControl(Right());
+        Right().Select(2, 4);
         expire.SetResult();
         await Wait(() => Visible(root, "LoginPage") && vm.AwaitingLogin);
         Check(vm.Rows[0].Memo == "confirm later" && ReferenceEquals(editor, ReceiptEditing) && writes == 0,
             "右パネルの本日推算401は左右の入力を両方退避し、メモを保存しない");
         await CompleteReceiptLogin(fixture, root);
         await Wait(() => panel.Visibility == Visibility.Visible && !vm.AwaitingLogin && vm.CanSave &&
-            estimates == 2 && list.ContainerFromIndex(0) is not null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Right()) &&
+            estimates == 3 && !vm.EstimatesLoading && vm.EstimateError is null &&
+            list.ContainerFromIndex(0) is not null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), Right()) &&
             Right().SelectionStart == 2 && Right().SelectionLength == 4);
         Check(ReferenceEquals(vm, panel.ViewModel) && ReferenceEquals(editor, ReceiptEditing) &&
             Find<TextBox>(root, "ReceiptMemo").Text == "左側の下書き" && Right().Text == "confirm later" && reads == 1 && writes == 0,

@@ -22,6 +22,8 @@ public partial class App
         using var next = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var directory = next.LayoutDirectory;
         var file = Path.Combine(directory, "layout.json");
+        var settings = new HomeLayoutSettings(directory);
+        settings.SetMemoLayout(360, false);
         // 接続・認証は別のWindowで、表示設定だけを同じWindowsユーザーとして復元する。
         var masters = new PaymentServer();
         first.UsePaymentPermissions(masters);
@@ -226,14 +228,20 @@ public partial class App
         await Wait(() => CloseRatio(Display().Top, savedTop) && CloseRatio(Display().Left, savedLeft));
         Check(true, "新しいWindow・家計簿でも同じWindowsユーザーの保存済み2比率を復元する");
         Find<TextBox>(root, "RecordKeyword").Text = draft;
-        // リセットは支払メモも初期幅で展開する。左右を合わせて初期比率を測定できる幅を確保する。
-        await ResizeLayoutHost(root, 1200, 720);
+        // 直前まで実測した1024 DIPでリセット。展開中は一覧の最小寸法が優先される。
         await Reset(true);
-        await Wait(() => CloseRatio(Display().Top, .6) && CloseRatio(Display().Left, 2d / 3));
-        var defaults = new HomeLayoutSettings(directory);
-        Check(Stored(.6, 2d / 3) && defaults.MemoExpanded && defaults.MemoWidth == HomeLayoutSettings.DefaultMemoWidth &&
+        var panel = (FrameworkElement)root.FindName("MemoPanel");
+        var collapse = (Button)panel.FindName("MemoCollapse");
+        var resetBounds = BoundaryRange(Find<Control>(root, "HomeWidthBoundary"));
+        await Wait(() => collapse.IsLoaded && collapse.ActualWidth > 0 &&
+            Math.Abs(panel.ActualWidth - HomeLayoutSettings.DefaultMemoWidth) <= 1 &&
+            CloseRatio(Display().Top, .6) && CloseRatio(Display().Left, Math.Clamp(2d / 3, resetBounds.Minimum, resetBounds.Maximum)));
+        Check(Stored(.6, 2d / 3) && settings.MemoExpanded && settings.MemoWidth == HomeLayoutSettings.DefaultMemoWidth &&
             Find<TextBox>(root, "RecordKeyword").Text == draft,
             "管理メニューの標準確認で2比率・パネル幅・開閉の4項目が初期値に戻り、検索下書きは消えない");
+        await InvokeAsync(() => collapse);
+        await Wait(() => CloseRatio(Display().Top, .6) && CloseRatio(Display().Left, 2d / 3));
+        Check(Stored(.6, 2d / 3), "パネルを折りたたんで一覧の幅が戻ると、表示にも初期比率がそのまま適用される");
     }
 
     private static bool FirstLayoutRowVisible(ListView list)
