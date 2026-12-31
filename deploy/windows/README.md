@@ -14,4 +14,4 @@ python -X utf8 deploy/windows/verify_package.py $out $tag $base
 
 生成物は `Monetail_<Version>.msixbundle` と `Monetail.appinstaller`。Windows CIでは予約済みの検証URLを使い、配布先へは接続しない。Bundleと構成パッケージを開き、製品EXEのCPU、.NET・WinUIランタイム、外部MSIX依存の有無、識別子・版・最低OS、App InstallerのURLと更新条件を照合する。別の通常WinUI CIは開発ビルドの起動と画面操作を検査する。
 
-未署名の検証用生成物はインストール・配布しない。証明書の生成・登録、署名・タイムスタンプ、GitHub Releases公開、NASへの配置、OSでの初回導入・更新・削除は含まない。配布時の検証項目は[台帳](../../docs/specs/winui/screen-inventory.md#配布更新アンインストール)に残す。
+未署名の検証用生成物はインストール・配布しない。このビルドには証明書の生成・登録、署名・タイムスタンプ、GitHub Releases公開、NAS配置、OSでの初回導入・更新・削除は含まない。[署名・公開の手動手順](../../docs/deployment/windows-release.md)は別に扱う。配布時の検証項目は[台帳](../../docs/specs/winui/screen-inventory.md#配布更新アンインストール)に残す。

@@ -100,7 +100,7 @@ def selected_inputs(paths, *, strict=True):
         if path == "deploy/windows/check-storage.cs":
             result["winui"].add(path)
             continue
-        if path == ".github/workflows/windows-package.yml" or path.startswith("deploy/windows/"):
+        if path in {".github/workflows/windows-package.yml", ".github/workflows/release-windows.yml"} or path.startswith("deploy/windows/"):
             continue
         # DomainのテストとワークフローはDomain専用CIで検証する。
         if path == ".github/workflows/domain.yml" or path.startswith("tests/Monetail.Domain.Tests/"):
