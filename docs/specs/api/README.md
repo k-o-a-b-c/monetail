@@ -50,6 +50,7 @@ docs/specs/api/
     balances.md                # 残高API（正本）
     balance-estimates.md       # 推算残高API（正本）
     payment-memos.md           # 支払メモAPI（正本）
+    category-report.md         # 年次科目別集計API（正本）
     cash-flow.md               # 年次収支集計API（正本）
     ...                        # 機能の移行時だけ追加
 ```
@@ -95,7 +96,7 @@ docs/specs/api/
 | 残高 | 月・日付・全期間GET、変更行の一括PATCH、再送を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 推算残高 | 日付指定の一括GETを実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 支払メモ | 全件GET・変更分一括PATCH・現在一覧の再送応答を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
-| 集計・分析 | 年次収支集計を実装。科目別・残高集計と内訳は未実装 | [後続の設計事項](#集計分析の未決定事項) | [収支集計API](features/cash-flow.md)、[業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |
+| 集計・分析 | 年次科目別・収支集計を実装。残高集計と内訳は未実装 | [後続の設計事項](#集計分析の未決定事項) | [科目別集計API](features/category-report.md)、[収支集計API](features/cash-flow.md)、[業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |
 | ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../INDEX.md#ロードマップ) |
 
 **更新ルール**：API契約または実装の変更で状態／未対応差分が変わるとき、同じPRで該当する分割台帳と、状態等が変わる場合は本表の該当行だけを更新する。実装済みの判定はコードと必要なテストを確認し、未確認事項を完了扱いしない。検証件数・実行ログはテスト台帳で管理し、重複転記しない。
@@ -116,8 +117,7 @@ docs/specs/api/
 
 ### 集計・分析の未決定事項
 
-- 科目別・残高集計の取得単位・要求／応答・権限、各集計の詳細条件と、業務仕様で未確定の金額範囲・丸め・0件の表現は後続設計。[1人分の期間参考額](../business/features/analytics.md#1人分の期間参考額)の按分・最終丸めは業務仕様に従う。[1人分の個別グループ参考額](../business/features/receipts.md#合算丸め境界)の円表示額もDomainのみ実装。内訳の取得対象・画面表示・0件時の扱いは別に設計する。
-- [収支集計の区分・税端数・期間合計と0件／範囲](../business/features/analytics.md#収支集計の収入支出差引)は[年次収支集計API](features/cash-flow.md)に接続済み。[通常の科目別金額](../business/features/analytics.md#通常の科目別金額)と[全科目の計](../business/features/analytics.md#科目別表の全科目の計)もDomainのみ実装。対象科目の選定、取得と表示は後続。
+- 残高集計の権限・要求／応答と、[1人分の個別グループ参考額](../business/features/receipts.md#合算丸め境界)を含む内訳の表示・0件時の扱いは後続設計。
 - [月末の実残高・推算・評価額の選択、前年比の共通比較月と前年12月基準](../business/features/analytics.md#残高集計の参照値)、[月別・前年比合計の欠測・0件・金額範囲](../business/features/analytics.md#残高表の合計と金額範囲)は確定。対象支払方法の詳細範囲、取得・一括集約方法、未終了月の月次表示、応答での欠測理由・USD換算は後続設計。
 - 内訳対象セルの範囲、内訳API・条件の受渡し・取得単位、画面への復帰時の選択／スクロールは後続設計。旧版の観察は[比較資料](../../migration/feature-comparison.md)・[旧計算契約](../../legacy/calculation-contract.md#4-人別分類集計)を参照し、そのまま新版の確定契約とは扱わない。
 
