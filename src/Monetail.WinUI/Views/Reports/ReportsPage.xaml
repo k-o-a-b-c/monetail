@@ -1,6 +1,7 @@
 <Page
     x:Class="Monetail.WinUI.Views.Reports.ReportsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:workspace="using:Monetail.WinUI.Views.Workspace"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid Margin="32,0,32,24" RowSpacing="12">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -37,6 +38,8 @@
                 <InfoBar x:Name="ReadError" Severity="Error" IsClosable="False" Title="集計を取得できませんでした。" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton><Button x:Name="RetryReport" Content="再試行" Click="RetryRead"/></InfoBar.ActionButton>
                 </InfoBar>
+                <InfoBar x:Name="ReportLayoutError" Severity="Warning" IsClosable="True"
+                         Message="表示レイアウトを保存できませんでした。" AutomationProperties.LiveSetting="Polite"/>
                 <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="集計を取得中"/>
                 <TextBlock x:Name="AppliedReportYear" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
@@ -48,9 +51,16 @@
         </ScrollViewer>
         <ScrollViewer x:Name="AmountScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" Visibility="Collapsed"
-                      IsTabStop="True" AutomationProperties.Name="年次集計表">
+                      IsTabStop="True" SizeChanged="AmountScrollSizeChanged" AutomationProperties.Name="年次集計表">
             <ScrollViewer.TopLeftHeader>
-                <TextBlock Text="単位：円" Margin="0,4"/>
+                <Grid x:Name="NameHeader">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="NameHeading" Margin="0,4" TextTrimming="CharacterEllipsis"/>
+                    <workspace:HomeLayoutBoundary x:Name="ReportNameBoundary" Grid.Column="1" Width="16" Padding="7,0"
+                        Template="{StaticResource HomeBoundaryTemplate}" IsTabStop="True" UseSystemFocusVisuals="True"
+                        AutomationProperties.Name="名前列の幅を調整" AutomationProperties.AutomationId="ReportNameBoundary"
+                        ToolTipService.ToolTip="左右の矢印キーで名前列の幅を調整"/>
+                </Grid>
             </ScrollViewer.TopLeftHeader>
             <ScrollViewer.TopHeader>
                 <StackPanel x:Name="ColumnLabels" Orientation="Horizontal"/>

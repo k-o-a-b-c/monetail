@@ -7,6 +7,8 @@ internal sealed class HomeLayoutSettings(string directory)
     internal const double DefaultTop = 0.6;
     internal const double DefaultLeft = 2d / 3;
     internal const double DefaultMemoWidth = 420;
+    internal const double DefaultReportNameWidth = 160;
+    private const string ReportNameWidthKey = "reportNameWidth";
     private const string MemoWidthKey = "memoPanelWidth";
     private const string MemoExpandedKey = "memoPanelExpanded";
     public event Action? Changed;
@@ -45,8 +47,7 @@ internal sealed class HomeLayoutSettings(string directory)
         try
         {
             var values = ReadValues();
-            var width = values.TryGetValue(MemoWidthKey, out var w) && w.ValueKind == JsonValueKind.Number &&
-                w.TryGetDouble(out var dip) && double.IsFinite(dip) && dip > 0 ? dip : DefaultMemoWidth;
+            var width = ReadWidth(values, MemoWidthKey, DefaultMemoWidth);
             return (width, !values.TryGetValue(MemoExpandedKey, out var e) || e.ValueKind != JsonValueKind.False);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -66,6 +67,24 @@ internal sealed class HomeLayoutSettings(string directory)
         Changed?.Invoke();
     }
 
+    public double ReportNameWidth
+    {
+        get
+        {
+            try { return ReadWidth(ReadValues(), ReportNameWidthKey, DefaultReportNameWidth); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return DefaultReportNameWidth; }
+        }
+    }
+
+    public void SetReportNameWidth(double width)
+    {
+        if (!double.IsFinite(width) || width <= 0)
+            throw new ArgumentOutOfRangeException(nameof(width));
+        var values = ReadValues();
+        values[ReportNameWidthKey] = JsonSerializer.SerializeToElement(width);
+        Write(values);
+    }
+
     public void Reset()
     {
         var values = ReadValues();
@@ -73,9 +92,14 @@ internal sealed class HomeLayoutSettings(string directory)
         values[LeftKey] = JsonSerializer.SerializeToElement(DefaultLeft);
         values[MemoWidthKey] = JsonSerializer.SerializeToElement(DefaultMemoWidth);
         values[MemoExpandedKey] = JsonSerializer.SerializeToElement(true);
+        values[ReportNameWidthKey] = JsonSerializer.SerializeToElement(DefaultReportNameWidth);
         Write(values);
         Changed?.Invoke();
     }
+
+    private static double ReadWidth(Dictionary<string, JsonElement> values, string key, double fallback) =>
+        values.TryGetValue(key, out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetDouble(out var width) && double.IsFinite(width) && width > 0 ? width : fallback;
 
     private static double ReadRatio(Dictionary<string, JsonElement> values, string key, double fallback) =>
         values.TryGetValue(key, out var value) && value.ValueKind == JsonValueKind.Number &&

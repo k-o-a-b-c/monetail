@@ -704,6 +704,7 @@
 | DEC-558 | **利用者確認済み（2026-12-31）** | 年次収支を全参加者向けの単一GETと記録と共通の年・支払者で表示する | [年次収支集計API](../specs/api/features/cash-flow.md)・[画面](../specs/winui/features/analytics.md#年次収支表dec-558)。DEC-551の金額計算を維持。内訳は後続。 |
 | DEC-559 | **利用者確認済み（2027-01-01）** | 科目別集計を初期表示し、対象年の全有効科目と計を一括取得する | [年次科目別集計API](../specs/api/features/category-report.md)・[画面](../specs/winui/features/analytics.md#年次科目別表dec-559)。カンマ区切りの `personIds` だけD形式に限定する。 |
 | DEC-560 | **利用者確認済み（2027-01-01）** | 支払方法別の月末残高と前年比を年単位で表示する。当月までの推算・評価額繰越を登録額と区別し、未来月は月末日付の登録値だけ表示する | [業務正本](../specs/business/features/analytics.md#残高集計の参照値)・[API](../specs/api/features/balance-report.md)・[画面](../specs/winui/features/analytics.md#年次残高表dec-560)。前年比に当月・未来月を使わない。 |
+| DEC-561 | **利用者確認済み（2027-01-01）** | 年次科目別表・残高表の名前列幅を共通に調整・保存する | [名前列幅の操作・復元](../specs/winui/features/analytics.md#科目別表残高表の名前列幅dec-561)。共通の[表示レイアウトのリセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)に1項目を追加。 |
 
 ## 4. 仕様変更の原則（提案）
 

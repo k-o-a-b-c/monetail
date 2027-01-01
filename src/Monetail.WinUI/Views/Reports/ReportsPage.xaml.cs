@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Media;
 using Monetail.Windows.Presentation.Reports;
 using Monetail.Windows.Presentation.Workspace;
 using Monetail.WinUI.Input;
+using Monetail.WinUI.Views.Workspace;
 using VirtualKey = Windows.System.VirtualKey;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
@@ -22,6 +23,10 @@ public sealed partial class ReportsPage : Page
     private static readonly string[] Labels = ["収入", "支出", "差引"];
     private readonly TextBlock[,] amounts = new TextBlock[3, 13];
     private UISettings? uiSettings;
+    private HomeLayoutSettings? layout;
+    private double preferredNameWidth = HomeLayoutSettings.DefaultReportNameWidth;
+    private double tableScale = 1;
+    private double minNameWidth, amountColumnWidth;
     private bool rendering;
     public ReportsViewModel? ViewModel { get; private set; }
     internal event Action<Exception>? ReadFailed;
@@ -29,6 +34,9 @@ public sealed partial class ReportsPage : Page
     public ReportsPage()
     {
         InitializeComponent();
+        ReportNameBoundary.SetDirection(false);
+        ReportNameBoundary.ValueChanged += (_, args) => SetNameWidth(AmountScroll.ActualWidth * args.NewValue);
+        ReportNameBoundary.Committed += SaveNameWidth;
         Loaded += (_, _) =>
         {
             if (AmountTable.ItemsSource is not null)
@@ -83,9 +91,12 @@ public sealed partial class ReportsPage : Page
         DetachModel();
     }
 
-    internal async Task OpenAsync(ReportsViewModel model)
+    internal async Task OpenAsync(ReportsViewModel model, HomeLayoutSettings settings)
     {
         DetachModel();
+        layout = settings;
+        preferredNameWidth = settings.ReportNameWidth;
+        settings.Changed += ReadNameWidth;
         var saved = position;
         if (saved is not null) model.YearText = saved.Year;
         ViewModel = model;
@@ -147,6 +158,10 @@ public sealed partial class ReportsPage : Page
         DetailPeople.ItemsSource = null;
         ReportOwner.ItemsSource = null;
         RenderAmountTable(null);
+        if (layout is not null)
+            layout.Changed -= ReadNameWidth;
+        layout = null;
+        ReportLayoutError.IsOpen = false;
         AnnualTable.Visibility = Visibility.Collapsed;
         foreach (var cell in amounts)
         {
@@ -276,7 +291,7 @@ public sealed partial class ReportsPage : Page
         var balance = ViewModel?.Filters.Kind == ReportKind.Balances;
         if (balance)
             ComparisonMonth.Text = table.ComparisonMonth is int month ? $"前年比の比較月：{month}月" : "前年比の比較月：—";
-        ((TextBlock)AmountScroll.TopLeftHeader).Text = balance ? "支払方法（円）" : "科目（円）";
+        NameHeading.Text = balance ? "支払方法（円）" : "科目（円）";
         AutomationProperties.SetName(AmountScroll, balance ? "残高集計の年次表" : "科目別集計の年次表");
         foreach (var row in table.Rows)
         {
@@ -356,15 +371,18 @@ public sealed partial class ReportsPage : Page
         sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var height = Math.Ceiling(sample.DesiredSize.Height) + 12;
         var width = Math.Ceiling(sample.DesiredSize.Width) + 16;
-        ((TextBlock)AmountScroll.TopLeftHeader).Width = RowLabels.Width = Math.Ceiling(160 * scale);
+        tableScale = scale;
+        amountColumnWidth = width;
+        sample.Text = NameHeading.Text;
+        sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        minNameWidth = Math.Ceiling(sample.DesiredSize.Width) + ReportNameBoundary.Width;
+        MeasureNameWidth();
         foreach (TextBlock header in ColumnLabels.Children)
             header.Width = width;
         for (var i = 0; i < RowLabels.Children.Count; i++)
         {
             var label = (FrameworkElement)RowLabels.Children[i];
             label.Height = height;
-            if (label is Grid names)
-                names.ColumnDefinitions[0].MaxWidth = RowLabels.Width / 2;
             // 未生成の行はPrepareAmountsで更新済みの見出し寸法を使う。
             if (AmountTable.ItemsSource is not null && AmountTable.TryGetElement(i) is StackPanel line)
             {
@@ -374,6 +392,54 @@ public sealed partial class ReportsPage : Page
                     cell.Height = height;
                 }
             }
+        }
+    }
+
+    private void AmountScrollSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (args.PreviousSize.Width != args.NewSize.Width)
+            MeasureNameWidth();
+    }
+
+    private void MeasureNameWidth()
+    {
+        var available = AmountScroll.ActualWidth;
+        if (available <= 0 || amountColumnWidth <= 0 || AmountScroll.Visibility != Visibility.Visible)
+            return;
+        // 窓や文字倍率が変わっただけでは希望幅を保存し直さない。金額1列分は表示できるようにする。
+        ReportNameBoundary.MeasureRange(available, minNameWidth, amountColumnWidth, preferredNameWidth * tableScale / available);
+        SetNameWidth(available * ReportNameBoundary.Value);
+    }
+
+    private void SetNameWidth(double width)
+    {
+        NameHeader.Width = RowLabels.Width = width;
+        // Auto列の測定は無限幅のため、列だけでなく接頭辞のTextBlock自体を有限幅で測る。
+        foreach (var names in RowLabels.Children.OfType<Grid>())
+            ((TextBlock)names.Children[0]).MaxWidth = width / 2;
+    }
+
+    private void ReadNameWidth()
+    {
+        if (layout is null)
+            return;
+        preferredNameWidth = layout.ReportNameWidth;
+        MeasureNameWidth();
+    }
+
+    private void SaveNameWidth(double ratio)
+    {
+        if (layout is null || AmountScroll.ActualWidth <= 0 || AmountScroll.Visibility != Visibility.Visible)
+            return;
+        preferredNameWidth = AmountScroll.ActualWidth * ratio / tableScale;
+        try
+        {
+            layout.SetReportNameWidth(preferredNameWidth);
+            ReportLayoutError.IsOpen = false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ReportLayoutError.IsOpen = true;
         }
     }
 

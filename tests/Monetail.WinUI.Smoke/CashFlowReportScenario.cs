@@ -96,7 +96,7 @@ public partial class App
             "科目別の本文に科目・月と金額を読み上げられるセルを表示する");
         categoryScroll.ChangeView(100, 100, null, true);
         await Wait(() => categoryScroll.HorizontalOffset > 0 && categoryScroll.VerticalOffset > 0);
-        Check(categoryScroll.TopHeader is StackPanel { Children.Count: 13 } && categoryScroll.TopLeftHeader is TextBlock,
+        Check(categoryScroll.TopHeader is StackPanel { Children.Count: 13 } && categoryScroll.TopLeftHeader is Grid,
             "科目列と13列の見出しを標準固定領域に置き縦横にスクロールできる");
         var people = (ListView)page.FindName("DetailPeople");
         people.SelectedItems.Add(people.Items[0]);
@@ -159,7 +159,7 @@ public partial class App
             $"拡大後も最大桁の金額と科目名を保持する（{amount.Text}、{name.Text}）");
         CheckFit(amount);
         CheckFit(name);
-        var corner = (TextBlock)categoryScroll.TopLeftHeader;
+        var corner = (Grid)categoryScroll.TopLeftHeader;
         Check(name.RenderSize.Height == line.RenderSize.Height && corner.RenderSize.Width == labels.RenderSize.Width &&
             Enumerable.Range(0, 13).All(i => ((TextBlock)headers.Children[i]).RenderSize.Width == ((TextBlock)line.Children[i]).RenderSize.Width),
             "拡大後も固定見出しと本文の列幅・行高が揃う");
