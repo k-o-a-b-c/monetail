@@ -133,7 +133,8 @@ public partial class App
         var size = window!.AppWindow.ClientSize;
         var name = (TextBlock)labels.Children[0];
         var headers = (StackPanel)categoryScroll.TopHeader;
-        var before = (Height: name.ActualHeight, Width: labels.ActualWidth, Amount: ((TextBlock)headers.Children[1]).ActualWidth);
+        // TextBlockのActualWidth/ActualHeightは文字自体の寸法。割り当てられたセル領域を比較する。
+        var before = (Height: name.RenderSize.Height, Width: labels.RenderSize.Width, Amount: ((TextBlock)headers.Children[1]).RenderSize.Width);
         var larger = source.TextScaleFactor * 1.5;
         var onUI = false;
         await NotifyScale(() =>
@@ -148,19 +149,20 @@ public partial class App
         {
             var sample = new TextBlock { Text = cell.Text, FontSize = cell.FontSize * larger, IsTextScaleFactorEnabled = false };
             sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            Check(cell.ActualWidth >= sample.DesiredSize.Width && cell.ActualHeight >= sample.DesiredSize.Height,
-                $"倍率{larger}で{cell.Text}が収まる（実寸{cell.ActualWidth}×{cell.ActualHeight}、必要{sample.DesiredSize.Width}×{sample.DesiredSize.Height}）");
+            Check(cell.RenderSize.Width >= sample.DesiredSize.Width && cell.RenderSize.Height >= sample.DesiredSize.Height,
+                $"倍率{larger}で{cell.Text}が収まる（実寸{cell.RenderSize.Width}×{cell.RenderSize.Height}、必要{sample.DesiredSize.Width}×{sample.DesiredSize.Height}）");
         }
         Check(onUI && window.AppWindow.ClientSize.Equals(size), "Window寸法不変で倍率通知をUIスレッドで処理する");
-        Check(name.ActualHeight > before.Height && labels.ActualWidth > before.Width && amount.ActualWidth > before.Amount,
-            $"行高・科目幅・金額幅を拡大する（{before} → {name.ActualHeight}, {labels.ActualWidth}, {amount.ActualWidth}）");
+        Check(name.RenderSize.Height > before.Height && labels.RenderSize.Width > before.Width && amount.RenderSize.Width > before.Amount,
+            $"行高・科目幅・金額幅を拡大する（{before} → {name.RenderSize.Height}, {labels.RenderSize.Width}, {amount.RenderSize.Width}）");
         Check(amount.Text == long.MinValue.ToString("N0", CultureInfo.CurrentCulture) && name.Text == "科目1",
             $"拡大後も最大桁の金額と科目名を保持する（{amount.Text}、{name.Text}）");
         CheckFit(amount);
         CheckFit(name);
-        Check(name.ActualHeight == line.ActualHeight && ((TextBlock)categoryScroll.TopLeftHeader).ActualWidth == labels.ActualWidth &&
-            Enumerable.Range(0, 13).All(i => ((TextBlock)headers.Children[i]).ActualWidth == ((TextBlock)line.Children[i]).ActualWidth),
-            $"拡大後も固定見出しと本文の列幅・行高が揃う（{name.ActualHeight}/{line.ActualHeight}, {((TextBlock)categoryScroll.TopLeftHeader).ActualWidth}/{labels.ActualWidth}, {((TextBlock)headers.Children[1]).ActualWidth}/{amount.ActualWidth}）");
+        var corner = (TextBlock)categoryScroll.TopLeftHeader;
+        Check(name.RenderSize.Height == line.RenderSize.Height && corner.RenderSize.Width == labels.RenderSize.Width &&
+            Enumerable.Range(0, 13).All(i => ((TextBlock)headers.Children[i]).RenderSize.Width == ((TextBlock)line.Children[i]).RenderSize.Width),
+            "拡大後も固定見出しと本文の列幅・行高が揃う");
         Check(categoryScroll.HorizontalOffset == x && categoryScroll.VerticalOffset == y &&
             model.AppliedYear == year && model.Filters == filters && people.SelectedItems.Count == 1 &&
             ReferenceEquals(model.CategoryRows, rows) && fixture.Requests.Count == requests,
