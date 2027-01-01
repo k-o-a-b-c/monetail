@@ -113,7 +113,8 @@ public sealed class CategoryBreakdownViewModelTests
                 return Parent(req);
             queries.Add(req.RequestUri.Query);
             if (queries.Count == 2)
-                return ManagementTestContext.IndividualFailure(denial);
+                return denial == HttpStatusCode.ServiceUnavailable ? ManagementTestContext.StoreUnavailable() :
+                    ManagementTestContext.IndividualFailure(denial);
             var more = req.RequestUri.Query.Contains("cursor=");
             return ManagementTestContext.Json(new { rows = more ? rows[100..] : rows[..100], nextCursor = more ? null : "next" });
         }, "Viewer");
@@ -131,6 +132,7 @@ public sealed class CategoryBreakdownViewModelTests
         Assert.Same(detail, vm.Breakdown);
         if (denial == HttpStatusCode.ServiceUnavailable)
         {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, Assert.IsType<ReportRequestException>(detail.Failure).StatusCode);
             Assert.Equal(0, f.PermissionReads);
             Assert.Equal(100, detail.Rows.Count);
             Assert.True(detail.IsContinuationFailure);
