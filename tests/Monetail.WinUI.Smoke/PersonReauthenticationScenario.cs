@@ -17,7 +17,7 @@ public partial class App
             var server = new PeopleServer();
             var root = await OpenPersonWindow(fixture, server);
             await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
-            await Settle();
+            await WaitPersonEditorReady(root);
             Find<TextBox>(root, "PersonName").Text = "  再ログイン後に登録  ";
             Find<DateInputBox>(root, "PersonValidFrom").Text = "20260401";
             fixture.RejectSession = true;
@@ -48,7 +48,7 @@ public partial class App
             var list = Find<ListView>(root, "PeopleList");
             list.SelectedIndex = 0;
             await InvokeAsync(() => Find<Button>(root, "EditPersonButton"));
-            await Settle();
+            await WaitPersonEditorReady(root);
             Find<TextBox>(root, "PersonName").Text = "編集を継続する入力";
             fixture.RejectSession = true;
             await WaitPersonEditorReady(root);
@@ -68,7 +68,7 @@ public partial class App
             var server = new PeopleServer();
             var root = await OpenPersonWindow(fixture, server);
             await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
-            await Settle();
+            await WaitPersonEditorReady(root);
             var model = ((PeoplePage)ManagementFeature(root)!).ViewModel;
             Find<TextBox>(root, "PersonName").Text = "別サーバーへ渡さない入力";
             fixture.RejectSession = true;
@@ -90,7 +90,7 @@ public partial class App
             var server = new PeopleServer();
             var root = await OpenPersonWindow(fixture, server);
             await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
-            await Settle();
+            await WaitPersonEditorReady(root);
             var model = ((PeoplePage)ManagementFeature(root)!).ViewModel;
             Find<TextBox>(root, "PersonName").Text = "別アカウントへ渡さない入力";
             fixture.RejectSession = true;
@@ -144,8 +144,17 @@ public partial class App
             await ExpireReceiptLogin(fixture);
             await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));
             fixture.RejectAuthentication = false;
-            await LoginAgain(fixture, root);
-            await Settle();
+            // ダイアログが開いたことと、元の欄へフォーカス・選択・表示位置を戻し終えたことは別。
+            var restored = false;
+            RoutedEventHandler onRestored = (_, _) => restored = true;
+            date.GotFocus += onRestored;
+            try
+            {
+                await LoginAgain(fixture, root);
+                await Wait(() => restored && ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), date) &&
+                    date.SelectionStart == 2 && date.SelectionLength == 3 && Math.Abs(scroll.VerticalOffset - offset) < 1);
+            }
+            finally { date.GotFocus -= onRestored; }
             Check(ReferenceEquals(date, Find<MasterPeriodBox>(root, "PersonValidTo")) &&
                 date.Text == "  未確定の日付  " && date.Description is null &&
                 ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), date) &&
@@ -164,7 +173,7 @@ public partial class App
             var root = await OpenPersonWindow(fixture, server);
             Find<ListView>(root, "PeopleList").SelectedIndex = 0;
             await InvokeAsync(() => Find<Button>(root, "EditPersonButton"));
-            await Settle();
+            await WaitPersonEditorReady(root);
             Find<TextBox>(root, "PersonName").Text = "権限が変わっても入力は残す";
             fixture.RejectSession = true;
             await WaitPersonEditorReady(root);

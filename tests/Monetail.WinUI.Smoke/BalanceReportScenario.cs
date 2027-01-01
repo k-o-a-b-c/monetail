@@ -236,12 +236,11 @@ public partial class App
             finally { SendTransferMouse(0x0004); }
         }
         finally { boundary.RemoveHandler(UIElement.PointerPressedEvent, press); }
-        await Settle();
-        var dragValue = range.Value;
-        var dragWidth = NameWidth();
         var settings = new HomeLayoutSettings(fixture.LayoutDirectory);
         var scale = new UISettings().TextScaleFactor;
-        await Wait(() => Math.Abs(settings.ReportNameWidth * scale - dragWidth) <= 1);
+        await Wait(() => !File.ReadAllBytes(file).SequenceEqual(keySettings) && Math.Abs(settings.ReportNameWidth * scale - NameWidth()) <= 1);
+        var dragValue = range.Value;
+        var dragWidth = NameWidth();
         Check(Math.Abs(corner.RenderSize.Width - dragWidth) <= 1 &&
             Math.Abs(((Grid)labels.Children[0]).RenderSize.Height - normalHeight) <= 1 &&
             Math.Abs(CellAt(0, 0).RenderSize.Width - amountWidth) <= 1,
@@ -265,8 +264,7 @@ public partial class App
         var beforeHeight = ((FrameworkElement)labels.Children[0]).Height;
         typeof(ReportsPage).GetMethod("QueueTextScaleChange", binding)!.Invoke(page,
             new object[] { source, (Func<double>)(() => source.TextScaleFactor * 1.5) });
-        await Wait(() => ((FrameworkElement)labels.Children[0]).Height > beforeHeight);
-        await Settle();
+        await Wait(() => Label(0).RenderSize.Height > beforeHeight && Math.Abs(Label(0).RenderSize.Height - Label(0).Height) <= 1);
         await CheckScroll();
         Check(File.ReadAllBytes(file).SequenceEqual(savedSettings) && year.Text == "20" &&
             page.ViewModel!.AppliedYear == originalYear && ReferenceEquals(originalTable, page.ViewModel.Table) &&

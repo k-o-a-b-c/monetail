@@ -68,8 +68,9 @@ public partial class App
             "狭幅でも全項目を1行のまま維持しフィルター内だけ横スクロール");
         Check(All(Find<StackPanel>(root, "RecordFilterRow")).OfType<Button>().Count(b => Equals(b.Content, "検索")) == 1,
             "記録の検索ボタンは年月とキーワードに共通の1個");
-        filter.ChangeView(0, null, null, true); Find<Button>(root, "ReceiptNextMonth").Focus(FocusState.Keyboard);
-        FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = root }); await Settle();
+        filter.ChangeView(0, null, null, true); await MoveAndObserve(Find<Button>(root, "ReceiptNextMonth"));
+        FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = root });
+        await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), owner));
         FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = root });
         await Wait(() => { var p = payment.TransformToVisual(filter).TransformPoint(new Point()); return filter.HorizontalOffset > 0 && p.X >= -1 && p.X + payment.ActualWidth <= filter.ViewportWidth + 1; });
         var position = payment.TransformToVisual(filter).TransformPoint(new Point());

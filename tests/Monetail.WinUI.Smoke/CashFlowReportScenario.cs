@@ -142,7 +142,9 @@ public partial class App
             onUI = queue.HasThreadAccess;
             return larger;
         });
-        await Settle();
+        await Wait(() => name.RenderSize.Height > before.Height && labels.RenderSize.Width > before.Width &&
+            body.TryGetElement(0) is StackPanel { Children.Count: 13 } row && row.RenderSize.Height == name.RenderSize.Height &&
+            ((TextBlock)row.Children[1]).RenderSize.Width > before.Amount);
         var line = (StackPanel)body.TryGetElement(0);
         var amount = (TextBlock)line.Children[1];
         void CheckFit(TextBlock cell)

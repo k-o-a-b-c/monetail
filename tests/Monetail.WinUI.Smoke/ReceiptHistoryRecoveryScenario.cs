@@ -97,7 +97,7 @@ public partial class App
             await PasteSavedInput(shop, "候補エラー", "候補エラー");
             await WaitForHistory(() => searchError.Visibility == Visibility.Visible && !string.IsNullOrEmpty(searchError.Text));
             Check(shop.Text == "候補エラー" && !Find<AutoSuggestBox>(root, "ReceiptShopName").IsSuggestionListOpen && fills.Count == 0 &&
-                searches.Count(t => t == "候補エラー") == 1, "候補429は非モーダル。文字入力を保ち、補完や自動再試行は行わない");
+                !searches.Contains("変換途中") && searches.Count(t => t == "候補エラー") == 1, "候補429は非モーダル。文字入力を保ち、補完や自動再試行は行わない");
             // 現在値と同じ選択を明示して、もう一方の税設定だけが自動変更されることを確認する。
             await PasteSavedInput(shop, "到着待ち", "到着待ち");
             await WaitForHistory(() => searches.Contains("到着待ち") && searchError.Visibility != Visibility.Visible);
