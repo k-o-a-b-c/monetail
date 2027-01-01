@@ -100,34 +100,34 @@
             </StackPanel>
             <ListView x:Name="BreakdownList" Grid.Row="3" ItemsSource="{x:Bind ViewModel.Breakdown.Rows, Mode=OneWay}" HorizontalContentAlignment="Stretch" SelectionMode="Single" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="科目別集計の内訳" AutomationProperties.AutomationId="BreakdownList">
                 <ListView.Header>
-                    <StackPanel Orientation="Horizontal" Padding="12,8" Spacing="12">
-                        <TextBlock Text="日時" Width="164"/>
-                        <TextBlock Text="店名" Width="170"/>
-                        <TextBlock Text="所在地" Width="150"/>
-                        <TextBlock Text="支払方法" Width="170"/>
-                        <TextBlock Text="レシートメモ" Width="180"/>
-                        <TextBlock Text="科目名" Width="150"/>
-                        <TextBlock Text="科目メモ" Width="180"/>
-                        <TextBlock Text="品名" Width="145" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
-                        <TextBlock Text="数量" Width="70" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
-                        <TextBlock Text="明細メモ" Width="180" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
-                        <TextBlock Text="科目参考額" Width="125" x:Name="BreakdownAmountLabel" TextAlignment="Right"/>
+                    <StackPanel x:Name="BreakdownColumns" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                        <TextBlock x:Name="BreakdownDateLabel" Text="日時" MinWidth="164"/>
+                        <TextBlock Text="店名" MinWidth="170"/>
+                        <TextBlock Text="所在地" MinWidth="150"/>
+                        <TextBlock Text="支払方法" MinWidth="170"/>
+                        <TextBlock Text="レシートメモ" MinWidth="180"/>
+                        <TextBlock Text="科目名" MinWidth="150"/>
+                        <TextBlock Text="科目メモ" MinWidth="180"/>
+                        <TextBlock Text="品名" MinWidth="145" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
+                        <TextBlock x:Name="BreakdownQuantityLabel" Text="数量" MinWidth="70" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
+                        <TextBlock Text="明細メモ" MinWidth="180" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
+                        <TextBlock Text="科目参考額" MinWidth="125" x:Name="BreakdownAmountLabel" TextAlignment="Right"/>
                     </StackPanel>
                 </ListView.Header>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="reports:CategoryBreakdownItem">
-                        <StackPanel Orientation="Horizontal" Padding="12,8" Spacing="12">
-                            <TextBlock Text="{x:Bind Date}" Width="164" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Date}"/>
-                            <TextBlock Text="{x:Bind Shop}" Width="170" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Shop}"/>
-                            <TextBlock Text="{x:Bind Row.ShopLocation}" Width="150" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.ShopLocation}"/>
-                            <TextBlock Text="{x:Bind PaymentName}" Width="170" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName}"/>
-                            <TextBlock Text="{x:Bind Row.ReceiptMemo}" Width="180" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.ReceiptMemo}"/>
-                            <TextBlock Text="{x:Bind Row.CategoryName}" Width="150" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.CategoryName}"/>
-                            <TextBlock Text="{x:Bind Row.GroupMemo}" Width="180" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.GroupMemo}"/>
-                            <TextBlock Text="{x:Bind Row.Name}" Width="145" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.Name}" Visibility="{x:Bind IsDetail}"/>
-                            <TextBlock Text="{x:Bind Quantity}" Width="70" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Quantity}" Visibility="{x:Bind IsDetail}" TextAlignment="Right"/>
-                            <TextBlock Text="{x:Bind Row.DetailMemo}" Width="180" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.DetailMemo}" Visibility="{x:Bind IsDetail}"/>
-                            <TextBlock Text="{x:Bind Amount}" Width="125" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Amount}" TextAlignment="Right"/>
+                        <StackPanel Loaded="BindBreakdownColumnWidths" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                            <TextBlock Text="{x:Bind Date}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Date}"/>
+                            <TextBlock Text="{x:Bind Shop}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Shop}"/>
+                            <TextBlock Text="{x:Bind Row.ShopLocation}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.ShopLocation}"/>
+                            <TextBlock Text="{x:Bind PaymentName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName}"/>
+                            <TextBlock Text="{x:Bind Row.ReceiptMemo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.ReceiptMemo}"/>
+                            <TextBlock Text="{x:Bind Row.CategoryName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.CategoryName}"/>
+                            <TextBlock Text="{x:Bind Row.GroupMemo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.GroupMemo}"/>
+                            <TextBlock Text="{x:Bind Row.Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.Name}" Visibility="{x:Bind IsDetail}"/>
+                            <TextBlock Text="{x:Bind Quantity}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Quantity}" Visibility="{x:Bind IsDetail}" TextAlignment="Right"/>
+                            <TextBlock Text="{x:Bind Row.DetailMemo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.DetailMemo}" Visibility="{x:Bind IsDetail}"/>
+                            <TextBlock Text="{x:Bind Amount}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Amount}" TextAlignment="Right"/>
                         </StackPanel>
                     </DataTemplate>
                 </ListView.ItemTemplate>

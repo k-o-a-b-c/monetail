@@ -1,8 +1,10 @@
+using System.Globalization;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Data;
 using Monetail.Windows.Presentation.Reports;
 using VirtualKey = Windows.System.VirtualKey;
 
@@ -65,6 +67,34 @@ public sealed partial class ReportsPage
             return;
         origin = new(row, column, AmountScroll.HorizontalOffset, AmountScroll.VerticalOffset);
         await model.OpenBreakdownAsync(row, column);
+    }
+
+    private void BindBreakdownColumnWidths(object sender, RoutedEventArgs args)
+    {
+        // 仮想化で後から生成される行も、表示中の行も、同じ見出しの実幅を使う。
+        var cells = ((StackPanel)sender).Children;
+        for (var i = 0; i < cells.Count; i++)
+            ((TextBlock)cells[i]).SetBinding(WidthProperty, new Binding
+            {
+                Source = BreakdownColumns.Children[i], Path = new PropertyPath(nameof(Width)), Mode = BindingMode.OneWay
+            });
+    }
+
+    private void SizeBreakdownColumns(TextBlock sample, double scale)
+    {
+        foreach (TextBlock header in BreakdownColumns.Children)
+            header.Width = Math.Ceiling(header.MinWidth * scale);
+        // 任意長の名称・メモは省略表示可。日時・数量・円額は最大桁でも欠けないようにする。
+        Fit(BreakdownDateLabel, "8888/88/88 88:88:88");
+        Fit(BreakdownQuantityLabel, int.MaxValue.ToString(CultureInfo.CurrentCulture));
+        Fit(BreakdownAmountLabel, long.MinValue.ToString("N0", CultureInfo.CurrentCulture));
+
+        void Fit(TextBlock header, string text)
+        {
+            sample.Text = text;
+            sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            header.Width = Math.Max(header.Width, Math.Ceiling(sample.DesiredSize.Width) + 4);
+        }
     }
 
     private void RenderBreakdown(ReportsViewModel model)

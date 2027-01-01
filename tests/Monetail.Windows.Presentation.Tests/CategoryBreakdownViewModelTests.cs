@@ -99,6 +99,57 @@ public sealed class CategoryBreakdownViewModelTests
         }
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task RetryOnlyStartsFromFirstPageWhenMembershipCheckClearedRows(HttpStatusCode denial)
+    {
+        var queries = new List<string>();
+        var rows = Enumerable.Range(0, 101).Select(_ => Row(false) with { ReferenceAmount = null }).ToArray();
+        using var f = new ManagementTestContext(req =>
+        {
+            if (!req.RequestUri!.AbsolutePath.EndsWith("/breakdown"))
+                return Parent(req);
+            queries.Add(req.RequestUri.Query);
+            if (queries.Count == 2)
+                return ManagementTestContext.IndividualFailure(denial);
+            var more = req.RequestUri.Query.Contains("cursor=");
+            return ManagementTestContext.Json(new { rows = more ? rows[100..] : rows[..100], nextCursor = more ? null : "next" });
+        }, "Viewer");
+        var api = f.Context.Api;
+        using var vm = new ReportsViewModel(f.Context.LedgerId, api, new ReceiptSearchState(new(2026, 1, 1)));
+        await vm.LoadAsync();
+        await vm.OpenBreakdownAsync(Assert.Single(vm.Table!.Rows), 12);
+        var detail = vm.Breakdown!;
+        Assert.Equal(100, detail.Rows.Count);
+        // Shellと同じ通知経路で、参加資格の未確認時に旧行を非表示にする。
+        var notifications = new List<Task>();
+        api.MastersChanged += (_, _, _) => notifications.Add(vm.MastersChangedAsync());
+        await detail.ContinueAsync();
+        await Task.WhenAll(notifications);
+        Assert.Same(detail, vm.Breakdown);
+        if (denial == HttpStatusCode.ServiceUnavailable)
+        {
+            Assert.Equal(0, f.PermissionReads);
+            Assert.Equal(100, detail.Rows.Count);
+            Assert.True(detail.IsContinuationFailure);
+            await detail.RetryAsync();
+            Assert.Equal(rows.Select(r => r.GroupId), detail.Rows.Select(r => r.Row.GroupId));
+            Assert.Equal(new[] { false, true, true }, queries.Select(q => q.Contains("cursor=next")));
+            return;
+        }
+        Assert.Equal(1, f.PermissionReads);
+        Assert.Empty(detail.Rows);
+        Assert.True(detail.IsInitialFailure);
+        Assert.Null(detail.NextCursor);
+        await detail.RetryAsync();
+        Assert.Equal(rows[..100].Select(r => r.GroupId), detail.Rows.Select(r => r.Row.GroupId));
+        await detail.ContinueAsync();
+        Assert.Equal(rows.Select(r => r.GroupId), detail.Rows.Select(r => r.Row.GroupId));
+        Assert.Equal(new[] { false, true, false, true }, queries.Select(q => q.Contains("cursor=next")));
+    }
+
     [Fact]
     public async Task TotalRowAndDraftYearUseAppliedScopeWithoutRequeryOnBack()
     {

@@ -39,7 +39,7 @@ public sealed partial class ReportsPage : Page
         ReportNameBoundary.Committed += SaveNameWidth;
         Loaded += (_, _) =>
         {
-            if (AmountTable.ItemsSource is not null)
+            if (AmountTable.ItemsSource is not null || ViewModel?.Breakdown is not null)
                 AttachTableScale();
         };
         Unloaded += (_, _) => DetachTableScale();
@@ -285,7 +285,8 @@ public sealed partial class ReportsPage : Page
 
     private void RenderAmountTable(AnnualReportTable? table)
     {
-        DetachTableScale();
+        if (ViewModel?.Breakdown is null)
+            DetachTableScale();
         AmountTable.ItemsSource = null;
         RowLabels.Children.Clear();
         ColumnLabels.Children.Clear();
@@ -385,6 +386,7 @@ public sealed partial class ReportsPage : Page
         sample.Text = NameHeading.Text;
         sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         minNameWidth = Math.Ceiling(sample.DesiredSize.Width) + ReportNameBoundary.Width;
+        SizeBreakdownColumns(sample, scale);
         MeasureNameWidth();
         foreach (TextBlock header in ColumnLabels.Children)
             header.Width = width;

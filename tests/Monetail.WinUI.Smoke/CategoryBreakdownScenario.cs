@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using System.Reflection;
+using Windows.UI.ViewManagement;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -43,8 +45,8 @@ public partial class App
                     ownerPersonId = owner, ownerName = "花子", paymentMethodName = "現金", isProvisional = false,
                     receiptMemo = "レシート全体のメモ", categoryName = category.name, groupMemo = "科目グループのメモ",
                     detailId = details ? (Guid?)Guid.NewGuid() : null, name = details ? "みかん" : null,
-                    quantity = details ? (int?)3 : null, detailMemo = details ? "みかんのメモ" : null,
-                    referenceAmount = details ? "120" : "460"
+                    quantity = details ? (int?)int.MaxValue : null, detailMemo = details ? "みかんのメモ" : null,
+                    referenceAmount = details ? "-9223372036854775808" : "460"
                 });
                 return Task.FromResult(PaymentServer.Json(new { rows, nextCursor = firstPage ? "next" : null }));
             }
@@ -98,6 +100,25 @@ public partial class App
             "レシート全体のメモ", category.name, "科目グループのメモ"];
         Check(Headers().SequenceEqual(commonHeaders.Append("科目参考額")) && FirstRow().SequenceEqual(commonValues.Append("460")),
             "グループ行には2種のメモと科目参考額だけが対応する列に表示される");
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var source = (UISettings)typeof(ReportsPage).GetField("uiSettings", flags)!.GetValue(page)!;
+        var notify = typeof(ReportsPage).GetMethod("QueueTextScaleChange", flags)!;
+        var headers = ((StackPanel)list.Header).Children.Cast<TextBlock>().ToArray();
+        async Task Scale(double factor)
+        {
+            var before = headers[0].Width;
+            await Task.Run(() => notify.Invoke(page, new object[] { source, (Func<double>)(() => factor) }));
+            await Wait(() => headers[0].Width != before && FirstLine() is { } line &&
+                headers.Where(h => h.Visibility == Visibility.Visible).All(h => Math.Abs(h.RenderSize.Width - h.Width) <= 1) &&
+                line.Children.Cast<TextBlock>().Where(c => c.Visibility == Visibility.Visible).Select(c => c.RenderSize.Width)
+                    .SequenceEqual(headers.Where(h => h.Visibility == Visibility.Visible).Select(h => h.RenderSize.Width)));
+        }
+        var enlarged = source.TextScaleFactor * 2;
+        await Scale(enlarged);
+        Check(breakdownReads.Count == 1 && list.Items.Count == 100 && FirstLine()!.Children.Cast<TextBlock>()
+            .Where(c => c.Visibility == Visibility.Visible).Select(c => c.RenderSize.Width)
+            .SequenceEqual(headers.Where(c => c.Visibility == Visibility.Visible).Select(c => c.RenderSize.Width)),
+            "文字倍率変更で追加GETを行わず、取得済み科目行と見出しを同じ列幅に拡大する");
         await InvokeAsync(() => (Button)page.FindName("BreakdownMore"));
         await Wait(() => list.Items.Count == 101);
         Check(breakdownReads.Count == 2 && breakdownReads[1]["cursor"] == "next", "明示操作でのみ続きの行を追加する");
@@ -113,9 +134,26 @@ public partial class App
         await Wait(() => list.Items.Count == 1 && FirstLine() is not null &&
             !((InfoBar)page.FindName("BreakdownError")).IsOpen);
         string[] extraHeaders = ["品名", "数量", "明細メモ", "明細参考額"];
-        string[] extraValues = ["みかん", "3", "みかんのメモ", "120"];
+        string[] extraValues = ["みかん", int.MaxValue.ToString(CultureInfo.CurrentCulture), "みかんのメモ", long.MinValue.ToString("N0", CultureInfo.CurrentCulture)];
         Check(Headers().SequenceEqual(commonHeaders.Concat(extraHeaders)) && FirstRow().SequenceEqual(commonValues.Concat(extraValues)),
             "明細表示は科目参考額を残さず、レシート・科目・明細のメモと明細参考額だけを対応する列に示す");
+
+        void CheckNumericColumns(double factor)
+        {
+            var cells = FirstLine()!.Children.Cast<TextBlock>().ToArray();
+            foreach (var i in new[] { 0, 8, 10 })
+            {
+                var cell = cells[i];
+                var sample = new TextBlock { Text = cell.Text, FontSize = cell.FontSize * factor, IsTextScaleFactorEnabled = false };
+                sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                Check(cell.RenderSize.Width == headers[i].RenderSize.Width && cell.RenderSize.Width >= sample.DesiredSize.Width,
+                    $"倍率{factor}で日時・最大桁の数量／金額が見出しと揃い全文が収まる（{cell.Text}: {cell.RenderSize.Width}/{sample.DesiredSize.Width}）");
+            }
+        }
+        await Wait(() => ((TextBlock)FirstLine()!.Children[8]).RenderSize.Width > 0);
+        CheckNumericColumns(enlarged);
+        await Scale(source.TextScaleFactor);
+        CheckNumericColumns(source.TextScaleFactor);
 
         await InvokeAsync(() => back);
         await Wait(() => pane.Visibility == Visibility.Collapsed && Cell() is { } target &&
