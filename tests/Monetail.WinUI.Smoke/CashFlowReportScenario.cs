@@ -80,16 +80,16 @@ public partial class App
         var settings = ((ManagementPage)host.Content).ViewModel.Context;
         var previousApi = settings.Api;
         await InvokeAsync(() => Find<Button>(root, "AnalyticsButton"));
-        await Wait(() => host.Content is ReportsPage { ViewModel.CategoryRows: not null });
+        await Wait(() => host.Content is ReportsPage { ViewModel.Table: not null });
         var page = (ReportsPage)host.Content;
         var table = (Grid)page.FindName("AnnualTable");
         var selector = (SelectorBar)page.FindName("ReportSelector");
-        var categoryScroll = (ScrollViewer)page.FindName("CategoryScroll");
+        var categoryScroll = (ScrollViewer)page.FindName("AmountScroll");
         var labels = (StackPanel)categoryScroll.LeftHeader;
         Check(selector.SelectedItem?.Text == "科目別集計" && reads.Count == 0 && categoryQueries.Count == 1 &&
             labels.Children.Count == 41 && ((TextBlock)labels.Children[40]).Text == "計", "初回は科目別だけを取得し全科目の末尾に計を表示する");
         await Wait(() => categoryScroll.ScrollableWidth > 0 && categoryScroll.ScrollableHeight > 0);
-        var body = (ItemsRepeater)page.FindName("CategoryTable");
+        var body = (ItemsRepeater)page.FindName("AmountTable");
         await Wait(() => body.TryGetElement(0) is StackPanel { Children.Count: 13 });
         var firstCell = (TextBlock)((StackPanel)body.TryGetElement(0)).Children[0];
         Check(firstCell.Text == "0" && AutomationProperties.GetName(firstCell) == "科目1 1月 0",
@@ -100,11 +100,11 @@ public partial class App
             "科目列と13列の見出しを標準固定領域に置き縦横にスクロールできる");
         var people = (ListView)page.FindName("DetailPeople");
         people.SelectedItems.Add(people.Items[0]);
-        await Wait(() => categoryQueries.Count == 2 && page.ViewModel?.CategoryRows is not null);
+        await Wait(() => categoryQueries.Count == 2 && page.ViewModel?.Table is not null);
         await ActivateReceiptInputWindowAsync();
         await FocusTransferControl((CheckBox)page.FindName("Share"));
         await PressReceiptKey(0x20);
-        await Wait(() => categoryQueries.Count == 3 && page.ViewModel?.CategoryRows is not null);
+        await Wait(() => categoryQueries.Count == 3 && page.ViewModel?.Table is not null);
         Check(categoryQueries[2]["onePerson"] == "true" && categoryQueries[2].ContainsKey("personIds"), "1人選択で1人分を適用する");
         // Windows全体の設定は変更せず、別スレッドから倍率変更を通知する。
         const BindingFlags binding = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -128,7 +128,7 @@ public partial class App
         var y = categoryScroll.VerticalOffset;
         var requests = fixture.Requests.Count;
         var model = page.ViewModel!;
-        var rows = model.CategoryRows;
+        var rows = model.Table;
         var filters = model.Filters;
         var size = window!.AppWindow.ClientSize;
         var name = (TextBlock)labels.Children[0];
@@ -165,13 +165,13 @@ public partial class App
             "拡大後も固定見出しと本文の列幅・行高が揃う");
         Check(categoryScroll.HorizontalOffset == x && categoryScroll.VerticalOffset == y &&
             model.AppliedYear == year && model.Filters == filters && people.SelectedItems.Count == 1 &&
-            ReferenceEquals(model.CategoryRows, rows) && fixture.Requests.Count == requests,
+            ReferenceEquals(model.Table, rows) && fixture.Requests.Count == requests,
             $"位置・年・人物条件・表を維持し追加取得しない（{x},{y} → {categoryScroll.HorizontalOffset},{categoryScroll.VerticalOffset}、通信{requests} → {fixture.Requests.Count}）");
         selector.SelectedItem = selector.Items[1];
         await Wait(() => page.ViewModel?.Report is not null);
-        Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && selector.Items[0].IsEnabled && !selector.Items[2].IsEnabled &&
+        Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && selector.Items[0].IsEnabled && selector.Items[2].IsEnabled &&
             Find<Grid>(root, "WorkspaceHeader").Visibility == Visibility.Visible && ((FrameworkElement)root.FindName("MemoPanel")).Visibility == Visibility.Collapsed,
-            "共通ヘッダーを保ち、固定3ビューの科目別と収支を選択可能とし、支払メモを表示しない");
+            "共通ヘッダーを保ち、固定3ビューを選択可能とし、支払メモを表示しない");
         var data = table.Children.OfType<TextBlock>().ToArray();
         Check(reads.Count == 1 && reads[0]["year"] == year.ToString("D4") && !reads[0].ContainsKey("ownerPersonId") &&
             table.ColumnDefinitions.Count == 14 && data.Any(t => AutomationProperties.GetName(t) == "12月 支出 0") &&

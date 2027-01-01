@@ -31,10 +31,10 @@ public sealed partial class ReportsPage : Page
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            if (CategoryTable.ItemsSource is not null)
-                AttachCategoryScale();
+            if (AmountTable.ItemsSource is not null)
+                AttachTableScale();
         };
-        Unloaded += (_, _) => DetachCategoryScale();
+        Unloaded += (_, _) => DetachTableScale();
         ReportSelector.SelectedItem = ReportSelector.Items[0];
         ReportSelector.SelectionChanged += SwitchReport;
         keyboard = new FormKeyboard(Filters, null, null, ReportYear);
@@ -62,7 +62,7 @@ public sealed partial class ReportsPage : Page
     // 同一のPageを認証中だけ保持する。古い通信・表ではなく未確定入力と表示位置だけを退避する。
     private sealed record Position(ReportFilters Filters, string Year, Control? Focus, Guid? Person, int Start, int Length, double X, double Y);
     internal ReportFilters SavedFilters => position?.Filters ?? ReportFilters.Initial;
-    private ScrollViewer TableScroll => ViewModel?.Filters.Categories == true ? CategoryScroll : ReportScroll;
+    private ScrollViewer TableScroll => ViewModel?.Filters.Kind == ReportKind.CashFlow ? ReportScroll : AmountScroll;
     private Position? position;
     private (double X, double Y) lastOffset;
     private Action? cancelCaretScroll;
@@ -75,7 +75,7 @@ public sealed partial class ReportsPage : Page
             DependencyObject? ancestor = focus;
             while (ancestor is not null && ancestor != this) ancestor = VisualTreeHelper.GetParent(ancestor);
             var person = (focus?.DataContext as RecordFilterChoice)?.Id;
-            if (model.CategoryRows is not null || model.Report is not null)
+            if (model.Table is not null || model.Report is not null)
                 lastOffset = (TableScroll.HorizontalOffset, TableScroll.VerticalOffset);
             position = new(model.Filters, model.YearText, ancestor is null || person.HasValue ? null : focus, person,
                 ReportYear.SelectionStart, ReportYear.SelectionLength, lastOffset.X, lastOffset.Y);
@@ -97,14 +97,14 @@ public sealed partial class ReportsPage : Page
 
     private void RestorePosition(ReportsViewModel model)
     {
-        if (position is not { } saved || model.IsLoading || model.Report is null && model.CategoryRows is null)
+        if (position is not { } saved || model.IsLoading || model.Report is null && model.Table is null)
             return;
-        var rows = model.CategoryRows;
+        var rows = model.Table;
         var report = model.Report;
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
             if (!IsLoaded || ViewModel != model || !ReferenceEquals(position, saved) ||
-                model.CategoryRows != rows || model.Report != report)
+                model.Table != rows || model.Report != report)
                 return;
             var scroll = TableScroll;
             scroll.UpdateLayout();
@@ -146,7 +146,7 @@ public sealed partial class ReportsPage : Page
         Bindings.StopTracking();
         DetailPeople.ItemsSource = null;
         ReportOwner.ItemsSource = null;
-        RenderCategories(null);
+        RenderAmountTable(null);
         AnnualTable.Visibility = Visibility.Collapsed;
         foreach (var cell in amounts)
         {
@@ -159,8 +159,8 @@ public sealed partial class ReportsPage : Page
     {
         if (sender is not ReportsViewModel model || !ReferenceEquals(model, ViewModel)) return;
         // 取得中は表を隠す。401の通知より先にスクロール範囲が消えるため、直前の位置を残す。
-        if (args.PropertyName == nameof(model.CategoryRows) && model.CategoryRows is null && model.Filters.Categories ||
-            args.PropertyName == nameof(model.Report) && model.Report is null && !model.Filters.Categories)
+        if (args.PropertyName == nameof(model.Table) && model.Table is null && model.Filters.Kind != ReportKind.CashFlow ||
+            args.PropertyName == nameof(model.Report) && model.Report is null && model.Filters.Kind == ReportKind.CashFlow)
             lastOffset = (TableScroll.HorizontalOffset, TableScroll.VerticalOffset);
         Render(args.PropertyName);
         if (args.PropertyName == nameof(model.IsLoading) && !model.IsLoading)
@@ -178,9 +178,11 @@ public sealed partial class ReportsPage : Page
             try
             {
                 var filters = model.Filters;
-                ReportSelector.SelectedItem = ReportSelector.Items[filters.Categories ? 0 : 1];
-                CategoryFilters.Visibility = filters.Categories ? Visibility.Visible : Visibility.Collapsed;
-                ReportScroll.Visibility = filters.Categories ? Visibility.Collapsed : Visibility.Visible;
+                ReportSelector.SelectedItem = ReportSelector.Items[(int)filters.Kind];
+                CategoryFilters.Visibility = filters.Kind == ReportKind.Categories ? Visibility.Visible : Visibility.Collapsed;
+                ReportScroll.Visibility = filters.Kind == ReportKind.CashFlow ? Visibility.Visible : Visibility.Collapsed;
+                BalanceFilters.Visibility = filters.Kind == ReportKind.Balances ? Visibility.Visible : Visibility.Collapsed;
+                Valuation.IsChecked = filters.Valuation;
                 if (property is null or nameof(model.Owners))
                 {
                     ReportOwner.ItemsSource = model.Owners;
@@ -206,8 +208,8 @@ public sealed partial class ReportsPage : Page
             ReadError.Message = model.ErrorText;
             ReadError.IsOpen = !string.IsNullOrEmpty(model.ErrorText);
         }
-        if (property is null or nameof(model.CategoryRows))
-            RenderCategories(model.CategoryRows);
+        if (property is null or nameof(model.Table))
+            RenderAmountTable(model.Table);
         if (property is null or nameof(model.Report))
         {
             var report = model.Report;
@@ -233,7 +235,16 @@ public sealed partial class ReportsPage : Page
             return;
         position = null;
         lastOffset = default;
-        await model.SelectReportAsync(sender.SelectedItem == sender.Items[0]);
+        await model.SelectReportAsync((ReportKind)sender.Items.IndexOf(sender.SelectedItem));
+    }
+
+    private async void ValuationChanged(object sender, RoutedEventArgs args)
+    {
+        if (!rendering && ViewModel is { } model)
+        {
+            position = null;
+            await model.SetValuationAsync(Valuation.IsChecked == true);
+        }
     }
 
     private Task ApplyDetailsAsync(bool selectionChanged = false)
@@ -251,41 +262,47 @@ public sealed partial class ReportsPage : Page
     private async void MatchChanged(object sender, RoutedEventArgs args) => await ApplyDetailsAsync();
     private async void ShareChanged(object sender, RoutedEventArgs args) => await ApplyDetailsAsync();
 
-    private void RenderCategories(CategoryAmountRow[]? rows)
+    private void RenderAmountTable(AnnualReportTable? table)
     {
-        DetachCategoryScale();
-        CategoryTable.ItemsSource = null;
-        CategoryLabels.Children.Clear();
+        DetachTableScale();
+        AmountTable.ItemsSource = null;
+        RowLabels.Children.Clear();
         ColumnLabels.Children.Clear();
-        CategoryScroll.Visibility = rows is null ? Visibility.Collapsed : Visibility.Visible;
-        if (rows is null)
+        AmountScroll.Visibility = table is null ? Visibility.Collapsed : Visibility.Visible;
+        ComparisonMonth.Text = "";
+        if (table is null)
             return;
 
-        foreach (var row in rows)
+        var balance = ViewModel?.Filters.Kind == ReportKind.Balances;
+        if (balance)
+            ComparisonMonth.Text = table.ComparisonMonth is int month ? $"前年比の比較月：{month}月" : "前年比の比較月：—";
+        ((TextBlock)AmountScroll.TopLeftHeader).Text = balance ? "支払者 / 支払方法（円）" : "科目（円）";
+        AutomationProperties.SetName(AmountScroll, balance ? "残高集計の年次表" : "科目別集計の年次表");
+        foreach (var row in table.Rows)
         {
             var label = new TextBlock { Text = row.Name, TextTrimming = TextTrimming.CharacterEllipsis };
             ToolTipService.SetToolTip(label, row.Name);
-            CategoryLabels.Children.Add(label);
+            RowLabels.Children.Add(label);
         }
         for (var column = 1; column <= 13; column++)
-            ColumnLabels.Children.Add(new TextBlock { Text = ColumnLabel(column), TextAlignment = TextAlignment.Right });
+            ColumnLabels.Children.Add(new TextBlock { Text = balance && column == 13 ? "前年比" : ColumnLabel(column), TextAlignment = TextAlignment.Right });
         if (IsLoaded)
-            AttachCategoryScale();
+            AttachTableScale();
         else
-            SizeCategoryTable(new UISettings().TextScaleFactor);
-        CategoryTable.ItemsSource = rows;
+            SizeAmountTable(new UISettings().TextScaleFactor);
+        AmountTable.ItemsSource = table.Rows;
     }
 
-    private void AttachCategoryScale()
+    private void AttachTableScale()
     {
         if (uiSettings is not null)
             return;
         uiSettings = new UISettings();
         uiSettings.TextScaleFactorChanged += TextScaleChanged;
-        SizeCategoryTable(uiSettings.TextScaleFactor);
+        SizeAmountTable(uiSettings.TextScaleFactor);
     }
 
-    private void DetachCategoryScale()
+    private void DetachTableScale()
     {
         if (uiSettings is not null)
             uiSettings.TextScaleFactorChanged -= TextScaleChanged;
@@ -301,31 +318,34 @@ public sealed partial class ReportsPage : Page
         {
             if (!ReferenceEquals(uiSettings, source))
                 return;
-            var x = CategoryScroll.HorizontalOffset;
-            var y = CategoryScroll.VerticalOffset;
-            SizeCategoryTable(readScale());
-            CategoryScroll.UpdateLayout();
-            if (CategoryScroll.HorizontalOffset != x || CategoryScroll.VerticalOffset != y)
-                CategoryScroll.ChangeView(x, y, null, true);
+            var x = AmountScroll.HorizontalOffset;
+            var y = AmountScroll.VerticalOffset;
+            SizeAmountTable(readScale());
+            AmountScroll.UpdateLayout();
+            if (AmountScroll.HorizontalOffset != x || AmountScroll.VerticalOffset != y)
+                AmountScroll.ChangeView(x, y, null, true);
         });
     }
 
-    private void SizeCategoryTable(double scale)
+    private void SizeAmountTable(double scale)
     {
         // 計測用だけ倍率を明示する。表示中の文字はWinUIの自動拡大に任せる。
-        var sample = new TextBlock { Text = long.MinValue.ToString("N0", CultureInfo.CurrentCulture), IsTextScaleFactorEnabled = false };
+        var widest = long.MinValue.ToString("N0", CultureInfo.CurrentCulture);
+        if (ViewModel?.Filters.Kind == ReportKind.Balances)
+            widest += "（推算・繰越含む）";
+        var sample = new TextBlock { Text = widest, IsTextScaleFactorEnabled = false };
         sample.FontSize *= scale;
         sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var height = Math.Ceiling(sample.DesiredSize.Height) + 12;
         var width = Math.Ceiling(sample.DesiredSize.Width) + 16;
-        ((TextBlock)CategoryScroll.TopLeftHeader).Width = CategoryLabels.Width = Math.Ceiling(160 * scale);
+        ((TextBlock)AmountScroll.TopLeftHeader).Width = RowLabels.Width = Math.Ceiling(160 * scale);
         foreach (TextBlock header in ColumnLabels.Children)
             header.Width = width;
-        for (var i = 0; i < CategoryLabels.Children.Count; i++)
+        for (var i = 0; i < RowLabels.Children.Count; i++)
         {
-            ((TextBlock)CategoryLabels.Children[i]).Height = height;
+            ((TextBlock)RowLabels.Children[i]).Height = height;
             // 未生成の行はPrepareAmountsで更新済みの見出し寸法を使う。
-            if (CategoryTable.ItemsSource is not null && CategoryTable.TryGetElement(i) is StackPanel line)
+            if (AmountTable.ItemsSource is not null && AmountTable.TryGetElement(i) is StackPanel line)
             {
                 foreach (TextBlock cell in line.Children)
                 {
@@ -338,23 +358,23 @@ public sealed partial class ReportsPage : Page
 
     private void PrepareAmounts(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
     {
-        if (ViewModel?.CategoryRows is not { } rows)
+        if (ViewModel?.Table is not { } table)
             return;
-        var row = rows[args.Index];
+        var row = table.Rows[args.Index];
         var line = (StackPanel)args.Element;
         line.Children.Clear();
-        var height = ((TextBlock)CategoryLabels.Children[args.Index]).Height;
+        var height = ((TextBlock)RowLabels.Children[args.Index]).Height;
         for (var column = 0; column < 13; column++)
         {
-            var value = column == 12 ? row.Annual : row.Months[column];
+            var header = (TextBlock)ColumnLabels.Children[column];
             var text = new TextBlock
             {
-                Text = value?.ToString("N0", CultureInfo.CurrentCulture) ?? "—",
+                Text = row.Cells[column],
                 Height = height,
-                Width = ((TextBlock)ColumnLabels.Children[column]).Width,
+                Width = header.Width,
                 TextAlignment = TextAlignment.Right
             };
-            AutomationProperties.SetName(text, $"{row.Name} {ColumnLabel(column + 1)} {text.Text}");
+            AutomationProperties.SetName(text, $"{row.Name} {header.Text} {text.Text}");
             line.Children.Add(text);
         }
     }

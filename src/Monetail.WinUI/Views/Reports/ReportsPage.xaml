@@ -7,7 +7,7 @@
         <SelectorBar x:Name="ReportSelector" AutomationProperties.Name="集計の種類">
             <SelectorBarItem Text="科目別集計"/>
             <SelectorBarItem Text="収支集計"/>
-            <SelectorBarItem Text="残高集計" IsEnabled="False"/>
+            <SelectorBarItem Text="残高集計"/>
         </SelectorBar>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto"
                       HorizontalScrollMode="Enabled" AutomationProperties.Name="集計の表示条件">
@@ -30,6 +30,10 @@
                         <CheckBox x:Name="Share" Content="1人分" Click="ShareChanged"/>
                     </StackPanel>
                 </StackPanel>
+                <StackPanel x:Name="BalanceFilters" Orientation="Horizontal" Spacing="16" Visibility="Collapsed">
+                    <CheckBox x:Name="Valuation" Content="評価額で表示" Click="ValuationChanged"/>
+                    <TextBlock x:Name="ComparisonMonth" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
                 <InfoBar x:Name="ReadError" Severity="Error" IsClosable="False" Title="集計を取得できませんでした。" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton><Button x:Name="RetryReport" Content="再試行" Click="RetryRead"/></InfoBar.ActionButton>
                 </InfoBar>
@@ -42,19 +46,19 @@
                       IsTabStop="True" AutomationProperties.Name="収支集計の年次表">
             <Grid x:Name="AnnualTable" ColumnSpacing="16" RowSpacing="8" HorizontalAlignment="Left" AutomationProperties.Name="月別と年計の収入・支出・差引（円）"/>
         </ScrollViewer>
-        <ScrollViewer x:Name="CategoryScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="AmountScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" Visibility="Collapsed"
-                      IsTabStop="True" AutomationProperties.Name="科目別集計の年次表">
+                      IsTabStop="True" AutomationProperties.Name="年次集計表">
             <ScrollViewer.TopLeftHeader>
-                <TextBlock Text="科目（円）" Margin="0,4"/>
+                <TextBlock Text="単位：円" Margin="0,4"/>
             </ScrollViewer.TopLeftHeader>
             <ScrollViewer.TopHeader>
                 <StackPanel x:Name="ColumnLabels" Orientation="Horizontal"/>
             </ScrollViewer.TopHeader>
             <ScrollViewer.LeftHeader>
-                <StackPanel x:Name="CategoryLabels"/>
+                <StackPanel x:Name="RowLabels"/>
             </ScrollViewer.LeftHeader>
-            <ItemsRepeater x:Name="CategoryTable" HorizontalAlignment="Left" VerticalAlignment="Top"
+            <ItemsRepeater x:Name="AmountTable" HorizontalAlignment="Left" VerticalAlignment="Top"
                            ElementPrepared="PrepareAmounts">
                 <ItemsRepeater.ItemTemplate>
                     <DataTemplate>

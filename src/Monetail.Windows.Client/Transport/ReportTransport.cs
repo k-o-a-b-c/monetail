@@ -12,6 +12,12 @@ public sealed record CategoryReportRow(Guid CategoryId, long?[] Months, long? An
 public sealed record CategoryReportTotal(long?[] Months, long? Annual);
 public sealed record CategoryReportInfo(CategoryReportRow[] Categories, CategoryReportTotal Total);
 
+public sealed record BalanceReportCell(long? Amount, string? Source);
+public sealed record BalanceReportRow(Guid PaymentMethodId, Guid OwnerPersonId, string OwnerName, string Name,
+    BalanceReportCell[] Months, BalanceReportCell YearOverYear);
+public sealed record BalanceReportTotal(BalanceReportCell[] Months, BalanceReportCell YearOverYear);
+public sealed record BalanceReportInfo(int? ComparisonMonth, BalanceReportRow[] PaymentMethods, BalanceReportTotal Total);
+
 public sealed class ReportRequestException(HttpStatusCode status)
     : DefiniteApiResponseException("集計を取得できませんでした。")
 {
@@ -47,6 +53,32 @@ public sealed partial class MonetailApiClient
             return result.Total?.Months is { Length: 12 } && result.Categories is not null &&
                 result.Categories.All(row => row?.Months is { Length: 12 } && seen.Add(row.CategoryId));
         }, token);
+    }
+
+    public Task<BalanceReportInfo> GetBalanceReportAsync(Guid ledgerId, int year, Guid? ownerPersonId, bool valuation,
+        CancellationToken token = default)
+    {
+        var path = ReportPath(ledgerId, "balances", year, ownerPersonId);
+        if (valuation)
+            path += "&valuation=true";
+        return ReadReportAsync<BalanceReportInfo>(ledgerId, path, result =>
+        {
+            if (result.ComparisonMonth is < 1 or > 12 || result.PaymentMethods is null || result.Total is null)
+                return false;
+            var seen = new HashSet<Guid>();
+            return ValidAmounts(result.Total.Months, result.Total.YearOverYear, true) && result.PaymentMethods.All(row =>
+                row is not null && seen.Add(row.PaymentMethodId) && (!ownerPersonId.HasValue || row.OwnerPersonId == ownerPersonId)
+                && ValidName(row.Name) && ValidName(row.OwnerName) && ValidAmounts(row.Months, row.YearOverYear, false));
+
+            bool ValidAmounts(BalanceReportCell[]? months, BalanceReportCell? change, bool total) =>
+                months is { Length: 12 } && months.All(cell => ValidCell(cell, total)) && ValidCell(change, total)
+                && (result.ComparisonMonth.HasValue || change!.Amount is null);
+        }, token);
+
+        bool ValidCell(BalanceReportCell? cell, bool total) => cell is not null && (cell.Amount.HasValue
+            ? cell.Source is "recorded" or "estimated" || valuation && (cell.Source == "carried" || total && cell.Source == "estimated_and_carried")
+            : cell.Source is null);
+        static bool ValidName(string name) => name is { Length: > 0 and <= 100 } && !string.IsNullOrWhiteSpace(name);
     }
 
     private static string ReportPath(Guid ledgerId, string report, int year, Guid? ownerPersonId)
