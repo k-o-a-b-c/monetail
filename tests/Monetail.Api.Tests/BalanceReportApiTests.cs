@@ -169,6 +169,27 @@ public sealed class BalanceReportApiTests
     }
 
     [Fact]
+    public async Task ValuationBeforePreviousDecemberCarriesForwardButCannotBeTheComparisonBasis()
+    {
+        await using var f = await RecordApiFixture.Create();
+        f.App.Database.Execute($"UPDATE ledger_payment_methods SET has_valuation=1 WHERE id='{DbUuid(f.Payment)}'");
+        Register(f, f.Payment, "2023-10-31", null, 300);
+        Register(f, f.Payment, "2023-11-07", null, 450);
+        Register(f, f.Payment, "2023-12-31", 125); // 評価額列の基準にはならない。
+        Register(f, f.Payment, "2024-06-30", null, 0);
+
+        var report = await Read(f, $"year=2024&ownerPersonId={f.Owner}&valuation=true");
+        Assert.Equal(12, report["comparisonMonth"]!.GetValue<int>());
+        var row = Row(report, f.Payment);
+        Cell(row["months"]![0], "450", "carried");
+        Cell(row["months"]![4], "450", "carried");
+        Cell(row["months"]![5], "0", "recorded");
+        Cell(row["months"]![11], "0", "carried");
+        Cell(row["yearOverYear"], null, null);
+        Cell(report["total"]!["yearOverYear"], null, null);
+    }
+
+    [Fact]
     public async Task CalendarEndpointsAndMissingDecemberDoNotRollBackToAnotherYearOrMonth()
     {
         await using var f = await RecordApiFixture.Create();
