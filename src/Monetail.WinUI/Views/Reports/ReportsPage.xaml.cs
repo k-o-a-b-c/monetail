@@ -280,13 +280,8 @@ public sealed partial class ReportsPage : Page
         AutomationProperties.SetName(AmountScroll, balance ? "残高集計の年次表" : "科目別集計の年次表");
         foreach (var row in table.Rows)
         {
-            var label = new TextBlock
-            {
-                Text = row.Name,
-                TextWrapping = balance ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                TextTrimming = balance ? TextTrimming.None : TextTrimming.CharacterEllipsis
-            };
-            ToolTipService.SetToolTip(label, row.Name);
+            var label = RowHeader(row);
+            ToolTipService.SetToolTip(label, row.DisplayName);
             RowLabels.Children.Add(label);
         }
         for (var column = 1; column <= 13; column++)
@@ -296,6 +291,24 @@ public sealed partial class ReportsPage : Page
         else
             SizeAmountTable(new UISettings().TextScaleFactor);
         AmountTable.ItemsSource = table.Rows;
+    }
+
+    private static FrameworkElement RowHeader(ReportTableRow row)
+    {
+        static TextBlock Text(string value) => new() { Text = value, TextTrimming = TextTrimming.CharacterEllipsis };
+        if (row.OtherOwnerName is not { } owner)
+            return Text(row.Name);
+
+        // 1つの見出し内で所有者の接頭辞だけ先に省略し、支払方法名の表示幅を残す。
+        var label = new Grid();
+        label.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        label.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        label.Children.Add(Text($"（{owner}"));
+        var method = Text($"）{row.Name}");
+        Grid.SetColumn(method, 1);
+        label.Children.Add(method);
+        AutomationProperties.SetName(label, row.DisplayName);
+        return label;
     }
 
     private void AttachTableScale()
@@ -348,24 +361,17 @@ public sealed partial class ReportsPage : Page
             header.Width = width;
         for (var i = 0; i < RowLabels.Children.Count; i++)
         {
-            var label = (TextBlock)RowLabels.Children[i];
-            var rowHeight = height;
-            if (label.TextWrapping == TextWrapping.Wrap)
-            {
-                // 長い支払方法名は固定列内で折り返し、右の金額セルにも同じ行高を使う。
-                sample.Text = label.Text;
-                sample.TextWrapping = TextWrapping.Wrap;
-                sample.Measure(new global::Windows.Foundation.Size(RowLabels.Width, double.PositiveInfinity));
-                rowHeight = Math.Max(height, Math.Ceiling(sample.DesiredSize.Height) + 12);
-            }
-            label.Height = rowHeight;
+            var label = (FrameworkElement)RowLabels.Children[i];
+            label.Height = height;
+            if (label is Grid names)
+                names.ColumnDefinitions[0].MaxWidth = RowLabels.Width / 2;
             // 未生成の行はPrepareAmountsで更新済みの見出し寸法を使う。
             if (AmountTable.ItemsSource is not null && AmountTable.TryGetElement(i) is StackPanel line)
             {
                 foreach (TextBlock cell in line.Children)
                 {
                     cell.Width = width;
-                    cell.Height = rowHeight;
+                    cell.Height = height;
                 }
             }
         }
@@ -378,7 +384,7 @@ public sealed partial class ReportsPage : Page
         var row = table.Rows[args.Index];
         var line = (StackPanel)args.Element;
         line.Children.Clear();
-        var height = ((TextBlock)RowLabels.Children[args.Index]).Height;
+        var height = ((FrameworkElement)RowLabels.Children[args.Index]).Height;
         for (var column = 0; column < 13; column++)
         {
             var header = (TextBlock)ColumnLabels.Children[column];
@@ -389,7 +395,7 @@ public sealed partial class ReportsPage : Page
                 Width = header.Width,
                 TextAlignment = TextAlignment.Right
             };
-            AutomationProperties.SetName(text, $"{row.Name} {header.Text} {text.Text}");
+            AutomationProperties.SetName(text, $"{row.DisplayName} {header.Text} {text.Text}");
             line.Children.Add(text);
         }
     }

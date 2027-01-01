@@ -286,7 +286,7 @@ public sealed class ReportsViewModelTests
         await vm.LoadAsync();
         Assert.Null(vm.Failure);
         Assert.Equal(2, vm.Table!.ComparisonMonth);
-        Assert.Equal(new[] { expectedName, "計" }, vm.Table.Rows.Select(r => r.Name));
+        Assert.Equal(new[] { expectedName, "計" }, vm.Table.Rows.Select(r => r.DisplayName));
         Assert.Equal("0", vm.Table.Rows[0].Cells[0]);
         Assert.Equal("1（推算）", vm.Table.Rows[0].Cells[1]);
         Assert.Equal("—", vm.Table.Rows[0].Cells[2]);

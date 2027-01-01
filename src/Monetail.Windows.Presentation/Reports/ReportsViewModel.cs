@@ -19,7 +19,10 @@ public sealed record ReportFilters(ReportKind Kind, IReadOnlySet<Guid> People, b
     public bool CanShare => DetailPersonFilter.AllowsOnePersonShare(People, ExactMatch);
 }
 
-public sealed record ReportTableRow(string Name, string[] Cells);
+public sealed record ReportTableRow(string Name, string[] Cells, string? OtherOwnerName = null)
+{
+    public string DisplayName => MonetailApiClient.FormatPaymentName(Name, OtherOwnerName);
+}
 public sealed record AnnualReportTable(ReportTableRow[] Rows, int? ComparisonMonth = null);
 
 /// <summary>確定年・支払者は記録と共有する。画面の寿命を越えて表・取得要求は保持しない。</summary>
@@ -253,9 +256,8 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
         var data = await api.GetBalanceReportAsync(ledgerId, AppliedYear, OwnerPersonId, Filters.Valuation, token);
         token.ThrowIfCancellationRequested();
         var myself = api.LedgerPermissions(ledgerId)?.MyPersonId;
-        var rows = data.PaymentMethods.Select(method => new ReportTableRow(
-            MonetailApiClient.FormatPaymentName(method.Name, method.OwnerPersonId == myself ? null : method.OwnerName),
-            Cells(method.Months, method.YearOverYear, false))).Append(
+        var rows = data.PaymentMethods.Select(method => new ReportTableRow(method.Name,
+            Cells(method.Months, method.YearOverYear, false), method.OwnerPersonId == myself ? null : method.OwnerName)).Append(
                 new("計", Cells(data.Total.Months, data.Total.YearOverYear, true))).ToArray();
         return new(rows, data.ComparisonMonth);
 
