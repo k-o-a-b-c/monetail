@@ -46,13 +46,13 @@
                       HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" Visibility="Collapsed"
                       IsTabStop="True" AutomationProperties.Name="科目別集計の年次表">
             <ScrollViewer.TopLeftHeader>
-                <TextBlock Text="科目（円）" Width="160" Margin="0,4"/>
+                <TextBlock Text="科目（円）" Margin="0,4"/>
             </ScrollViewer.TopLeftHeader>
             <ScrollViewer.TopHeader>
                 <StackPanel x:Name="ColumnLabels" Orientation="Horizontal"/>
             </ScrollViewer.TopHeader>
             <ScrollViewer.LeftHeader>
-                <StackPanel x:Name="CategoryLabels" Width="160"/>
+                <StackPanel x:Name="CategoryLabels"/>
             </ScrollViewer.LeftHeader>
             <ItemsRepeater x:Name="CategoryTable" HorizontalAlignment="Left" VerticalAlignment="Top"
                            ElementPrepared="PrepareAmounts">

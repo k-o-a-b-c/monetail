@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Net;
+using System.Reflection;
+using Windows.UI.ViewManagement;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -27,10 +30,13 @@ public partial class App
                 return Task.FromResult(PaymentServer.Json(new { categories, orderRevision = Guid.NewGuid() }));
             categoryQueries.Add(TransferQueryValues(request.RequestUri));
             var months = Enumerable.Repeat("0", 12).ToArray();
+            var maximum = long.MinValue.ToString(CultureInfo.InvariantCulture);
+            var amounts = months.ToArray();
+            amounts[1] = maximum;
             return Task.FromResult(PaymentServer.Json(new
             {
-                categories = categories.Select(c => new { c.categoryId, months, annual = "0" }),
-                total = new { months, annual = "0" }
+                categories = categories.Select((c, i) => new { c.categoryId, months = i == 0 ? amounts : months, annual = i == 0 ? maximum : "0" }),
+                total = new { months = amounts, annual = maximum }
             }));
         };
         var fail = false;
@@ -100,6 +106,61 @@ public partial class App
         await PressReceiptKey(0x20);
         await Wait(() => categoryQueries.Count == 3 && page.ViewModel?.CategoryRows is not null);
         Check(categoryQueries[2]["onePerson"] == "true" && categoryQueries[2].ContainsKey("personIds"), "1人選択で1人分を適用する");
+        // Windows全体の設定は変更せず、別スレッドから倍率変更を通知する。
+        const BindingFlags binding = BindingFlags.Instance | BindingFlags.NonPublic;
+        var sourceField = typeof(ReportsPage).GetField("uiSettings", binding)!;
+        var source = (UISettings)sourceField.GetValue(page)!;
+        var notify = typeof(ReportsPage).GetMethod("QueueTextScaleChange", binding)!;
+        var queue = page.DispatcherQueue;
+        async Task NotifyScale(Func<double> readScale)
+        {
+            await Task.Run(() => notify.Invoke(page, new object[] { source, readScale }));
+            var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Check(queue.TryEnqueue(() => drained.SetResult()), "倍率変更通知の処理を待機できる");
+            await drained.Task;
+        }
+
+        await Wait(() => body.TryGetElement(0) is StackPanel { ActualHeight: > 0 });
+        categoryScroll.ChangeView(40, 10, null, true);
+        await Wait(() => categoryScroll.HorizontalOffset > 0 && categoryScroll.VerticalOffset > 0);
+        await Settle();
+        var x = categoryScroll.HorizontalOffset;
+        var y = categoryScroll.VerticalOffset;
+        var requests = fixture.Requests.Count;
+        var model = page.ViewModel!;
+        var rows = model.CategoryRows;
+        var filters = model.Filters;
+        var size = window!.AppWindow.ClientSize;
+        var name = (TextBlock)labels.Children[0];
+        var headers = (StackPanel)categoryScroll.TopHeader;
+        var before = (Height: name.ActualHeight, Width: labels.ActualWidth, Amount: ((TextBlock)headers.Children[1]).ActualWidth);
+        var larger = source.TextScaleFactor * 1.5;
+        var onUI = false;
+        await NotifyScale(() =>
+        {
+            onUI = queue.HasThreadAccess;
+            return larger;
+        });
+        await Settle();
+        var line = (StackPanel)body.TryGetElement(0);
+        var amount = (TextBlock)line.Children[1];
+        bool Fits(TextBlock cell)
+        {
+            var sample = new TextBlock { Text = cell.Text, FontSize = cell.FontSize * larger, IsTextScaleFactorEnabled = false };
+            sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return cell.ActualWidth >= sample.DesiredSize.Width && cell.ActualHeight >= sample.DesiredSize.Height;
+        }
+        Check(onUI && window.AppWindow.ClientSize.Equals(size) && name.ActualHeight > before.Height &&
+            labels.ActualWidth > before.Width && amount.ActualWidth > before.Amount &&
+            amount.Text == long.MinValue.ToString("N0", CultureInfo.CurrentCulture) && name.Text == "科目1" &&
+            Fits(amount) && Fits(name), "同じWindow寸法で文字倍率を上げても最大桁の金額と科目名が収まる");
+        Check(name.ActualHeight == line.ActualHeight && ((TextBlock)categoryScroll.TopLeftHeader).ActualWidth == labels.ActualWidth &&
+            Enumerable.Range(0, 13).All(i => ((TextBlock)headers.Children[i]).ActualWidth == ((TextBlock)line.Children[i]).ActualWidth),
+            "拡大後も固定見出しと本文の列幅・行高が揃う");
+        Check(categoryScroll.HorizontalOffset == x && categoryScroll.VerticalOffset == y &&
+            model.AppliedYear == year && model.Filters == filters && people.SelectedItems.Count == 1 &&
+            ReferenceEquals(model.CategoryRows, rows) && fixture.Requests.Count == requests,
+            "文字倍率変更でスクロール位置・年・人物条件・表を維持し追加取得しない");
         selector.SelectedItem = selector.Items[1];
         await Wait(() => page.ViewModel?.Report is not null);
         Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && selector.Items[0].IsEnabled && !selector.Items[2].IsEnabled &&
@@ -189,6 +250,13 @@ public partial class App
         finally { finish.TrySetResult(); }
         await Wait(() => window!.ReceiptHomeReady);
         await Settle();
+        var stale = false;
+        await NotifyScale(() =>
+        {
+            stale = true;
+            return larger;
+        });
+        Check(sourceField.GetValue(page) is null && !stale, "離脱後は旧表への倍率通知を処理しない");
         Check(page.ViewModel is null && shared.AllPeriods && shared.Month.Year == 9996 && shared.Month.Month == month &&
             shared.OwnerPersonId == person.Id && Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked == true &&
             !Visible(root, "LoginPage"), "集計離脱後の応答を採用せず、記録に同じ年・支払者・元の月・全期間モードで戻る");

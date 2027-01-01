@@ -12,6 +12,7 @@ using Monetail.Windows.Presentation.Workspace;
 using Monetail.WinUI.Input;
 using VirtualKey = Windows.System.VirtualKey;
 using Windows.UI.Core;
+using Windows.UI.ViewManagement;
 
 namespace Monetail.WinUI.Views.Reports;
 
@@ -20,6 +21,7 @@ public sealed partial class ReportsPage : Page
     private readonly FormKeyboard keyboard;
     private static readonly string[] Labels = ["収入", "支出", "差引"];
     private readonly TextBlock[,] amounts = new TextBlock[3, 13];
+    private UISettings? uiSettings;
     private bool rendering;
     public ReportsViewModel? ViewModel { get; private set; }
     internal event Action<Exception>? ReadFailed;
@@ -27,6 +29,12 @@ public sealed partial class ReportsPage : Page
     public ReportsPage()
     {
         InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            if (CategoryTable.ItemsSource is not null)
+                AttachCategoryScale();
+        };
+        Unloaded += (_, _) => DetachCategoryScale();
         ReportSelector.SelectedItem = ReportSelector.Items[0];
         ReportSelector.SelectionChanged += SwitchReport;
         keyboard = new FormKeyboard(Filters, null, null, ReportYear);
@@ -245,6 +253,7 @@ public sealed partial class ReportsPage : Page
 
     private void RenderCategories(CategoryAmountRow[]? rows)
     {
+        DetachCategoryScale();
         CategoryTable.ItemsSource = null;
         CategoryLabels.Children.Clear();
         ColumnLabels.Children.Clear();
@@ -252,20 +261,77 @@ public sealed partial class ReportsPage : Page
         if (rows is null)
             return;
 
-        // 1つのScrollViewerの固定ヘッダーを使い、本文と同じ列幅・行高で配置する。
-        var sample = new TextBlock { Text = long.MinValue.ToString("N0", CultureInfo.CurrentCulture) };
-        sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var height = Math.Ceiling(sample.DesiredSize.Height) + 12;
-        var width = Math.Ceiling(sample.DesiredSize.Width) + 16;
         foreach (var row in rows)
         {
-            var label = new TextBlock { Text = row.Name, Height = height, TextTrimming = TextTrimming.CharacterEllipsis };
+            var label = new TextBlock { Text = row.Name, TextTrimming = TextTrimming.CharacterEllipsis };
             ToolTipService.SetToolTip(label, row.Name);
             CategoryLabels.Children.Add(label);
         }
         for (var column = 1; column <= 13; column++)
-            ColumnLabels.Children.Add(new TextBlock { Text = ColumnLabel(column), Width = width, TextAlignment = TextAlignment.Right });
+            ColumnLabels.Children.Add(new TextBlock { Text = ColumnLabel(column), TextAlignment = TextAlignment.Right });
+        if (IsLoaded)
+            AttachCategoryScale();
+        else
+            SizeCategoryTable(new UISettings().TextScaleFactor);
         CategoryTable.ItemsSource = rows;
+    }
+
+    private void AttachCategoryScale()
+    {
+        if (uiSettings is not null)
+            return;
+        uiSettings = new UISettings();
+        uiSettings.TextScaleFactorChanged += TextScaleChanged;
+        SizeCategoryTable(uiSettings.TextScaleFactor);
+    }
+
+    private void DetachCategoryScale()
+    {
+        if (uiSettings is not null)
+            uiSettings.TextScaleFactorChanged -= TextScaleChanged;
+        uiSettings = null;
+    }
+
+    private void TextScaleChanged(UISettings sender, object args) =>
+        QueueTextScaleChange(sender, () => sender.TextScaleFactor);
+
+    private void QueueTextScaleChange(UISettings source, Func<double> readScale)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!ReferenceEquals(uiSettings, source))
+                return;
+            var x = CategoryScroll.HorizontalOffset;
+            var y = CategoryScroll.VerticalOffset;
+            SizeCategoryTable(readScale());
+            CategoryScroll.UpdateLayout();
+            if (CategoryScroll.HorizontalOffset != x || CategoryScroll.VerticalOffset != y)
+                CategoryScroll.ChangeView(x, y, null, true);
+        });
+    }
+
+    private void SizeCategoryTable(double scale)
+    {
+        // 計測用だけ倍率を明示する。表示中の文字はWinUIの自動拡大に任せる。
+        var sample = new TextBlock { Text = long.MinValue.ToString("N0", CultureInfo.CurrentCulture), IsTextScaleFactorEnabled = false };
+        sample.FontSize *= scale;
+        sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var height = Math.Ceiling(sample.DesiredSize.Height) + 12;
+        var width = Math.Ceiling(sample.DesiredSize.Width) + 16;
+        ((TextBlock)CategoryScroll.TopLeftHeader).Width = CategoryLabels.Width = Math.Ceiling(160 * scale);
+        foreach (TextBlock header in ColumnLabels.Children)
+            header.Width = width;
+        for (var i = 0; i < CategoryLabels.Children.Count; i++)
+        {
+            ((TextBlock)CategoryLabels.Children[i]).Height = height;
+            // 未生成の行はPrepareAmountsで更新済みの見出し寸法を使う。
+            if (CategoryTable.ItemsSource is not null && CategoryTable.TryGetElement(i) is StackPanel line)
+            {
+                line.Height = height;
+                foreach (TextBlock cell in line.Children)
+                    cell.Width = width;
+            }
+        }
     }
 
     private void PrepareAmounts(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
