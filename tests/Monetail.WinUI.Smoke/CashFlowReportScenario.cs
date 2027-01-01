@@ -144,23 +144,27 @@ public partial class App
         await Settle();
         var line = (StackPanel)body.TryGetElement(0);
         var amount = (TextBlock)line.Children[1];
-        bool Fits(TextBlock cell)
+        void CheckFit(TextBlock cell)
         {
             var sample = new TextBlock { Text = cell.Text, FontSize = cell.FontSize * larger, IsTextScaleFactorEnabled = false };
             sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            return cell.ActualWidth >= sample.DesiredSize.Width && cell.ActualHeight >= sample.DesiredSize.Height;
+            Check(cell.ActualWidth >= sample.DesiredSize.Width && cell.ActualHeight >= sample.DesiredSize.Height,
+                $"倍率{larger}で{cell.Text}が収まる（実寸{cell.ActualWidth}×{cell.ActualHeight}、必要{sample.DesiredSize.Width}×{sample.DesiredSize.Height}）");
         }
-        Check(onUI && window.AppWindow.ClientSize.Equals(size) && name.ActualHeight > before.Height &&
-            labels.ActualWidth > before.Width && amount.ActualWidth > before.Amount &&
-            amount.Text == long.MinValue.ToString("N0", CultureInfo.CurrentCulture) && name.Text == "科目1" &&
-            Fits(amount) && Fits(name), "同じWindow寸法で文字倍率を上げても最大桁の金額と科目名が収まる");
+        Check(onUI && window.AppWindow.ClientSize.Equals(size), "Window寸法不変で倍率通知をUIスレッドで処理する");
+        Check(name.ActualHeight > before.Height && labels.ActualWidth > before.Width && amount.ActualWidth > before.Amount,
+            $"行高・科目幅・金額幅を拡大する（{before} → {name.ActualHeight}, {labels.ActualWidth}, {amount.ActualWidth}）");
+        Check(amount.Text == long.MinValue.ToString("N0", CultureInfo.CurrentCulture) && name.Text == "科目1",
+            $"拡大後も最大桁の金額と科目名を保持する（{amount.Text}、{name.Text}）");
+        CheckFit(amount);
+        CheckFit(name);
         Check(name.ActualHeight == line.ActualHeight && ((TextBlock)categoryScroll.TopLeftHeader).ActualWidth == labels.ActualWidth &&
             Enumerable.Range(0, 13).All(i => ((TextBlock)headers.Children[i]).ActualWidth == ((TextBlock)line.Children[i]).ActualWidth),
-            "拡大後も固定見出しと本文の列幅・行高が揃う");
+            $"拡大後も固定見出しと本文の列幅・行高が揃う（{name.ActualHeight}/{line.ActualHeight}, {((TextBlock)categoryScroll.TopLeftHeader).ActualWidth}/{labels.ActualWidth}, {((TextBlock)headers.Children[1]).ActualWidth}/{amount.ActualWidth}）");
         Check(categoryScroll.HorizontalOffset == x && categoryScroll.VerticalOffset == y &&
             model.AppliedYear == year && model.Filters == filters && people.SelectedItems.Count == 1 &&
             ReferenceEquals(model.CategoryRows, rows) && fixture.Requests.Count == requests,
-            "文字倍率変更でスクロール位置・年・人物条件・表を維持し追加取得しない");
+            $"位置・年・人物条件・表を維持し追加取得しない（{x},{y} → {categoryScroll.HorizontalOffset},{categoryScroll.VerticalOffset}、通信{requests} → {fixture.Requests.Count}）");
         selector.SelectedItem = selector.Items[1];
         await Wait(() => page.ViewModel?.Report is not null);
         Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && selector.Items[0].IsEnabled && !selector.Items[2].IsEnabled &&

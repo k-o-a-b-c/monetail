@@ -327,9 +327,11 @@ public sealed partial class ReportsPage : Page
             // 未生成の行はPrepareAmountsで更新済みの見出し寸法を使う。
             if (CategoryTable.ItemsSource is not null && CategoryTable.TryGetElement(i) is StackPanel line)
             {
-                line.Height = height;
                 foreach (TextBlock cell in line.Children)
+                {
                     cell.Width = width;
+                    cell.Height = height;
+                }
             }
         }
     }
@@ -341,13 +343,14 @@ public sealed partial class ReportsPage : Page
         var row = rows[args.Index];
         var line = (StackPanel)args.Element;
         line.Children.Clear();
-        line.Height = ((TextBlock)CategoryLabels.Children[args.Index]).Height;
+        var height = ((TextBlock)CategoryLabels.Children[args.Index]).Height;
         for (var column = 0; column < 13; column++)
         {
             var value = column == 12 ? row.Annual : row.Months[column];
             var text = new TextBlock
             {
                 Text = value?.ToString("N0", CultureInfo.CurrentCulture) ?? "—",
+                Height = height,
                 Width = ((TextBlock)ColumnLabels.Children[column]).Width,
                 TextAlignment = TextAlignment.Right
             };
