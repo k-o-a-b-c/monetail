@@ -172,6 +172,12 @@ public partial class App
                         editor.Draft.Name == "7" && editor.Draft.From.PaymentMethodId == masters.OtherActiveId &&
                         editor.Draft.To.PaymentMethodId == manualTo && TransferView.ViewModel!.PendingRequest is null,
                         "補完401は保存を中止。同一本人への復帰で手動入力を保持し、補完・書込を自動送信しない");
+                    // 復帰処理が終了したら、利用者が欄を移る通常の整形を止めない。
+                    await FocusTransferControl(Find<TextBox>(root, "TransferMemo"));
+                    await Until(() => amount.Text == "1,200");
+                    await FocusTransferControl(amount);
+                    await Until(() => amount.Text == "1200");
+                    Check(server.Writes.Count == before, "復帰後の通常のフォーカス離脱・再入場は金額の表示だけを切り替える");
                     await InvokeAsync(() => Find<Button>(root, "TransferBack"));
                     await ConfirmTransfer(root, ContentDialogResult.Secondary);
                     await Until(() => TransferEditing is null && server.Writes.Count == before);
