@@ -371,6 +371,9 @@ public sealed partial class ReportsPage : Page
         sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var height = Math.Ceiling(sample.DesiredSize.Height) + 12;
         var width = Math.Ceiling(sample.DesiredSize.Width) + 16;
+        // 仮想化中の未生成行にも、固定見出しと同じ行高・金額13列の実幅を知らせる。
+        AmountRowsLayout.MinItemHeight = height;
+        AmountRowsLayout.MinItemWidth = width * ColumnLabels.Children.Count;
         tableScale = scale;
         amountColumnWidth = width;
         sample.Text = NameHeading.Text;

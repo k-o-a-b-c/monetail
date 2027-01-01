@@ -106,31 +106,95 @@ public partial class App
 
         const int total = 2 + extraRows;
         await Wait(() => labels.Children.Count == total + 1 && scroll.ScrollableHeight > 0);
-        async Task CheckRow(int index, double offset)
+        // 固定見出しを含まない本文の可視領域（ScrollViewer座標、DIP）だけを比べる。
+        double Y(FrameworkElement element) => element.TransformToVisual(scroll).TransformPoint(default).Y;
+        (double Top, double Bottom) Viewport()
         {
-            scroll.ChangeView(null, offset, null, true);
-            await Wait(() => Math.Abs(scroll.VerticalOffset - Math.Min(offset, scroll.ScrollableHeight)) <= 1 &&
-                body.TryGetElement(index) is StackPanel { ActualHeight: > 0 });
-            await Settle();
-            var label = (FrameworkElement)labels.Children[index];
-            var line = (StackPanel)body.TryGetElement(index);
-            var left = label.TransformToVisual(page).TransformPoint(default).Y;
-            var right = line.TransformToVisual(page).TransformPoint(default).Y;
-            var headerX = ((FrameworkElement)headers.Children[1]).TransformToVisual(page).TransformPoint(default).X;
-            var cellX = ((FrameworkElement)line.Children[1]).TransformToVisual(page).TransformPoint(default).X;
-            Check(Math.Abs(left - right) <= 1 && label.RenderSize.Height == line.RenderSize.Height && Math.Abs(headerX - cellX) <= 1,
-                $"固定見出しと金額の列・行が揃う（行{index}、2月のX={headerX}/{cellX}、Y={left}/{right}）");
+            var fixedHeader = (FrameworkElement)scroll.TopLeftHeader;
+            var top = Math.Max(Y(fixedHeader) + fixedHeader.RenderSize.Height, Y(headers) + headers.RenderSize.Height);
+            return (top, Math.Min(scroll.ActualHeight, top + scroll.ViewportHeight));
+        }
+        bool InView(FrameworkElement? row)
+        {
+            if (row is null || row.RenderSize.Height <= 0)
+                return false;
+            var (top, bottom) = Viewport();
+            var y = Y(row);
+            return Math.Min(y + row.RenderSize.Height, bottom) - Math.Max(y, top) > 1;
+        }
+        FrameworkElement Label(int i) => (FrameworkElement)labels.Children[i];
+        StackPanel? Line(int i) => body.TryGetElement(i) as StackPanel;
+        // 中間行は左の見出しだけから選ぶ。右の行が偶然揃ったところを拾わない。
+        int MiddleIndex()
+        {
+            var (top, bottom) = Viewport();
+            return Enumerable.Range(1, total - 1)
+                .Where(i => i >= total / 4 && i <= total * 3 / 4 && InView(Label(i)))
+                .OrderBy(i => Math.Abs(Y(Label(i)) + Label(i).RenderSize.Height / 2 - (top + bottom) / 2))
+                .DefaultIfEmpty(-1).First();
+        }
+
+        async Task CheckRow(int? edge)
+        {
+            // 途中の正確なオフセットは仮想化後の実測・アンカー補正で変わってよい。
+            var requested = edge == 0 ? 0 : edge == total ? scroll.ScrollableHeight : scroll.ScrollableHeight / 2;
+            int Index() => edge ?? MiddleIndex();
+            bool AtPosition() => scroll.HorizontalOffset > 0 && scroll.ScrollableHeight > 0 && (edge switch
+            {
+                0 => scroll.VerticalOffset <= 1,
+                total => scroll.ScrollableHeight - scroll.VerticalOffset <= 1,
+                _ => scroll.VerticalOffset >= scroll.ScrollableHeight / 4 && scroll.VerticalOffset <= scroll.ScrollableHeight * 3 / 4
+            });
+            try
+            {
+                scroll.ChangeView(Math.Min(80, scroll.ScrollableWidth), requested, null, true);
+                await Wait(() =>
+                {
+                    // 終端だけは実測によるextent変更後の本当の末尾まで移動する。
+                    if (edge == total && Math.Abs(scroll.ScrollableHeight - requested) > 1)
+                    {
+                        requested = scroll.ScrollableHeight;
+                        scroll.ChangeView(null, requested, null, true);
+                    }
+                    var i = Index();
+                    return AtPosition() && i >= 0 && InView(Label(i)) && Line(i) is { Children.Count: 13 } candidate && InView(candidate);
+                });
+                await Settle();
+                var index = Index();
+                if (!AtPosition() || index < 0 || !InView(Label(index)) || Line(index) is not { Children.Count: 13 } line || !InView(line))
+                    throw new InvalidOperationException("レイアウト確定後の対象行が可視領域にありません。");
+                var label = Label(index);
+                var amount = (TextBlock)line.Children[0];
+                var name = label is TextBlock text ? text.Text : AutomationProperties.GetName(label);
+                var headerX = ((FrameworkElement)headers.Children[0]).TransformToVisual(scroll).TransformPoint(default).X;
+                var cellX = amount.TransformToVisual(scroll).TransformPoint(default).X;
+                Check(AutomationProperties.GetName(amount) == $"{name} 1月 {amount.Text}" && Math.Abs(Y(label) - Y(line)) <= 1 &&
+                    label.RenderSize.Height == line.RenderSize.Height && Math.Abs(headerX - cellX) <= 1,
+                    $"可視行{index}の名前と同じ金額行が一致する（{name}、1月のX={headerX}/{cellX}、Y={Y(label)}/{Y(line)}）");
+            }
+            catch (Exception error)
+            {
+                var index = Index();
+                var sample = index < 0 ? total / 2 : index;
+                var left = Label(sample);
+                var right = Line(sample);
+                var indices = Enumerable.Range(0, total + 1).ToArray();
+                var leftVisible = string.Join(",", indices.Where(i => InView(Label(i))));
+                var rightVisible = string.Join(",", indices.Where(i => InView(Line(i))));
+                throw new InvalidOperationException(
+                    $"残高表のスクロール: 目標={edge?.ToString() ?? "中間"}、要求Y={requested}、実測XY={scroll.HorizontalOffset}/{scroll.VerticalOffset}、" +
+                    $"scrollable={scroll.ScrollableHeight}、extent={scroll.ExtentHeight}、viewport={scroll.ViewportHeight}/{Viewport()}、" +
+                    $"選択index={index}、診断行={sample}、生成={right is not null}、左Y/高={Y(left)}/{left.RenderSize.Height}、" +
+                    $"右Y/高={(right is null ? "未生成" : $"{Y(right)}/{right.RenderSize.Height}")}、可視index左=[{leftVisible}] 右=[{rightVisible}]。{error.Message}", error);
+            }
         }
         async Task CheckScroll()
         {
-            await Wait(() => scroll.ScrollableWidth > 0);
-            scroll.ChangeView(Math.Min(80, scroll.ScrollableWidth), null, null, true);
-            await Wait(() => scroll.HorizontalOffset > 0);
-            await CheckRow(total / 2, ((FrameworkElement)labels.Children[0]).Height * (total / 2));
-            await CheckRow(total, scroll.ScrollableHeight);
+            await CheckRow(null);
+            await CheckRow(total);
             Check(AutomationProperties.GetName(CellAt(total, 1)) == "計 2月 46（推算・繰越含む）",
                 "末尾の計を識別でき、混在する合計の由来も読み上げに含める");
-            await CheckRow(0, 0);
+            await CheckRow(0);
         }
         await CheckScroll();
         await ResizeLayoutHost(root, 1024, 720);

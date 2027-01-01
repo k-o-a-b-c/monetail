@@ -70,6 +70,9 @@
             </ScrollViewer.LeftHeader>
             <ItemsRepeater x:Name="AmountTable" HorizontalAlignment="Left" VerticalAlignment="Top"
                            ElementPrepared="PrepareAmounts">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout x:Name="AmountRowsLayout" Orientation="Horizontal" MaximumRowsOrColumns="1" ItemsStretch="None"/>
+                </ItemsRepeater.Layout>
                 <ItemsRepeater.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal"/>
