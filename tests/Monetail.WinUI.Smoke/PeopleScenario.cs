@@ -44,11 +44,9 @@ public partial class App
             Check(Find<Grid>(root, "PeopleContent").Visibility == Visibility.Visible &&
                 Find<ContentDialog>(root, "PersonDialog").DefaultButton == ContentDialogButton.None,
                 "一覧を背後に残すContentDialogで、入力欄のEnterを既定の保存にしない");
-            from().Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
-            await Settle();
+            await MoveAndObserve(from());
             from().Text = "not-a-date";
-            Cancel().Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
-            await Settle();
+            await MoveAndObserve(Cancel());
             Check(from().Text == "not-a-date", "標準キャンセルボタンへの移動では日付を補完しない");
             var cancelledFrom = from();
             await InvokeAsync(() => Cancel());
@@ -85,7 +83,7 @@ public partial class App
                 "人物の追加成功は確認済みの管理権限を維持し、家計簿の再取得を追加しない");
 
             await InvokeAsync(() => add);
-            await Settle();
+            await WaitPersonEditorReady(root);
             name().Text = "再試行の人物";
             server.FailNextSave = true;
             await InvokeAsync(() => Save());
@@ -136,7 +134,7 @@ public partial class App
 
             list.SelectedIndex = 0;
             await InvokeAsync(() => edit);
-            await Settle();
+            await WaitPersonEditorReady(root);
             name().Text = "重複する名前";
             server.DuplicateNextSave = true;
             await InvokeAsync(() => Save());
@@ -158,7 +156,7 @@ public partial class App
             Check(!edit.IsEnabled, "降格後は他人の人物編集へ再入場させない");
             list.SelectedIndex = 0;
             await InvokeAsync(() => edit);
-            await Settle();
+            await WaitPersonEditorReady(root);
             Check(from().IsReadOnly && to().IsReadOnly && !from().IsTabStop && Save().IsEnabled,
                 "降格後も本人の名前は編集可能で期間は読み取り専用");
             name().Text = "本人の名前変更";
@@ -170,7 +168,7 @@ public partial class App
 
             list.SelectedIndex = 0;
             await InvokeAsync(() => edit);
-            await Settle();
+            await WaitPersonEditorReady(root);
             name().Text = "除外後の入力";
             server.Joined = false;
             fixture.CannotOpenLedger = fixture.MalformedLedgerNotFound = true;
@@ -199,7 +197,7 @@ public partial class App
             await InvokeAsync(() => Find<Button>(root, "SettingsButton"));
             await Wait(() => Find<ListView>(root, "PeopleList").Items.Count == 2);
             await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
-            await Settle();
+            await WaitPersonEditorReady(root);
             Find<TextBox>(root, "PersonName").Text = "破棄する編集";
             var navigation = Find<NavigationView>(root, "ManagementNavigation");
             await InvokeAsync(() => Find<Button>(root, "RecordButton"));
@@ -214,7 +212,7 @@ public partial class App
             navigation.SelectedItem = Find<NavigationViewItem>(root, "PeopleNavigation");
             await Wait(() => server.Reads == 3);
             await InvokeAsync(() => Find<Button>(root, "AddPersonButton"));
-            await Settle();
+            await WaitPersonEditorReady(root);
             Check(Find<TextBox>(root, "PersonName").Text == "" && server.Writes.Count == 0,
                 "キャンセル後は通常の画面移動ができ、人物追加は空欄から再開");
             if (capture)
