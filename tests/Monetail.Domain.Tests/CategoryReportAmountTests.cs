@@ -6,6 +6,41 @@ namespace Monetail.Domain.Tests;
 
 public sealed class CategoryReportAmountTests
 {
+    private static long? Total(IEnumerable<long> amounts)
+    {
+        var year = new CategoryReportYear(onePerson: false);
+        foreach (var amount in amounts)
+            year.Add(1, amount);
+        return year.Annual;
+    }
+
+    private static long? ShareTotal(IEnumerable<decimal> amounts)
+    {
+        var year = new CategoryReportYear(onePerson: true);
+        foreach (var amount in amounts)
+            year.AddShare(1, amount);
+        return year.Annual;
+    }
+
+    [Fact]
+    public void YearUsesOriginalGroupsEvenWhenMonthOverflowsOrRounds()
+    {
+        var ordinary = new CategoryReportYear(false);
+        ordinary.Add(1, long.MaxValue);
+        ordinary.Add(1, 1);
+        ordinary.Add(12, -1);
+        Assert.Null(ordinary.Month(1));
+        Assert.Equal(-1L, ordinary.Month(12));
+        Assert.Equal(long.MaxValue, ordinary.Annual);
+
+        var share = new CategoryReportYear(true);
+        share.AddShare(1, 0.5m);
+        share.AddShare(12, 0.5m);
+        Assert.Equal(1L, share.Month(1));
+        Assert.Equal(1L, share.Month(12));
+        Assert.Equal(1L, share.Annual);
+    }
+
     [Fact]
     public void MatchesPeopleBeforeCombiningNetAmountsByRate()
     {
@@ -29,7 +64,7 @@ public sealed class CategoryReportAmountTests
         Assert.Equal(5L, Group(none, true));
         Assert.Equal(0L, Group(new HashSet<Guid> { Guid.NewGuid() }, false));
         var separate = CategoryReportAmount.ForReceiptGroup(TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, [(19m, 10m)]);
-        Assert.Equal(40L, CategoryReportAmount.Total([separate, separate]));
+        Assert.Equal(40L, Total([separate, separate]));
     }
 
     [Theory]
@@ -64,7 +99,7 @@ public sealed class CategoryReportAmountTests
         var ordinary = CategoryReportAmount.ForReceiptGroup(TaxInclusionMode.Inclusive, TaxRoundingMode.Floor,
             [(-10m, null)]);
         var share = PersonShareAmount.CalculateUnroundedGroup(a, TaxInclusionMode.Inclusive, [(-10m, null, people)]);
-        Assert.Equal(-300L, CategoryReportAmount.Total(Enumerable.Repeat(ordinary, 30)));
+        Assert.Equal(-300L, Total(Enumerable.Repeat(ordinary, 30)));
         Assert.Equal(-100m, PersonShareAmount.RoundForDisplay(Enumerable.Repeat(share, 30).Sum()));
     }
 
@@ -74,11 +109,11 @@ public sealed class CategoryReportAmountTests
         long Group(decimal net, decimal? rate) =>
             CategoryReportAmount.ForReceiptGroup(TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, [(net, rate)]);
 
-        Assert.Equal(-15L, CategoryReportAmount.Total([Group(-20, null), Group(5, null)]));
-        Assert.Equal(40L, CategoryReportAmount.Total([Group(19, 10), Group(19, 10)]));
+        Assert.Equal(-15L, Total([Group(-20, null), Group(5, null)]));
+        Assert.Equal(40L, Total([Group(19, 10), Group(19, 10)]));
         long[] categoryAboveRange = [long.MaxValue, 1];
-        Assert.Null(CategoryReportAmount.Total(categoryAboveRange));
-        Assert.Equal(long.MaxValue, CategoryReportAmount.Total(categoryAboveRange.Append(-1L)));
+        Assert.Null(Total(categoryAboveRange));
+        Assert.Equal(long.MaxValue, Total(categoryAboveRange.Append(-1L)));
     }
 
     [Theory]
@@ -90,30 +125,30 @@ public sealed class CategoryReportAmountTests
         IReadOnlySet<Guid> people = new HashSet<Guid> { a, Guid.NewGuid() };
         var share = PersonShareAmount.CalculateUnroundedGroup(a, TaxInclusionMode.Inclusive, [(sign, null, people)]);
         Assert.Equal((decimal)sign, PersonShareAmount.RoundForDisplay(share));
-        Assert.Equal((long)sign, PersonShareAmount.TotalForReport([share, share]));
+        Assert.Equal((long)sign, ShareTotal([share, share]));
     }
 
     [Fact]
     public void OnePersonReportTestsRangeAfterSummationAndRounding()
     {
-        Assert.Equal(0L, PersonShareAmount.TotalForReport([]));
-        Assert.Equal(0L, PersonShareAmount.TotalForReport([1.5m, -1.5m]));
-        Assert.Equal(long.MaxValue, PersonShareAmount.TotalForReport([long.MaxValue, 0.49m]));
-        Assert.Equal(long.MinValue, PersonShareAmount.TotalForReport([long.MinValue, -0.49m]));
-        Assert.Null(PersonShareAmount.TotalForReport([long.MaxValue, 0.5m]));
-        Assert.Null(PersonShareAmount.TotalForReport([long.MinValue, -0.5m]));
-        Assert.Equal(long.MaxValue, PersonShareAmount.TotalForReport([long.MaxValue, 1m, -1m]));
+        Assert.Equal(0L, ShareTotal([]));
+        Assert.Equal(0L, ShareTotal([1.5m, -1.5m]));
+        Assert.Equal(long.MaxValue, ShareTotal([long.MaxValue, 0.49m]));
+        Assert.Equal(long.MinValue, ShareTotal([long.MinValue, -0.49m]));
+        Assert.Null(ShareTotal([long.MaxValue, 0.5m]));
+        Assert.Null(ShareTotal([long.MinValue, -0.5m]));
+        Assert.Equal(long.MaxValue, ShareTotal([long.MaxValue, 1m, -1m]));
     }
 
     [Fact]
     public void RangeDependsOnFinalPeriodTotalNotInputOrder()
     {
-        Assert.Equal(0L, CategoryReportAmount.Total([]));
-        Assert.Equal(0L, CategoryReportAmount.Total([-5, 5]));
-        Assert.Null(CategoryReportAmount.Total([long.MaxValue, 1]));
-        Assert.Null(CategoryReportAmount.Total([long.MinValue, -1]));
+        Assert.Equal(0L, Total([]));
+        Assert.Equal(0L, Total([-5, 5]));
+        Assert.Null(Total([long.MaxValue, 1]));
+        Assert.Null(Total([long.MinValue, -1]));
         long[] amounts = [long.MaxValue, 1, -1];
-        Assert.Equal(long.MaxValue, CategoryReportAmount.Total(amounts));
-        Assert.Equal(CategoryReportAmount.Total(amounts), CategoryReportAmount.Total(amounts.Reverse()));
+        Assert.Equal(long.MaxValue, Total(amounts));
+        Assert.Equal(Total(amounts), Total(amounts.Reverse()));
     }
 }
