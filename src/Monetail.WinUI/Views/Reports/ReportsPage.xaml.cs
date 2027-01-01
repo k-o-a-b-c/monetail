@@ -276,11 +276,16 @@ public sealed partial class ReportsPage : Page
         var balance = ViewModel?.Filters.Kind == ReportKind.Balances;
         if (balance)
             ComparisonMonth.Text = table.ComparisonMonth is int month ? $"前年比の比較月：{month}月" : "前年比の比較月：—";
-        ((TextBlock)AmountScroll.TopLeftHeader).Text = balance ? "支払者 / 支払方法（円）" : "科目（円）";
+        ((TextBlock)AmountScroll.TopLeftHeader).Text = balance ? "支払方法（円）" : "科目（円）";
         AutomationProperties.SetName(AmountScroll, balance ? "残高集計の年次表" : "科目別集計の年次表");
         foreach (var row in table.Rows)
         {
-            var label = new TextBlock { Text = row.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            var label = new TextBlock
+            {
+                Text = row.Name,
+                TextWrapping = balance ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                TextTrimming = balance ? TextTrimming.None : TextTrimming.CharacterEllipsis
+            };
             ToolTipService.SetToolTip(label, row.Name);
             RowLabels.Children.Add(label);
         }
@@ -343,14 +348,24 @@ public sealed partial class ReportsPage : Page
             header.Width = width;
         for (var i = 0; i < RowLabels.Children.Count; i++)
         {
-            ((TextBlock)RowLabels.Children[i]).Height = height;
+            var label = (TextBlock)RowLabels.Children[i];
+            var rowHeight = height;
+            if (label.TextWrapping == TextWrapping.Wrap)
+            {
+                // 長い支払方法名は固定列内で折り返し、右の金額セルにも同じ行高を使う。
+                sample.Text = label.Text;
+                sample.TextWrapping = TextWrapping.Wrap;
+                sample.Measure(new global::Windows.Foundation.Size(RowLabels.Width, double.PositiveInfinity));
+                rowHeight = Math.Max(height, Math.Ceiling(sample.DesiredSize.Height) + 12);
+            }
+            label.Height = rowHeight;
             // 未生成の行はPrepareAmountsで更新済みの見出し寸法を使う。
             if (AmountTable.ItemsSource is not null && AmountTable.TryGetElement(i) is StackPanel line)
             {
                 foreach (TextBlock cell in line.Children)
                 {
                     cell.Width = width;
-                    cell.Height = height;
+                    cell.Height = rowHeight;
                 }
             }
         }

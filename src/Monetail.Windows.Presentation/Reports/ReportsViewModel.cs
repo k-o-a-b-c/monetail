@@ -252,7 +252,9 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
     {
         var data = await api.GetBalanceReportAsync(ledgerId, AppliedYear, OwnerPersonId, Filters.Valuation, token);
         token.ThrowIfCancellationRequested();
-        var rows = data.PaymentMethods.Select(method => new ReportTableRow($"{method.OwnerName} / {method.Name}",
+        var myself = api.LedgerPermissions(ledgerId)?.MyPersonId;
+        var rows = data.PaymentMethods.Select(method => new ReportTableRow(
+            MonetailApiClient.FormatPaymentName(method.Name, method.OwnerPersonId == myself ? null : method.OwnerName),
             Cells(method.Months, method.YearOverYear, false))).Append(
                 new("計", Cells(data.Total.Months, data.Total.YearOverYear, true))).ToArray();
         return new(rows, data.ComparisonMonth);

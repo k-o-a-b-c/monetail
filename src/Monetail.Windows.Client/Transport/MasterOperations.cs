@@ -24,6 +24,8 @@ public sealed partial class MonetailApiClient
     public PeoplePermissions? LedgerPermissions(Guid ledger) => Masters.Permissions(ledger);
     public long? AdminAccessVersion(Guid ledger) => Masters.AdminAccessVersion(ledger);
     public string PaymentName(Guid ledger, Guid payment) => Masters.PaymentName(ledger, payment);
+    public static string FormatPaymentName(string name, string? otherOwnerName) =>
+        otherOwnerName is null ? name : $"（{otherOwnerName}）{name}";
 
     public async Task<TaxRatesInfo> LoadReceiptMastersAsync(Guid ledger, CancellationToken token)
     {

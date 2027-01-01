@@ -251,10 +251,15 @@ public sealed class ReportsViewModelTests
         Assert.Equal(0, f.PermissionReads);
     }
 
-    [Fact]
-    public async Task BalanceViewUsesServerNamesAmountsAndSourcesAndRetainsModeAcrossSwitchAndRecovery()
+    [Theory]
+    [InlineData("self", "現金")]
+    [InlineData("other", "（父 / 子）現金")]
+    [InlineData("unmapped", "（父 / 子）現金")]
+    public async Task BalanceViewUsesServerNamesAmountsAndSourcesAndRetainsModeAcrossSwitchAndRecovery(
+        string mapping, string expectedName)
     {
         var owner = Person();
+        Guid? myPersonId = mapping switch { "self" => owner.PersonId, "other" => Guid.NewGuid(), _ => null };
         var id = Guid.NewGuid();
         var requests = new List<Uri>();
         var fail = false;
@@ -272,16 +277,16 @@ public sealed class ReportsViewModelTests
             months[0] = Cell("0", "recorded");
             months[1] = Cell("1", valuation ? "carried" : "estimated");
             var yearOverYear = Cell(null, null);
-            var row = new { paymentMethodId = id, ownerPersonId = owner.PersonId, ownerName = "父", name = "現金", months, yearOverYear };
+            var row = new { paymentMethodId = id, ownerPersonId = owner.PersonId, ownerName = "父 / 子", name = "現金", months, yearOverYear };
             return ManagementTestContext.Json(new { comparisonMonth = 2, paymentMethods = new[] { row },
                 total = new { months, yearOverYear } });
-        }, "Viewer");
+        }, "Viewer", myPersonId);
         var shared = new ReceiptSearchState(new(2026, 2, 1)) { OwnerPersonId = owner.PersonId };
         using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = ReportFilters.Initial with { Kind = ReportKind.Balances } };
         await vm.LoadAsync();
         Assert.Null(vm.Failure);
         Assert.Equal(2, vm.Table!.ComparisonMonth);
-        Assert.Equal(new[] { "父 / 現金", "計" }, vm.Table.Rows.Select(r => r.Name));
+        Assert.Equal(new[] { expectedName, "計" }, vm.Table.Rows.Select(r => r.Name));
         Assert.Equal("0", vm.Table.Rows[0].Cells[0]);
         Assert.Equal("1（推算）", vm.Table.Rows[0].Cells[1]);
         Assert.Equal("—", vm.Table.Rows[0].Cells[2]);

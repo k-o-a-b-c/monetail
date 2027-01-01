@@ -12,6 +12,7 @@ public partial class App
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var reads = new List<string>();
+        var longOwner = new string('長', 32) + " / 母";
         fixture.CategoriesHandler = (request, _) =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/reports/categories", StringComparison.Ordinal))
@@ -36,7 +37,7 @@ public partial class App
             totals[1] = Cell("46", valuation ? "estimated_and_carried" : "estimated");
             var second = months.ToArray();
             second[1] = Cell("23", "estimated");
-            var rows = new[] { (Owner: "父", Months: months), (Owner: "母", Months: second) }.Select(r =>
+            var rows = new[] { (Owner: "父", Months: months), (Owner: longOwner, Months: second) }.Select(r =>
                 new { paymentMethodId = Guid.NewGuid(), ownerPersonId = Guid.NewGuid(), ownerName = r.Owner,
                     name = "現金", months = r.Months, yearOverYear = change });
             return Task.FromResult(PaymentServer.Json(new { comparisonMonth = 2, paymentMethods = rows,
@@ -57,9 +58,15 @@ public partial class App
         var body = (ItemsRepeater)page.FindName("AmountTable");
         await Wait(() => body.TryGetElement(0) is StackPanel { Children.Count: 13 });
         TextBlock CellAt(int row, int column) => (TextBlock)((StackPanel)body.TryGetElement(row)).Children[column];
-        Check(((TextBlock)headers.Children[12]).Text == "前年比" && ((TextBlock)labels.Children[0]).Text == "父 / 現金" &&
-            ((TextBlock)labels.Children[1]).Text == "母 / 現金" && ((TextBlock)labels.Children[2]).Text == "計",
-            "同名支払方法も所有者で区別し、12か月と前年比を固定見出しに表示する");
+        var longLabel = (TextBlock)labels.Children[1];
+        var fullName = $"（{longOwner}）現金";
+        Check(((TextBlock)scroll.TopLeftHeader).Text == "支払方法（円）" && ((TextBlock)headers.Children[12]).Text == "前年比" &&
+            ((TextBlock)labels.Children[0]).Text == "（父）現金" && longLabel.Text == fullName && ((TextBlock)labels.Children[2]).Text == "計",
+            "支払方法は固定1列の登録画面と同じ表記、金額は12か月と前年比の13列");
+        Check(longLabel.TextWrapping == TextWrapping.Wrap && longLabel.Height > ((TextBlock)labels.Children[0]).Height &&
+            longLabel.Height == CellAt(1, 0).Height && Equals(ToolTipService.GetToolTip(longLabel), fullName) &&
+            AutomationProperties.GetName(CellAt(1, 0)) == $"{fullName} 1月 0",
+            "長い所有者名でも支払方法名まで折り返し、金額行高を揃え、ツールチップと読み上げに全文を使う");
         Check(CellAt(0, 0).Text == "0" && CellAt(0, 1).Text == "23（推算）" && CellAt(0, 2).Text == "—" &&
             CellAt(0, 3).Text == "31" && CellAt(0, 12).Text == "11（推算）" &&
             ((TextBlock)page.FindName("ComparisonMonth")).Text == "前年比の比較月：2月",
