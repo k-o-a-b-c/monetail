@@ -45,14 +45,19 @@ public sealed partial class LedgerManagementService
 
     // 所有人物・支払方法が有効な対象ごとに、過去の非NULL残高から開始位置を決める。
     // 基準行（日時NULL）を先に全件返す。取引は保存順ではなく日時・種類・BINARYのID順。
-    private const string EstimateSql = """
+    private const string DayEstimateTargets = """
         WITH targets AS (
             SELECT p.id FROM ledger_payment_methods p
             JOIN ledger_people o ON o.ledger_id=p.ledger_id AND o.id=p.owner_person_id
             WHERE p.ledger_id=@ledger
               AND (p.valid_from IS NULL OR p.valid_from<=@day) AND (p.valid_to IS NULL OR p.valid_to>=@day)
               AND (o.valid_from IS NULL OR o.valid_from<=@day) AND (o.valid_to IS NULL OR o.valid_to>=@day)
-        ), basis_dates AS (
+        )
+        """;
+
+    // 指定日の推算と年次報告で、基準残高・取引の走査範囲・同時刻の順序を共有する。
+    private const string EstimateEntries = """
+        , basis_dates AS (
             SELECT b.payment_method_id, MAX(b.date) AS day
             FROM ledger_balances b JOIN targets p ON p.id=b.payment_method_id
             WHERE b.ledger_id=@ledger AND b.date<@day AND b.balance IS NOT NULL
@@ -71,10 +76,14 @@ public sealed partial class LedgerManagementService
             SELECT p.id, t.transaction_at, 2, t.id, t.amount, t.from_payment_method_id=p.id
             FROM ledger_transfers t JOIN periods p ON p.id IN (t.from_payment_method_id,t.to_payment_method_id)
             WHERE t.ledger_id=@ledger AND t.transaction_at>p.after_at AND t.transaction_at<=@end
-        )
-        SELECT payment AS PaymentMethodId, amount AS Amount, subtract AS Subtract
+        """;
+
+    private const string OrderedEstimateEntries = """
         FROM entries ORDER BY at, kind, id COLLATE BINARY
         """;
+
+    private const string EstimateSql = DayEstimateTargets + "\n" + EstimateEntries +
+        "\n) SELECT payment AS PaymentMethodId, amount AS Amount, subtract AS Subtract " + OrderedEstimateEntries;
 
     // Subtractがnullの行は対象の基準残高（値なしを含む）、それ以外はInt32の保存済み取引。
     private sealed class EstimateEntry

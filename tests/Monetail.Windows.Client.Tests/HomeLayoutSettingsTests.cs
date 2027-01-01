@@ -49,7 +49,7 @@ public sealed class HomeLayoutSettingsTests : IDisposable
     }
 
     [Fact]
-    public void PanelSharesTheFileAndResetRestoresAllFourSettings()
+    public void PanelAndReportShareTheFileAndResetRestoresAllFiveSettings()
     {
         var settings = new HomeLayoutSettings(directory);
         File.WriteAllText(SettingsPath, """{"homeTopRatio":0.4,"memoPanelWidth":-3,"memoPanelExpanded":"broken","other":1}""");
@@ -59,17 +59,40 @@ public sealed class HomeLayoutSettingsTests : IDisposable
         settings.Changed += () => changes++;
         settings.SetMemoLayout(515, false);
         settings.Save(height: false, ratio: 0.7);
+        settings.SetReportNameWidth(237.5);
         var reopened = new HomeLayoutSettings(directory);
         Assert.Equal((0.4, 0.7), reopened.Read());
         Assert.Equal(515, reopened.MemoWidth);
         Assert.False(reopened.MemoExpanded);
+        Assert.Equal(237.5, reopened.ReportNameWidth);
         settings.Reset();
+        Assert.Equal(HomeLayoutSettings.DefaultReportNameWidth, reopened.ReportNameWidth);
         Assert.Equal(2, changes);
         Assert.Equal((0.6, 2d / 3), reopened.Read());
         Assert.Equal(HomeLayoutSettings.DefaultMemoWidth, reopened.MemoWidth);
         Assert.True(reopened.MemoExpanded);
         using var json = JsonDocument.Parse(File.ReadAllBytes(SettingsPath));
         Assert.Equal(1, json.RootElement.GetProperty("other").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("{\"homeTopRatio\":0.75}")]
+    [InlineData("{\"reportNameWidth\":0}")]
+    [InlineData("{\"reportNameWidth\":-5}")]
+    [InlineData("{\"reportNameWidth\":\"250\"}")]
+    [InlineData("{\"reportNameWidth\":1e999}")]
+    [InlineData("{")]
+    public void MissingOrInvalidReportWidthUsesDefaultWithoutRewritingSettings(string contents)
+    {
+        var settings = new HomeLayoutSettings(directory);
+        Assert.Equal(160d, settings.ReportNameWidth);
+        Assert.False(File.Exists(SettingsPath));
+        File.WriteAllText(SettingsPath, contents);
+        Assert.Equal(160d, settings.ReportNameWidth);
+        Assert.Equal(contents, File.ReadAllText(SettingsPath));
+        foreach (var invalid in new[] { 0d, -1d, double.NaN, double.PositiveInfinity })
+            Assert.Throws<ArgumentOutOfRangeException>(() => settings.SetReportNameWidth(invalid));
+        Assert.Equal(contents, File.ReadAllText(SettingsPath));
     }
 
     [Fact]
@@ -81,6 +104,7 @@ public sealed class HomeLayoutSettingsTests : IDisposable
         File.WriteAllText(other, "unrelated");
 
         Assert.Equal((0.6, 2d / 3), settings.Read());
+        Assert.Equal(HomeLayoutSettings.DefaultReportNameWidth, settings.ReportNameWidth);
         var error = Record.Exception(() => settings.Reset());
         Assert.True(error is IOException or UnauthorizedAccessException);
         Assert.Equal("unrelated", File.ReadAllText(other));

@@ -77,9 +77,9 @@
 
 ### 記録ホームのレイアウト設定
 
-[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)と[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)に対応する保存先を定める。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`layout.json`（接続設定・認証情報と同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667,"memoPanelWidth":420,"memoPanelExpanded":true}`。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。[表示レイアウトの一括リセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)では対象4項目の保存状態を初期化し、同じローカル設定に反映する。認証情報や他の設定の保存先を初期化しない。
+[境界調整と復元の画面仕様](../specs/winui/features/record-home.md#配置と境界調整)、[支払メモパネルの幅・開閉状態](../specs/winui/features/payment-memos.md#配置表示対象)、[集計表の名前列幅](../specs/winui/features/analytics.md#科目別表残高表の名前列幅dec-561)に対応する保存先を定める。保存ファイルは[ローカル保存先](#windowsクライアントのローカル保存先)の`layout.json`（接続設定・認証情報と同じアプリ専用ディレクトリ）。例：`{"homeTopRatio":0.6,"homeBottomLeftRatio":0.6666667,"memoPanelWidth":420,"memoPanelExpanded":true,"reportNameWidth":160}`。**Windowsユーザー単位で保存し、家計簿・Monetailログインアカウントとは紐付けず、サーバーDB・APIには保存しない**。[表示レイアウトの一括リセット](../specs/winui/common/layout.md#表示レイアウトのリセットdec-525)では対象5項目の保存状態を初期化し、同じローカル設定に反映する。認証情報や他の設定の保存先を初期化しない。
 
-境界の入力は `HomeLayoutBoundary`（WinUIの `RangeBase`、`Thumb`、標準RangeValue）、利用できる範囲の測定とGridへの適用は `RecordHomePage` が担う。一覧の状態やキーボード入力をShellへ移さない。ホーム表示中のWindow最小寸法は標準 `OverlappedPresenter` に適用し、離脱時に元に戻す。ローカル設定は `HomeLayoutSettings` が明示調整／リセット時だけ更新する。リサイズによる比率の補正では書き込まない。管理メニューは現在の機能を閉じず、標準の確認ダイアログから2比率・パネル幅・開閉状態を初期化する。
+境界の入力は `HomeLayoutBoundary`（WinUIの `RangeBase`、`Thumb`、標準RangeValue）、利用できる範囲の測定と表示への適用は各画面が担う。一覧の状態やキーボード入力をShellへ移さない。ホーム表示中のWindow最小寸法は標準 `OverlappedPresenter` に適用し、離脱時に元に戻す。ローカル設定は `HomeLayoutSettings` が明示調整／リセット時だけ更新する。リサイズ・文字拡大による一時的な表示の補正では書き込まない。`reportNameWidth` は文字倍率100%での希望幅（DIP）で、項目のない旧設定でも他の項目はそのまま読み込む。管理メニューは現在の機能を閉じず、標準の確認ダイアログから表示レイアウトを初期化する。
 
 ### 記録ホームの取得・マスタ更新の所有者
 
@@ -176,4 +176,4 @@ HTTP・JSON・認証・認可・失敗応答の正本は[共通税区分・税�
 
 ### 年次集計
 
-`ReportsPage` は標準の `SelectorBar`、共通フィルター、科目別専用条件と表の表示・位置復元を担当する。`ReportsViewModel` が選択中の集計、専用条件、候補、取得・取消・エラーを管理する。年と支払者は記録の確定した検索条件を共有する。Clientは人物と科目を既存のマスタキャッシュで管理し、集計結果の寿命は集計画面に限る。操作と表示の正本は[集計・分析画面](../specs/winui/features/analytics.md#表示条件と年次集計表)。
+`ReportsPage` は標準の `SelectorBar`、共通フィルター、科目別専用条件・残高の表示モードと表の表示・位置復元を担当する。`ReportsViewModel` が選択中の集計、専用条件、候補、取得・取消・エラーを管理する。年と支払者は記録の確定した検索条件を共有する。Clientは人物と科目を既存のマスタキャッシュで管理し、集計結果の寿命は集計画面に限る。操作と表示の正本は[集計・分析画面](../specs/winui/features/analytics.md#表示条件と年次集計表)。

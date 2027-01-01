@@ -26,7 +26,8 @@ internal static class RecordPayloadJson
         typeof(HistorySuggestionsPayload), typeof(ReceiptAutofillInfo), typeof(TaxRatesPayload), typeof(TaxRateRowPayload),
         typeof(BalanceListInfo), typeof(BalanceInfo), typeof(BalanceEstimatesPayload), typeof(BalanceEstimateRowPayload),
         typeof(PaymentMemosPayload), typeof(PaymentMemoInfo), typeof(CashFlowInfo), typeof(CashFlowAmounts),
-        typeof(CategoryReportInfo), typeof(CategoryReportRow), typeof(CategoryReportTotal));
+        typeof(CategoryReportInfo), typeof(CategoryReportRow), typeof(CategoryReportTotal),
+        typeof(BalanceReportInfo), typeof(BalanceReportRow), typeof(BalanceReportTotal), typeof(BalanceReportCell));
 
     internal static T Read<T>(byte[] bytes) where T : class
     {

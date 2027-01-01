@@ -640,10 +640,9 @@ internal sealed class MasterCache
         {
             if (!entries.TryGetValue(ledger, out var entry) || entry.Payments.Value?.PaymentMethods.FirstOrDefault(p => p.PaymentMethodId == payment) is not { } row)
                 return "支払方法名未取得";
-            if (row.OwnerPersonId == entry.Permissions?.MyPersonId)
-                return row.Name;
-            var person = entry.People.Value?.People.FirstOrDefault(p => p.PersonId == row.OwnerPersonId)?.Name ?? "人物名未取得";
-            return $"（{person}）{row.Name}";
+            var otherOwner = row.OwnerPersonId == entry.Permissions?.MyPersonId ? null :
+                entry.People.Value?.People.FirstOrDefault(p => p.PersonId == row.OwnerPersonId)?.Name ?? "人物名未取得";
+            return MonetailApiClient.FormatPaymentName(row.Name, otherOwner);
         }
     }
 }

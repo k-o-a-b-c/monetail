@@ -42,15 +42,15 @@ public sealed class ReportsViewModelTests
         Assert.Equal(2, reads.Count);
         if (!available)
         {
-            Assert.Null(vm.CategoryRows);
+            Assert.Null(vm.Table);
             Assert.NotNull(vm.Failure);
             available = true;
             await vm.LoadAsync();
             Assert.Equal(4, reads.Count);
         }
         Assert.Null(vm.Failure);
-        Assert.Equal(new[] { "食費", "計" }, vm.CategoryRows!.Select(r => r.Name));
-        Assert.Null(vm.CategoryRows![0].Annual);
+        Assert.Equal(new[] { "食費", "計" }, vm.Table!.Rows.Select(r => r.Name));
+        Assert.Equal("—", vm.Table!.Rows[0].Cells[12]);
         await vm.LoadAsync();
         Assert.EndsWith("/reports/categories", reads.Last());
     }
@@ -82,17 +82,17 @@ public sealed class ReportsViewModelTests
         var shared = new ReceiptSearchState(new(2026, 4, 1));
         using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared);
         await vm.LoadAsync();
-        Assert.Equal("計", Assert.Single(vm.CategoryRows!).Name);
+        Assert.Equal("計", Assert.Single(vm.Table!.Rows).Name);
         Assert.Equal("?year=2026", Assert.Single(queries));
         await vm.FilterDetailsAsync([mine.PersonId], false, true);
         Assert.Contains($"personIds={mine.PersonId:D}&onePerson=true", queries.Last());
-        await vm.SelectReportAsync(false);
-        Assert.Null(vm.CategoryRows);
+        await vm.SelectReportAsync(ReportKind.CashFlow);
+        Assert.Null(vm.Table);
         Assert.Equal("?year=2026", queries.Last());
         using var restored = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = vm.Filters };
         await restored.LoadAsync();
         Assert.NotNull(restored.Report);
-        await restored.SelectReportAsync(true);
+        await restored.SelectReportAsync(ReportKind.Categories);
         Assert.Equal(queries[1], queries.Last());
         await restored.MoveYearAsync(1);
         Assert.Equal("?year=2027", queries.Last());
@@ -116,7 +116,7 @@ public sealed class ReportsViewModelTests
             return Table("0");
         }, "Viewer", mine.PersonId);
         var shared = new ReceiptSearchState(new(2026, 11, 1)) { OwnerPersonId = mine.PersonId, AllPeriods = true, ShopText = "下書き" };
-        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = new(false, new HashSet<Guid>(), false, false) };
+        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = new(ReportKind.CashFlow, new HashSet<Guid>(), false, false) };
         await vm.LoadAsync();
         Assert.Equal(new Guid?[] { null, mine.PersonId, other.PersonId }, vm.Owners.Select(c => c.Id));
         var first = vm.Report;
@@ -145,7 +145,7 @@ public sealed class ReportsViewModelTests
         using var f = new ManagementTestContext(req => !failPeople && req.RequestUri!.AbsolutePath.EndsWith("/people")
             ? People() : ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound), "Viewer");
         f.ConfirmedPermissions = new(null, null);
-        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 2, 3))) { Filters = new(false, new HashSet<Guid>(), false, false) };
+        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 2, 3))) { Filters = new(ReportKind.CashFlow, new HashSet<Guid>(), false, false) };
         await vm.LoadAsync();
         Assert.Equal(1, f.PermissionReads);
         Assert.Equal(HttpStatusCode.NotFound, Assert.IsType<LedgerRequestException>(vm.Failure).StatusCode);
@@ -164,7 +164,7 @@ public sealed class ReportsViewModelTests
             if (req.RequestUri.Query == "?year=2027") return Table("2");
             return new(HttpStatusCode.OK) { Content = new DelayedBody(started, gate) };
         });
-        using var model = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
+        using var model = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 1, 1))) { Filters = new(ReportKind.CashFlow, new HashSet<Guid>(), false, false) };
         var old = model.LoadAsync();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var next = model.MoveYearAsync(1);
@@ -189,7 +189,7 @@ public sealed class ReportsViewModelTests
         using var f = new ManagementTestContext(req => req.RequestUri!.AbsolutePath.EndsWith("/people") ? People() :
             new(HttpStatusCode.OK) { Content = new DelayedBody(started, gate) });
         var api = f.Context.Api; var ledger = f.Context.LedgerId;
-        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
+        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(ReportKind.CashFlow, new HashSet<Guid>(), false, false) };
         var read = model.LoadAsync();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         if (removed)
@@ -214,7 +214,7 @@ public sealed class ReportsViewModelTests
             return ++reports == 1 ? ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound) : Table("2");
         }, "Viewer");
         var api = f.Context.Api; var ledger = f.Context.LedgerId;
-        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
+        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(ReportKind.CashFlow, new HashSet<Guid>(), false, false) };
         f.FailPermissionCheck = true;
         await model.LoadAsync();
         Assert.NotNull(model.Failure);
@@ -235,7 +235,7 @@ public sealed class ReportsViewModelTests
     {
         using var f = new ManagementTestContext(req => req.RequestUri!.AbsolutePath.EndsWith("/people") ? People() : Table("0"));
         var api = f.Context.Api; var ledger = f.Context.LedgerId;
-        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
+        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(ReportKind.CashFlow, new HashSet<Guid>(), false, false) };
         await model.LoadAsync();
         Assert.NotNull(model.Report);
         api.Masters.InvalidatePermissions(api.Masters.Capture(), ledger, default);
@@ -249,6 +249,71 @@ public sealed class ReportsViewModelTests
         Assert.Equal(0L, model.Report!.Annual.Net);
         Assert.Empty(model.ErrorText);
         Assert.Equal(0, f.PermissionReads);
+    }
+
+    [Theory]
+    [InlineData("self", "現金")]
+    [InlineData("other", "（父 / 子）現金")]
+    [InlineData("unmapped", "（父 / 子）現金")]
+    public async Task BalanceViewUsesServerNamesAmountsAndSourcesAndRetainsModeAcrossSwitchAndRecovery(
+        string mapping, string expectedName)
+    {
+        var owner = Person();
+        Guid? myPersonId = mapping switch { "self" => owner.PersonId, "other" => Guid.NewGuid(), _ => null };
+        var id = Guid.NewGuid();
+        var requests = new List<Uri>();
+        var fail = false;
+        using var f = new ManagementTestContext(req =>
+        {
+            var uri = req.RequestUri!;
+            requests.Add(uri);
+            if (uri.AbsolutePath.EndsWith("/people")) return People(owner);
+            if (uri.AbsolutePath.EndsWith("/reports/cash-flow")) return Table("2");
+            Assert.EndsWith("/reports/balances", uri.AbsolutePath);
+            if (fail) return new(HttpStatusCode.ServiceUnavailable);
+            var valuation = uri.Query.Contains("valuation=true");
+            object Cell(string? amount, string? source) => new { amount, source };
+            var months = Enumerable.Repeat(Cell(null, null), 12).ToArray();
+            months[0] = Cell("0", "recorded");
+            months[1] = Cell("1", valuation ? "carried" : "estimated");
+            var yearOverYear = Cell(null, null);
+            var row = new { paymentMethodId = id, ownerPersonId = owner.PersonId, ownerName = "父 / 子", name = "現金", months, yearOverYear };
+            return ManagementTestContext.Json(new { comparisonMonth = 2, paymentMethods = new[] { row },
+                total = new { months, yearOverYear } });
+        }, "Viewer", myPersonId);
+        var shared = new ReceiptSearchState(new(2026, 2, 1)) { OwnerPersonId = owner.PersonId };
+        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = ReportFilters.Initial with { Kind = ReportKind.Balances } };
+        await vm.LoadAsync();
+        Assert.Null(vm.Failure);
+        Assert.Equal(2, vm.Table!.ComparisonMonth);
+        Assert.Equal(new[] { expectedName, "計" }, vm.Table.Rows.Select(r => r.DisplayName));
+        Assert.Equal("0", vm.Table.Rows[0].Cells[0]);
+        Assert.Equal("1（推算）", vm.Table.Rows[0].Cells[1]);
+        Assert.Equal("—", vm.Table.Rows[0].Cells[2]);
+        Assert.Equal("1（推算含む）", vm.Table.Rows[1].Cells[1]);
+        Assert.Equal("—", vm.Table.Rows[1].Cells[12]);
+        await vm.SetValuationAsync(true);
+        Assert.Equal("1（繰越）", vm.Table!.Rows[0].Cells[1]);
+        Assert.Equal("1（繰越含む）", vm.Table.Rows[1].Cells[1]);
+        await vm.SelectReportAsync(ReportKind.CashFlow);
+        Assert.Null(vm.Table);
+        Assert.NotNull(vm.Report);
+        fail = true;
+        await vm.SelectReportAsync(ReportKind.Balances);
+        Assert.Null(vm.Table);
+        Assert.Null(vm.Report);
+        Assert.NotNull(vm.Failure);
+        fail = false;
+        using var restored = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = vm.Filters };
+        await restored.LoadAsync();
+        Assert.True(restored.Filters.Valuation);
+        Assert.NotNull(restored.Table);
+        Assert.Single(requests, uri => uri.AbsolutePath.EndsWith("/people"));
+        var reports = requests.Where(uri => uri.AbsolutePath.EndsWith("/reports/balances")).ToArray();
+        Assert.Equal(4, reports.Length);
+        Assert.Equal($"?year=2026&ownerPersonId={owner.PersonId:D}", reports[0].Query);
+        Assert.All(reports.Skip(1), uri => Assert.Equal(reports[0].Query + "&valuation=true", uri.Query));
+        Assert.Equal(6, requests.Count);
     }
 
     private sealed class DelayedBody : HttpContent

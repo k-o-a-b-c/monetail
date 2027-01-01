@@ -129,4 +129,65 @@ public sealed class ReportsClientTests
         await Assert.ThrowsAsync<ApiConnectionException>(() =>
             f.Api.GetCategoryReportAsync(Guid.NewGuid(), 2026, null, new HashSet<Guid>(), false, false));
     }
+
+    private const string Recorded = """{"amount":"0","source":"recorded"}""";
+    private const string Missing = """{"amount":null,"source":null}""";
+    private const string Estimated = """{"amount":"-9223372036854775808","source":"estimated"}""";
+    private const string Carried = """{"amount":"9223372036854775807","source":"carried"}""";
+    private const string Both = """{"amount":"0","source":"estimated_and_carried"}""";
+    private static readonly Guid BalanceOwner = Guid.Parse("00000000-0000-4000-8000-000000000001");
+    private static string BalanceResponse(string first, string total = Recorded, int count = 12, bool duplicateRow = false,
+        string comparison = "2", string change = Missing, string name = "現金")
+    {
+        string Months(string value) => "[" + string.Join(",", Enumerable.Repeat(value, count)) + "]";
+        var row = $$"""{"paymentMethodId":"00000000-0000-4000-8000-000000000002","ownerPersonId":"{{BalanceOwner}}","ownerName":"本人","name":"{{name}}","months":{{Months(first)}},"yearOverYear":{{change}}}""";
+        return $$"""{"comparisonMonth":{{comparison}},"paymentMethods":[{{row}}{{(duplicateRow ? "," + row : "")}}],"total":{"months":{{Months(total)}},"yearOverYear":{{change}}},"future":true}""";
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BalanceReportIsOneAnnualReadPreservingSignedAmountSourceAndMonth(bool valuation)
+    {
+        var ledger = Guid.NewGuid();
+        var owner = valuation ? BalanceOwner : (Guid?)null;
+        using var f = new Fixture(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal($"/ledgers/{ledger:D}/reports/balances?year=0001" +
+                (valuation ? $"&ownerPersonId={BalanceOwner:D}&valuation=true" : ""), request.RequestUri!.PathAndQuery);
+            return Json(BalanceResponse(valuation ? Carried : Estimated, valuation ? Both : Recorded));
+        });
+        var result = await f.Api.GetBalanceReportAsync(ledger, 1, owner, valuation);
+        Assert.Equal(2, result.ComparisonMonth);
+        var row = Assert.Single(result.PaymentMethods);
+        Assert.Equal("本人", row.OwnerName);
+        Assert.Equal("現金", row.Name);
+        Assert.Equal(valuation ? long.MaxValue : long.MinValue, row.Months[0].Amount);
+        Assert.Null(row.YearOverYear.Amount);
+        Assert.Equal(0L, result.Total.Months[0].Amount);
+        Assert.Equal(valuation ? "estimated_and_carried" : "recorded", result.Total.Months[0].Source);
+        Assert.Single(f.Requests);
+    }
+
+    [Theory]
+    [InlineData("null", Recorded, 12, false, "2", Missing, "現金", false)]
+    [InlineData("""{"amount":0,"source":"recorded"}""", Recorded, 12, false, "2", Missing, "現金", false)]
+    [InlineData("""{"amount":null,"source":"estimated"}""", Recorded, 12, false, "2", Missing, "現金", false)]
+    [InlineData("""{"amount":"0","source":null}""", Recorded, 12, false, "2", Missing, "現金", false)]
+    [InlineData("""{"amount":"0","source":"unknown"}""", Recorded, 12, false, "2", Missing, "現金", true)]
+    [InlineData("""{"amount":"0"}""", Recorded, 12, false, "2", Missing, "現金", true)]
+    [InlineData(Recorded, Recorded, 11, false, "2", Missing, "現金", false)]
+    [InlineData(Recorded, Recorded, 12, true, "2", Missing, "現金", false)]
+    [InlineData(Recorded, Recorded, 12, false, "13", Missing, "現金", false)]
+    [InlineData(Recorded, Recorded, 12, false, "null", Recorded, "現金", false)]
+    [InlineData(Recorded, Recorded, 12, false, "2", Missing, " ", false)]
+    [InlineData(Both, Recorded, 12, false, "2", Missing, "現金", true)]
+    [InlineData(Carried, Both, 12, false, "2", Missing, "現金", false)]
+    public async Task MalformedBalanceReportNeverSuppliesAPartialTable(string cell, string total, int count,
+        bool duplicate, string month, string change, string name, bool valuation)
+    {
+        using var f = new Fixture(_ => Json(BalanceResponse(cell, total, count, duplicate, month, change, name)));
+        await Assert.ThrowsAsync<ApiConnectionException>(() => f.Api.GetBalanceReportAsync(Guid.NewGuid(), 2026, null, valuation));
+    }
 }

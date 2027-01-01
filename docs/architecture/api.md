@@ -21,6 +21,8 @@ flowchart LR
 
 [年次収支](../specs/api/features/cash-flow.md)と[科目別集計](../specs/api/features/category-report.md)は、家計簿の所属確認と同じ読取スナップショットで年・支払者に一致する明細を読み、`ReceiptCalculator.NetAmount` と各Domain計算を使う。科目別では対象年の有効科目をマスタ順に取得し、対象人物との左外部結合の結果を明細ごとにまとめる。全対象人数を確定してからグループ額を算出し、`CategoryReportYear` で科目行と全科目の計へそれぞれ直接加算する。
 
+[年次残高集計](../specs/api/features/balance-report.md)は、所属確認と同じスナップショットで有効期間の重なる所有人物・支払方法と対象期間の登録履歴を読み、推算に必要な取引を時系列で処理する。集計の専用保存表やClient側の再計算は設けない。
+
 [支払メモ](../specs/business/features/payment-memos.md)は、`SavedText` で正規化・検証した任意メモと確認日を `PaymentMemoRegistration.Decide` に渡し、実際の保存値と比較して保存・削除・無変更を決める。登録残高・一括推算・支払メモのDB／業務APIは接続済み。Windowsの残高入力は登録残高・一括推算へ接続済み。支払メモのWindows接続も[実装済み](../specs/api/implementation/balances.md)。マスタの同名判定はEFの存在照会とDBの一意制約を使い、Domainへ照合用の全行を読み込まない。
 
 家計簿ロール、収支区分、税込／税抜、税端数、周期単位、費用区分、発生区分のCLR列挙型はDomainが所有する。APIのHTTP入出力とEFの列対応はAPIに置く。Windows Clientは応答・送信境界で現行の値を変換し、画面入力と表示はPresentation・WinUIが扱う。レシートの再送照合は業務値の変換前に、既存の正規化済みHTTP表現で行う。税区分コードは既存の文字列を使う。

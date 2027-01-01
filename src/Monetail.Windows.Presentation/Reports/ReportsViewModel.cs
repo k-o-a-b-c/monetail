@@ -11,13 +11,19 @@ using Monetail.Windows.Presentation.Workspace;
 
 namespace Monetail.Windows.Presentation.Reports;
 
-public sealed record ReportFilters(bool Categories, IReadOnlySet<Guid> People, bool ExactMatch, bool OnePerson)
+public enum ReportKind { Categories, CashFlow, Balances }
+
+public sealed record ReportFilters(ReportKind Kind, IReadOnlySet<Guid> People, bool ExactMatch, bool OnePerson, bool Valuation = false)
 {
-    public static ReportFilters Initial => new(true, new HashSet<Guid>(), false, false);
+    public static ReportFilters Initial => new(ReportKind.Categories, new HashSet<Guid>(), false, false);
     public bool CanShare => DetailPersonFilter.AllowsOnePersonShare(People, ExactMatch);
 }
 
-public sealed record CategoryAmountRow(string Name, long?[] Months, long? Annual);
+public sealed record ReportTableRow(string Name, string[] Cells, string? OtherOwnerName = null)
+{
+    public string DisplayName => MonetailApiClient.FormatPaymentName(Name, OtherOwnerName);
+}
+public sealed record AnnualReportTable(ReportTableRow[] Rows, int? ComparisonMonth = null);
 
 /// <summary>確定年・支払者は記録と共有する。画面の寿命を越えて表・取得要求は保持しない。</summary>
 public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, ReceiptSearchState shared) : ObservableObject, IDisposable
@@ -28,29 +34,38 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
     private string? yearError;
     private Exception? failure;
     private CashFlowInfo? report;
-    private CategoryAmountRow[]? categoryRows;
+    private AnnualReportTable? table;
     private ReportFilters filters = ReportFilters.Initial;
     public ReportFilters Filters { get => filters; init => filters = value; }
-    public CategoryAmountRow[]? CategoryRows { get => categoryRows; private set => SetProperty(ref categoryRows, value); }
+    public AnnualReportTable? Table { get => table; private set => SetProperty(ref table, value); }
 
-    public Task SelectReportAsync(bool categories)
+    public Task SelectReportAsync(ReportKind kind)
     {
-        if (disposed || Filters.Categories == categories)
+        if (disposed || Filters.Kind == kind)
             return Task.CompletedTask;
-        filters = Filters with { Categories = categories };
+        filters = Filters with { Kind = kind };
+        OnPropertyChanged(nameof(Filters));
+        return LoadAsync();
+    }
+
+    public Task SetValuationAsync(bool valuation)
+    {
+        if (disposed || Filters.Kind != ReportKind.Balances || Filters.Valuation == valuation)
+            return Task.CompletedTask;
+        filters = Filters with { Valuation = valuation };
         OnPropertyChanged(nameof(Filters));
         return LoadAsync();
     }
 
     public Task FilterDetailsAsync(IEnumerable<Guid> selected, bool exact, bool share)
     {
-        if (disposed || !Filters.Categories)
+        if (disposed || Filters.Kind != ReportKind.Categories)
             return Task.CompletedTask;
         var ids = selected.ToHashSet();
         share &= DetailPersonFilter.AllowsOnePersonShare(ids, exact);
         if (ids.SetEquals(Filters.People) && exact == Filters.ExactMatch && share == Filters.OnePerson)
             return Task.CompletedTask;
-        filters = new(true, ids, exact, share);
+        filters = Filters with { People = ids, ExactMatch = exact, OnePerson = share };
         OnPropertyChanged(nameof(Filters));
         return LoadAsync();
     }
@@ -134,7 +149,7 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
         {
             filters = Filters with { People = remaining, OnePerson = false };
             OnPropertyChanged(nameof(Filters));
-            return clear || Filters.Categories;
+            return clear || Filters.Kind == ReportKind.Categories;
         }
         return clear;
     }
@@ -146,7 +161,7 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
         if (permissions is not { CurrentRole: not null })
         {
             // 確認不能と参加解除の確定を区別する。確認GET実行中なら、その結果を取得元で扱う。
-            CategoryRows = null;
+            Table = null;
             Report = null;
             if (pending is null)
             {
@@ -164,7 +179,7 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
         pending?.Cancel();
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
         pending = wait;
-        CategoryRows = null;
+        Table = null;
         Report = null;
         Failure = null;
         readingPeople = true;
@@ -178,11 +193,11 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
             wait.Token.ThrowIfCancellationRequested();
             readingPeople = false;
             RefreshOwners(people);
-            if (Filters.Categories)
+            if (Filters.Kind != ReportKind.CashFlow)
             {
-                var rows = await LoadCategoriesAsync(wait.Token);
+                var result = Filters.Kind == ReportKind.Categories ? await LoadCategoriesAsync(wait.Token) : await LoadBalancesAsync(wait.Token);
                 wait.Token.ThrowIfCancellationRequested();
-                CategoryRows = rows;
+                Table = result;
             }
             else
             {
@@ -206,7 +221,7 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
         }
     }
 
-    private async Task<CategoryAmountRow[]> LoadCategoriesAsync(CancellationToken token)
+    private async Task<AnnualReportTable> LoadCategoriesAsync(CancellationToken token)
     {
         var data = await api.GetCategoryReportAsync(ledgerId, AppliedYear, OwnerPersonId,
             Filters.People, Filters.ExactMatch, Filters.OnePerson, token);
@@ -221,26 +236,48 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
         }
         if (api.LedgerPermissions(ledgerId)?.CurrentRole is null)
             throw new ApiConnectionException();
-        var rows = new CategoryAmountRow[data.Categories.Length + 1];
+        var rows = new ReportTableRow[data.Categories.Length + 1];
         for (var i = 0; i < data.Categories.Length; i++)
         {
             var row = data.Categories[i];
             if (!names.TryGetValue(row.CategoryId, out var name))
                 throw new ApiConnectionException();
-            rows[i] = new(name, row.Months, row.Annual);
+            rows[i] = new(name, row.Months.Append(row.Annual).Select(FormatAmount).ToArray());
         }
-        rows[^1] = new("計", data.Total.Months, data.Total.Annual);
-        return rows;
+        rows[^1] = new("計", data.Total.Months.Append(data.Total.Annual).Select(FormatAmount).ToArray());
+        return new(rows);
 
         Dictionary<Guid, string> Names() =>
             api.CachedCategories(ledgerId)?.Categories.ToDictionary(c => c.CategoryId, c => c.Name) ?? [];
     }
+
+    private async Task<AnnualReportTable> LoadBalancesAsync(CancellationToken token)
+    {
+        var data = await api.GetBalanceReportAsync(ledgerId, AppliedYear, OwnerPersonId, Filters.Valuation, token);
+        token.ThrowIfCancellationRequested();
+        var myself = api.LedgerPermissions(ledgerId)?.MyPersonId;
+        var rows = data.PaymentMethods.Select(method => new ReportTableRow(method.Name,
+            Cells(method.Months, method.YearOverYear, false), method.OwnerPersonId == myself ? null : method.OwnerName)).Append(
+                new("計", Cells(data.Total.Months, data.Total.YearOverYear, true))).ToArray();
+        return new(rows, data.ComparisonMonth);
+
+        static string[] Cells(BalanceReportCell[] months, BalanceReportCell change, bool total) =>
+            months.Append(change).Select(cell => FormatAmount(cell.Amount) + (cell.Source switch
+            {
+                "estimated" => total ? "（推算含む）" : "（推算）",
+                "carried" => total ? "（繰越含む）" : "（繰越）",
+                "estimated_and_carried" => "（推算・繰越含む）",
+                _ => ""
+            })).ToArray();
+    }
+
+    private static string FormatAmount(long? amount) => amount?.ToString("N0", CultureInfo.CurrentCulture) ?? "—";
 
     public void Dispose()
     {
         disposed = true;
         pending?.Cancel();
         Report = null;
-        CategoryRows = null;
+        Table = null;
     }
 }

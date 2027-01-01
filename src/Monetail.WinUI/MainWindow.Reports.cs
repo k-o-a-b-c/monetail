@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     }
 
     private Task LoadReportAsync() => ReportsPage is { } page && currentLedger is { } ledger && receiptSearch is { } search
-        ? page.OpenAsync(new ReportsViewModel(ledger.LedgerId, connection.Api, search) { Filters = page.SavedFilters })
+        ? page.OpenAsync(new ReportsViewModel(ledger.LedgerId, connection.Api, search) { Filters = page.SavedFilters }, layoutSettings)
         : Task.CompletedTask;
 
     private async void ReportReadFailed(Exception error)

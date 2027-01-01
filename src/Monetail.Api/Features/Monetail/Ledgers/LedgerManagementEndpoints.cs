@@ -21,6 +21,9 @@ public static class LedgerManagementEndpoints
         routes.MapGet("/reports/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.CategoryReportAsync(ledgerId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
+        routes.MapGet("/reports/balances", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
+            Results.Ok(await service.BalanceReportAsync(ledgerId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
+            .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Reply(await service.GetCategoriesAsync(ledgerId, http.Request.Query.Keys.FirstOrDefault(), http.GetCurrentSession(), http.RequestAborted))).RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapPost("/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>

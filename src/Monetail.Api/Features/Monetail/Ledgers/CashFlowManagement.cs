@@ -68,6 +68,20 @@ public sealed partial class LedgerManagementService
         string[] allowed = categories
             ? ["year", "ownerPersonId", "personIds", "exactMatch", "onePerson"]
             : ["year", "ownerPersonId"];
+        var (year, owner) = ReportConditions(query, allowed);
+        var start = new DateTime(year, 1, 1);
+        var end = new DateOnly(year, 12, 31).ToDateTime(TimeOnly.MaxValue);
+        var receipts = context.Set<LedgerReceipt>().Where(r => r.LedgerId == ledger && r.TransactionAt >= start && r.TransactionAt <= end);
+        if (owner.HasValue)
+        {
+            receipts = receipts.Where(r => context.Set<LedgerPaymentMethod>().Any(p =>
+                p.LedgerId == r.LedgerId && p.Id == r.PaymentMethodId && p.OwnerPersonId == owner));
+        }
+        return (receipts, year);
+    }
+
+    private static (int Year, Guid? Owner) ReportConditions(IQueryCollection query, params string[] allowed)
+    {
         foreach (var pair in query)
             if (pair.Value.Count != 1 || !allowed.Contains(pair.Key, StringComparer.OrdinalIgnoreCase))
                 throw LedgerPayload.Bad("検索項目を確認してください。", pair.Key);
@@ -75,15 +89,7 @@ public sealed partial class LedgerManagementService
         if (text.Length != 4 || !text.All(char.IsAsciiDigit) ||
             !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var year) || year == 0)
             throw LedgerPayload.Bad("年は0001から9999までの4桁で指定してください。", "year");
-        var start = new DateTime(year, 1, 1);
-        var end = new DateOnly(year, 12, 31).ToDateTime(TimeOnly.MaxValue);
-        var receipts = context.Set<LedgerReceipt>().Where(r => r.LedgerId == ledger && r.TransactionAt >= start && r.TransactionAt <= end);
-        if (query.TryGetValue("ownerPersonId", out var ownerText))
-        {
-            var owner = LedgerPayload.QueryUuid(ownerText.ToString(), "ownerPersonId");
-            receipts = receipts.Where(r => context.Set<LedgerPaymentMethod>().Any(p =>
-                p.LedgerId == r.LedgerId && p.Id == r.PaymentMethodId && p.OwnerPersonId == owner));
-        }
-        return (receipts, year);
+        return (year, query.TryGetValue("ownerPersonId", out var ownerText)
+            ? LedgerPayload.QueryUuid(ownerText.ToString(), "ownerPersonId") : null);
     }
 }

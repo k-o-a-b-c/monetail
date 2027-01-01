@@ -24,6 +24,7 @@ public partial class App
         var file = Path.Combine(directory, "layout.json");
         var settings = new HomeLayoutSettings(directory);
         settings.SetMemoLayout(360, false);
+        settings.SetReportNameWidth(240);
         // 接続・認証は別のWindowで、表示設定だけを同じWindowsユーザーとして復元する。
         var masters = new PaymentServer();
         first.UsePaymentPermissions(masters);
@@ -218,7 +219,7 @@ public partial class App
         }
         await Reset(false);
         await Wait(() => CloseRatio(Display().Top, savedTop) && CloseRatio(Display().Left, savedLeft));
-        Check(Stored(savedTop, savedLeft) && Find<TextBox>(root, "RecordKeyword").Text == draft &&
+        Check(Stored(savedTop, savedLeft) && settings.ReportNameWidth == 240 && Find<TextBox>(root, "RecordKeyword").Text == draft &&
             ReferenceEquals(Find<ListView>(root, "TransferList").SelectedItem, selected) && Reads() == initialReads,
             "リセット取消後はページを再生成しても両比率・検索下書き・選択を維持する");
 
@@ -237,8 +238,9 @@ public partial class App
             Math.Abs(panel.ActualWidth - HomeLayoutSettings.DefaultMemoWidth) <= 1 &&
             CloseRatio(Display().Top, .6) && CloseRatio(Display().Left, Math.Clamp(2d / 3, resetBounds.Minimum, resetBounds.Maximum)));
         Check(Stored(.6, 2d / 3) && settings.MemoExpanded && settings.MemoWidth == HomeLayoutSettings.DefaultMemoWidth &&
+            settings.ReportNameWidth == HomeLayoutSettings.DefaultReportNameWidth &&
             Find<TextBox>(root, "RecordKeyword").Text == draft,
-            "管理メニューの標準確認で2比率・パネル幅・開閉の4項目が初期値に戻り、検索下書きは消えない");
+            "管理メニューの標準確認で2比率・パネル幅・開閉・集計名前列幅の5項目が初期値に戻り、検索下書きは消えない");
         await InvokeAsync(() => collapse);
         await Wait(() => CloseRatio(Display().Top, .6) && CloseRatio(Display().Left, 2d / 3));
         Check(Stored(.6, 2d / 3), "パネルを折りたたんで一覧の幅が戻ると、表示にも初期比率がそのまま適用される");
