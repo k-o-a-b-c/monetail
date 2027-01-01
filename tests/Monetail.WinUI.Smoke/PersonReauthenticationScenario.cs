@@ -10,7 +10,7 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private async Task CheckPersonReauthentication()
+    private async Task CheckPersonReauthentication(string output)
     {
         using (var fixture = new SyntheticConnection(saved: true))
         {
@@ -140,9 +140,16 @@ public partial class App
             date.Select(2, 3);
             var scroll = Find<ScrollViewer>(root, "PersonEditorContent");
             var offset = scroll.VerticalOffset;
+            var dialog = (ContentDialog)FindManagementElement(root, "PersonDialog")!;
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var periodPosition = dialog.GetType().GetField("periodPosition", flags)!.GetValue(dialog)!;
+            var saved = periodPosition.GetType().GetField("saved", flags)!;
+            string RecoveryState() => $"saved={saved.GetValue(periodPosition)}; scroll={scroll.VerticalOffset}/{offset}; writes={server.Writes.Count}";
+            using var trace = new RecoverySelectionTrace(output, root, date, dialog, RecoveryState);
             // 入力が不正なら保存自体は送れない。別の読取で401となる共通の認証退避入口を通す。
             await ExpireReceiptLogin(fixture);
             await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));
+            trace.Record("login page");
             fixture.RejectAuthentication = false;
             // ダイアログが開いたことと、元の欄へフォーカス・選択・表示位置を戻し終えたことは別。
             var restored = false;
@@ -151,6 +158,7 @@ public partial class App
             try
             {
                 await LoginAgain(fixture, root);
+                trace.Record("login completed");
                 await Wait(() => restored && ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot), date) &&
                     date.SelectionStart == 2 && date.SelectionLength == 3 && Math.Abs(scroll.VerticalOffset - offset) < 1);
             }

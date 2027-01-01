@@ -67,6 +67,7 @@ foreach ($suite in $suites) {
     }
     if ($smoke.ExitCode -ne 0) {
         if (Test-Path "$suiteOutput/smoke-error.txt") { Get-Content "$suiteOutput/smoke-error.txt" }
+        Get-ChildItem -LiteralPath $suiteOutput -Filter '*-401.txt' | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding utf8 }
         if (Test-Path "$suiteOutput/runtime-error.txt") { Get-Content "$suiteOutput/runtime-error.txt" }
         throw "WinUIスモークテストに失敗しました: $suite / $($smoke.ExitCode)"
     }

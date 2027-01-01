@@ -13,7 +13,7 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private async Task CheckTransferAutofillSave()
+    private async Task CheckTransferAutofillSave(string output)
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer();
@@ -135,6 +135,9 @@ public partial class App
                         Check(amount.Text == "1200" && amount.SelectedText == "20", "401の前は編集中の金額の中央2文字を選択");
                     }
                 }
+                using var trace = result == HttpStatusCode.Unauthorized
+                    ? new RecoverySelectionTrace(output, root, amount, page, () => $"saved={Part(Saved(), "SelectionStart")}/{Part(Saved(), "SelectionLength")}; writes={server.Writes.Count - before}")
+                    : null;
                 // 即時保存では最後の1文字とCtrl+Enterの間でUIターンを挟まない。
                 beforeSave = State();
                 SendReceiptKey(0x0D, 0x11);
@@ -157,16 +160,24 @@ public partial class App
                 {
                     await Until(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
                     atLogin = State();
+                    trace!.Record("login page");
                     Check(ReferenceEquals(waitingPosition, Saved()) && Equals(Part(waitingPosition, "Retained"), true),
                         $"ログイン表示時まで補完待ちの同じ位置を保持: {observation()}");
                     status = HttpStatusCode.OK;
                     await CompleteTransferLogin(fixture, root);
-                    await Until(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), amount) &&
+                    trace.Record("login completed");
+                    await Until(() => Saved() is null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), amount) &&
                         amount.Text == "1200" && amount.SelectionStart == 1 && amount.SelectionLength == 2 && amount.SelectedText == "20");
                     Check(currentGets == preGets + 1 && server.Writes.Count == before && ReferenceEquals(editor, TransferEditing) &&
                         editor.Draft.Name == "7" && editor.Draft.From.PaymentMethodId == masters.OtherActiveId &&
                         editor.Draft.To.PaymentMethodId == manualTo && TransferView.ViewModel!.PendingRequest is null,
                         "補完401は保存を中止。同一本人への復帰で手動入力を保持し、補完・書込を自動送信しない");
+                    // 復帰処理が終了したら、利用者が欄を移る通常の整形を止めない。
+                    await FocusTransferControl(Find<TextBox>(root, "TransferMemo"));
+                    await Until(() => amount.Text == "1,200");
+                    await FocusTransferControl(amount);
+                    await Until(() => amount.Text == "1200");
+                    Check(server.Writes.Count == before, "復帰後の通常のフォーカス離脱・再入場は金額の表示だけを切り替える");
                     await InvokeAsync(() => Find<Button>(root, "TransferBack"));
                     await ConfirmTransfer(root, ContentDialogResult.Secondary);
                     await Until(() => TransferEditing is null && server.Writes.Count == before);

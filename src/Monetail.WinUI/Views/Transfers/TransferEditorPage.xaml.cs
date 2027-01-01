@@ -495,15 +495,18 @@ public sealed partial class TransferEditorPage : Page
             RefreshPresentation();
         }
     }
+    // GotFocus/LostFocusは遅れて届く。金額欄から認証退避した間は、表示文字列を変えて選択を失わない。
+    private bool CanFormatTransferAmount => !TransferFrozen && !transferRestoringRecoveryView &&
+        !(position is { Retained: true } saved && ReferenceEquals(saved.Focus, TransferAmount));
+
     private void TransferAmountFocused(object sender, RoutedEventArgs args)
     {
-        if (!TransferFrozen && !transferRestoringRecoveryView)
+        if (CanFormatTransferAmount)
             FormatTransferAmount("D");
     }
     private void TransferAmountLostFocus(object sender, RoutedEventArgs args)
     {
-        // 補完待ちの一時無効化は利用者の欄確定ではない。401復帰用の選択位置もずらさない。
-        if (!TransferFrozen && !transferRestoringRecoveryView && ViewModel?.IsPreparingSave == false)
+        if (CanFormatTransferAmount && ViewModel?.IsPreparingSave == false)
             FormatTransferAmount("N0");
     }
     private void FormatTransferAmount(string format)
