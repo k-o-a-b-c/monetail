@@ -135,6 +135,9 @@ public partial class App
                         Check(amount.Text == "1200" && amount.SelectedText == "20", "401の前は編集中の金額の中央2文字を選択");
                     }
                 }
+                using var trace = result == HttpStatusCode.Unauthorized
+                    ? new RecoverySelectionTrace(root, amount, page, () => $"saved={Part(Saved(), "SelectionStart")}/{Part(Saved(), "SelectionLength")}; writes={server.Writes.Count - before}")
+                    : null;
                 // 即時保存では最後の1文字とCtrl+Enterの間でUIターンを挟まない。
                 beforeSave = State();
                 SendReceiptKey(0x0D, 0x11);
@@ -157,11 +160,13 @@ public partial class App
                 {
                     await Until(() => Visible(root, "LoginPage") && Find<Button>(root, "LoginButton").IsEnabled);
                     atLogin = State();
+                    trace!.Record("login page");
                     Check(ReferenceEquals(waitingPosition, Saved()) && Equals(Part(waitingPosition, "Retained"), true),
                         $"ログイン表示時まで補完待ちの同じ位置を保持: {observation()}");
                     status = HttpStatusCode.OK;
                     await CompleteTransferLogin(fixture, root);
-                    await Until(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), amount) &&
+                    trace.Record("login completed");
+                    await Until(() => Saved() is null && ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), amount) &&
                         amount.Text == "1200" && amount.SelectionStart == 1 && amount.SelectionLength == 2 && amount.SelectedText == "20");
                     Check(currentGets == preGets + 1 && server.Writes.Count == before && ReferenceEquals(editor, TransferEditing) &&
                         editor.Draft.Name == "7" && editor.Draft.From.PaymentMethodId == masters.OtherActiveId &&
