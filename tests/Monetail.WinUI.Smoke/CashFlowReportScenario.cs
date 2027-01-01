@@ -15,6 +15,24 @@ public partial class App
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var reads = new List<Dictionary<string, string>>();
+        var categories = Enumerable.Range(1, 40).Select(i => new
+        {
+            categoryId = Guid.NewGuid(), name = $"科目{i}", incomeExpense = "Expense", taxCategoryCode = "Standard",
+            validFrom = (string?)null, validTo = (string?)null, revision = Guid.NewGuid()
+        }).ToArray();
+        var categoryQueries = new List<Dictionary<string, string>>();
+        fixture.CategoriesHandler = (request, _) =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/reports/categories", StringComparison.Ordinal))
+                return Task.FromResult(PaymentServer.Json(new { categories, orderRevision = Guid.NewGuid() }));
+            categoryQueries.Add(TransferQueryValues(request.RequestUri));
+            var months = Enumerable.Repeat("0", 12).ToArray();
+            return Task.FromResult(PaymentServer.Json(new
+            {
+                categories = categories.Select(c => new { c.categoryId, months, annual = "0" }),
+                total = new { months, annual = "0" }
+            }));
+        };
         var fail = false;
         var expire = false;
         var delayed = false;
@@ -56,13 +74,32 @@ public partial class App
         var settings = ((ManagementPage)host.Content).ViewModel.Context;
         var previousApi = settings.Api;
         await InvokeAsync(() => Find<Button>(root, "AnalyticsButton"));
-        await Wait(() => host.Content is CashFlowPage { ViewModel.Report: not null });
-        var page = (CashFlowPage)host.Content;
+        await Wait(() => host.Content is ReportsPage { ViewModel.CategoryRows: not null });
+        var page = (ReportsPage)host.Content;
         var table = (Grid)page.FindName("AnnualTable");
         var selector = (SelectorBar)page.FindName("ReportSelector");
-        Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && !selector.Items[0].IsEnabled && !selector.Items[2].IsEnabled &&
+        var categoryScroll = (ScrollViewer)page.FindName("CategoryScroll");
+        var labels = (StackPanel)categoryScroll.LeftHeader;
+        Check(selector.SelectedItem?.Text == "科目別集計" && reads.Count == 0 && categoryQueries.Count == 1 &&
+            labels.Children.Count == 41 && ((TextBlock)labels.Children[40]).Text == "計", "初回は科目別だけを取得し全科目の末尾に計を表示する");
+        await Wait(() => categoryScroll.ScrollableWidth > 0 && categoryScroll.ScrollableHeight > 0);
+        categoryScroll.ChangeView(100, 100, null, true);
+        await Wait(() => categoryScroll.HorizontalOffset > 0 && categoryScroll.VerticalOffset > 0);
+        Check(categoryScroll.TopHeader is StackPanel { Children.Count: 13 } && categoryScroll.TopLeftHeader is TextBlock,
+            "科目列と13列の見出しを標準固定領域に置き縦横にスクロールできる");
+        var people = (ListView)page.FindName("DetailPeople");
+        people.SelectedItems.Add(people.Items[0]);
+        await Wait(() => categoryQueries.Count == 2 && page.ViewModel?.CategoryRows is not null);
+        await ActivateReceiptInputWindowAsync();
+        await FocusTransferControl((CheckBox)page.FindName("Share"));
+        await PressReceiptKey(0x20);
+        await Wait(() => categoryQueries.Count == 3 && page.ViewModel?.CategoryRows is not null);
+        Check(categoryQueries[2]["onePerson"] == "true" && categoryQueries[2].ContainsKey("personIds"), "1人選択で1人分を適用する");
+        selector.SelectedItem = selector.Items[1];
+        await Wait(() => page.ViewModel?.Report is not null);
+        Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && selector.Items[0].IsEnabled && !selector.Items[2].IsEnabled &&
             Find<Grid>(root, "WorkspaceHeader").Visibility == Visibility.Visible && ((FrameworkElement)root.FindName("MemoPanel")).Visibility == Visibility.Collapsed,
-            "共通ヘッダーを保ち、固定3ビューの収支だけを選択可能とし、支払メモを表示しない");
+            "共通ヘッダーを保ち、固定3ビューの科目別と収支を選択可能とし、支払メモを表示しない");
         var data = table.Children.OfType<TextBlock>().ToArray();
         Check(reads.Count == 1 && reads[0]["year"] == year.ToString("D4") && !reads[0].ContainsKey("ownerPersonId") &&
             table.ColumnDefinitions.Count == 14 && data.Any(t => AutomationProperties.GetName(t) == "12月 支出 0") &&
@@ -128,12 +165,14 @@ public partial class App
         await Wait(() => Visible(root, "LoginPage") && Equals(TransferRuntime("busy"), false));
         fixture.CompleteLogin = true;
         await InvokeAsync(() => Find<Button>(root, "LoginButton"));
-        await Wait(() => !Visible(root, "LoginPage") && host.Content is CashFlowPage { ViewModel.Report: not null } && Equals(TransferRuntime("busy"), false));
+        await Wait(() => !Visible(root, "LoginPage") && host.Content is ReportsPage { ViewModel.Report: not null } && Equals(TransferRuntime("busy"), false));
         await Wait(() => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input) && input.SelectionStart == 1 && input.SelectionLength == 1);
         Check(input.Text == "20" && page.ViewModel?.YearText == "20" && reads[^1]["year"] == "9997" && reads[^1]["ownerPersonId"] == person.Id!.Value.ToString("D"),
             "同一本人の復帰で年の下書き・フォーカス・選択範囲を戻し、取得には確定年・支払者だけを使う");
         Check(!ReferenceEquals(previousApi, settings.Api) && settings.Permissions?.CurrentRole is not null,
             "集計で同じ接続先に再接続したときは非表示の管理画面も復帰後のClientと権限を参照する");
+        Check(page.ViewModel!.Filters.OnePerson && page.ViewModel.Filters.People.Count == 1 && categoryQueries.Count == 3,
+            "収支の再認証時にも科目別の専用条件を保持し非選択の表は取得しない");
         delayed = true;
         await InvokeAsync(() => Find<Button>(root, "PreviousYear"));
         await Wait(() => started.Task.IsCompleted);

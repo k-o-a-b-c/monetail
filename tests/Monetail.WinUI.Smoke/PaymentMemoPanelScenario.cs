@@ -182,7 +182,7 @@ public partial class App
         await InvokeAsync(() => Choose(MemoDialog()!, "編集に戻る"));
         await Wait(() => MemoDialog() is null);
         Check(Visible(root, "HomePage") && vm.IsDirty && vm.Rows[0].Memo == "次の確認" &&
-            !fixture.Requests.Any(path => path.EndsWith("/reports/cash-flow", StringComparison.Ordinal)),
+            !fixture.Requests.Any(path => path.Contains("/reports/", StringComparison.Ordinal)),
             "集計への移動も未保存支払メモの確認を経由し、取消なら集計を取得しない");
         First<TextBox>("PaymentMemoText").Text = saved;
         await Wait(() => !vm.IsDirty);

@@ -101,9 +101,9 @@ public sealed partial class MainWindow
             case WorkspaceScreen.AnalyticsPage:
                 EnsureRecordHome();
                 recordHome!.SetReportActive(true);
-                WorkspaceHost.Navigate(typeof(Views.Reports.CashFlowPage));
-                CashFlowPage!.ReadFailed += ReportReadFailed;
-                _ = LoadCashFlowAsync();
+                WorkspaceHost.Navigate(typeof(Views.Reports.ReportsPage));
+                ReportsPage!.ReadFailed += ReportReadFailed;
+                _ = LoadReportAsync();
                 break;
             case WorkspaceScreen.ManagementPage:
                 EnsureManagement();
@@ -142,7 +142,7 @@ public sealed partial class MainWindow
             settings.ReturnRequested -= ReturnFromManagement;
             settings.Release();
         }
-        if (CashFlowPage is { } report)
+        if (ReportsPage is { } report)
         {
             report.ReadFailed -= ReportReadFailed;
             report.Release();

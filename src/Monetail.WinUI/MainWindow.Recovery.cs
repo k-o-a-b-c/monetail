@@ -20,7 +20,7 @@ public sealed partial class MainWindow
 
     private bool SuspendWorkspaceForAuthentication()
     {
-        if (CashFlowPage is { } report && account is { } owner && connection.Endpoint is { } origin && currentLedger is { } ledger)
+        if (ReportsPage is { } report && account is { } owner && connection.Endpoint is { } origin && currentLedger is { } ledger)
         {
             retainedReport = (owner.AuthUserId, origin.Value, ledger.LedgerId);
             report.SuspendForAuthentication();
@@ -153,11 +153,11 @@ public sealed partial class MainWindow
         // 認証ページの寿命から編集画面の寿命へ移す。各編集画面が離脱時に読取を取り消す。
         try
         {
-            if (CashFlowPage is not null && retainedReport is not null)
+            if (ReportsPage is not null && retainedReport is not null)
             {
                 retainedReport = null;
                 ShowRetainedEditor();
-                await LoadCashFlowAsync();
+                await LoadReportAsync();
             }
             else if (ReceiptPage is { ViewModel.Context: { } receipt } receiptPage)
             {

@@ -9,12 +9,12 @@ namespace Monetail.WinUI;
 
 public sealed partial class MainWindow
 {
-    private CashFlowPage? CashFlowPage => WorkspaceHost.Content as CashFlowPage;
+    private ReportsPage? ReportsPage => WorkspaceHost.Content as ReportsPage;
     private (Guid AccountId, string Origin, Guid LedgerId)? retainedReport;
 
     private async void ShowAnalytics(object sender, RoutedEventArgs args)
     {
-        if (LedgerNavigationBlocked || CashFlowPage is not null || currentLedger is not { } ledger || account is not { } owner)
+        if (LedgerNavigationBlocked || ReportsPage is not null || currentLedger is not { } ledger || account is not { } owner)
             return;
         var source = WorkspaceHost.Content;
         var fromEditor = RecordEditorActive;
@@ -27,19 +27,19 @@ public sealed partial class MainWindow
         NavigateWorkspace(WorkspaceScreen.AnalyticsPage);
     }
 
-    private Task LoadCashFlowAsync() => CashFlowPage is { } page && currentLedger is { } ledger && receiptSearch is { } search
-        ? page.OpenAsync(new CashFlowViewModel(ledger.LedgerId, connection.Api, search))
+    private Task LoadReportAsync() => ReportsPage is { } page && currentLedger is { } ledger && receiptSearch is { } search
+        ? page.OpenAsync(new ReportsViewModel(ledger.LedgerId, connection.Api, search) { Filters = page.SavedFilters })
         : Task.CompletedTask;
 
     private async void ReportReadFailed(Exception error)
     {
         // VMのプロパティ通知中にページを破棄しない。直後の画面離脱・再取得を先に確認する。
-        var model = CashFlowPage?.ViewModel;
+        var model = ReportsPage?.ViewModel;
         await Task.Yield();
-        if (closed || authentication is not null || model is null || !ReferenceEquals(model, CashFlowPage?.ViewModel) ||
+        if (closed || authentication is not null || model is null || !ReferenceEquals(model, ReportsPage?.ViewModel) ||
             !ReferenceEquals(error, model.Failure)) return;
         if (error is AuthenticationRejectedException or AuthenticationContextChangedException)
-            NavigateToLogin("収支集計の取得には、もう一度ログインしてください。");
+            NavigateToLogin("集計の取得には、もう一度ログインしてください。");
         else if (error is LedgerRequestException { StatusCode: HttpStatusCode.NotFound } ||
             currentLedger is { } ledger && connection.Api.LedgerPermissions(ledger.LedgerId) is { CurrentRole: null })
             await ShowMembershipAfterRemovalAsync(connection.Api, lifetime.Token);

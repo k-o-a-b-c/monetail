@@ -91,7 +91,7 @@ public sealed partial class MainWindow
         UpdateReceiptActions();
         UpdateTransferActions();
         UpdateBalanceActions();
-        if (CashFlowPage?.ViewModel is { } report) await report.MastersChangedAsync();
+        if (ReportsPage?.ViewModel is { } report) await report.MastersChangedAsync();
         if (paymentMemos is { AwaitingLogin: false } panel)
             await panel.MastersChangedAsync();
         if (filtersChanged && ReferenceEquals(home, recordHome) && IsRecordPageVisible && !RecordEditorActive && RecordPage is { } page)
