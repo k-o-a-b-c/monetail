@@ -13,23 +13,7 @@ public sealed partial class LedgerManagementService
     public Task<object> CashFlowAsync(Guid ledger, IQueryCollection query, CurrentSession actor, CancellationToken token) =>
         ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
         {
-            foreach (var pair in query)
-                if (pair.Value.Count != 1 || !(pair.Key.Equals("year", StringComparison.OrdinalIgnoreCase) ||
-                    pair.Key.Equals("ownerPersonId", StringComparison.OrdinalIgnoreCase)))
-                    throw LedgerPayload.Bad("検索項目を確認してください。", pair.Key);
-            var text = query["year"].ToString();
-            if (text.Length != 4 || !text.All(char.IsAsciiDigit) ||
-                !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var year) || year == 0)
-                throw LedgerPayload.Bad("年は0001から9999までの4桁で指定してください。", "year");
-            var start = new DateTime(year, 1, 1);
-            var end = new DateOnly(year, 12, 31).ToDateTime(TimeOnly.MaxValue);
-            var receipts = context.Set<LedgerReceipt>().Where(r => r.LedgerId == ledger && r.TransactionAt >= start && r.TransactionAt <= end);
-            if (query.TryGetValue("ownerPersonId", out var ownerText))
-            {
-                var owner = LedgerPayload.QueryUuid(ownerText.ToString(), "ownerPersonId");
-                receipts = receipts.Where(r => context.Set<LedgerPaymentMethod>().Any(p =>
-                    p.LedgerId == r.LedgerId && p.Id == r.PaymentMethodId && p.OwnerPersonId == owner));
-            }
+            var (receipts, _) = ReportReceipts(ledger, query, categories: false);
 
             // 必要な年・所有者の計算列だけを1本のSELECTで読む。一度に保持する明細は1レシート分。
             var rows = from r in receipts
@@ -77,5 +61,29 @@ public sealed partial class LedgerManagementService
         var (income, expense, net) = period.Amounts;
         return new { income = income?.ToString(CultureInfo.InvariantCulture), expense = expense?.ToString(CultureInfo.InvariantCulture),
             net = net?.ToString(CultureInfo.InvariantCulture) };
+    }
+
+    private (IQueryable<LedgerReceipt> Receipts, int Year) ReportReceipts(Guid ledger, IQueryCollection query, bool categories)
+    {
+        string[] allowed = categories
+            ? ["year", "ownerPersonId", "personIds", "exactMatch", "onePerson"]
+            : ["year", "ownerPersonId"];
+        foreach (var pair in query)
+            if (pair.Value.Count != 1 || !allowed.Contains(pair.Key, StringComparer.OrdinalIgnoreCase))
+                throw LedgerPayload.Bad("検索項目を確認してください。", pair.Key);
+        var text = query["year"].ToString();
+        if (text.Length != 4 || !text.All(char.IsAsciiDigit) ||
+            !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var year) || year == 0)
+            throw LedgerPayload.Bad("年は0001から9999までの4桁で指定してください。", "year");
+        var start = new DateTime(year, 1, 1);
+        var end = new DateOnly(year, 12, 31).ToDateTime(TimeOnly.MaxValue);
+        var receipts = context.Set<LedgerReceipt>().Where(r => r.LedgerId == ledger && r.TransactionAt >= start && r.TransactionAt <= end);
+        if (query.TryGetValue("ownerPersonId", out var ownerText))
+        {
+            var owner = LedgerPayload.QueryUuid(ownerText.ToString(), "ownerPersonId");
+            receipts = receipts.Where(r => context.Set<LedgerPaymentMethod>().Any(p =>
+                p.LedgerId == r.LedgerId && p.Id == r.PaymentMethodId && p.OwnerPersonId == owner));
+        }
+        return (receipts, year);
     }
 }
