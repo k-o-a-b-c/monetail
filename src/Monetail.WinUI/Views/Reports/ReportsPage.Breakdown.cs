@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Monetail.Windows.Presentation.Reports;
-using Windows.System;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Monetail.WinUI.Views.Reports;
 
