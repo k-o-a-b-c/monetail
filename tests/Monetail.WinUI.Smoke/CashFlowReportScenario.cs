@@ -91,8 +91,8 @@ public partial class App
         await Wait(() => categoryScroll.ScrollableWidth > 0 && categoryScroll.ScrollableHeight > 0);
         var body = (ItemsRepeater)page.FindName("AmountTable");
         await Wait(() => body.TryGetElement(0) is StackPanel { Children.Count: 13 });
-        var firstCell = (TextBlock)((StackPanel)body.TryGetElement(0)).Children[0];
-        Check(firstCell.Text == "0" && AutomationProperties.GetName(firstCell) == "科目1 1月 0",
+        var firstCell = (ContentControl)((StackPanel)body.TryGetElement(0)).Children[0];
+        Check(firstCell.Content is TextBlock { Text: "0" } && AutomationProperties.GetName(firstCell) == "科目1 1月 0",
             "科目別の本文に科目・月と金額を読み上げられるセルを表示する");
         categoryScroll.ChangeView(100, 100, null, true);
         await Wait(() => categoryScroll.HorizontalOffset > 0 && categoryScroll.VerticalOffset > 0);
@@ -144,9 +144,9 @@ public partial class App
         });
         await Wait(() => name.RenderSize.Height > before.Height && labels.RenderSize.Width > before.Width &&
             body.TryGetElement(0) is StackPanel { Children.Count: 13 } row && row.RenderSize.Height == name.RenderSize.Height &&
-            ((TextBlock)row.Children[1]).RenderSize.Width > before.Amount);
+            ((ContentControl)row.Children[1]).RenderSize.Width > before.Amount);
         var line = (StackPanel)body.TryGetElement(0);
-        var amount = (TextBlock)line.Children[1];
+        var amount = (TextBlock)((ContentControl)line.Children[1]).Content;
         void CheckFit(TextBlock cell)
         {
             var sample = new TextBlock { Text = cell.Text, FontSize = cell.FontSize * larger, IsTextScaleFactorEnabled = false };
@@ -163,7 +163,7 @@ public partial class App
         CheckFit(name);
         var corner = (Grid)categoryScroll.TopLeftHeader;
         Check(name.RenderSize.Height == line.RenderSize.Height && corner.RenderSize.Width == labels.RenderSize.Width &&
-            Enumerable.Range(0, 13).All(i => ((TextBlock)headers.Children[i]).RenderSize.Width == ((TextBlock)line.Children[i]).RenderSize.Width),
+            Enumerable.Range(0, 13).All(i => ((TextBlock)headers.Children[i]).RenderSize.Width == ((ContentControl)line.Children[i]).RenderSize.Width),
             "拡大後も固定見出しと本文の列幅・行高が揃う");
         Check(categoryScroll.HorizontalOffset == x && categoryScroll.VerticalOffset == y &&
             model.AppliedYear == year && model.Filters == filters && people.SelectedItems.Count == 1 &&

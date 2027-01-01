@@ -13,11 +13,7 @@ public sealed partial class LedgerManagementService
         ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
         {
             var (receipts, year) = ReportReceipts(ledger, query, categories: true);
-            var selected = ReportPeople(query);
-            var exact = ReportFlag(query, "exactMatch");
-            var onePerson = ReportFlag(query, "onePerson");
-            if (onePerson && !DetailPersonFilter.AllowsOnePersonShare(selected, exact))
-                throw LedgerPayload.Bad("1人分は部分一致で1人を指定してください。", "onePerson");
+            var (selected, exact, onePerson) = CategoryPeopleConditions(query);
 
             var start = new DateOnly(year, 1, 1);
             var end = new DateOnly(year, 12, 31);
@@ -105,6 +101,16 @@ public sealed partial class LedgerManagementService
                 total = new { months = Months(total), annual = total.Annual?.ToString(CultureInfo.InvariantCulture) }
             };
         }, token);
+
+    private static (HashSet<Guid> People, bool Exact, bool OnePerson) CategoryPeopleConditions(IQueryCollection query)
+    {
+        var selected = ReportPeople(query);
+        var exact = ReportFlag(query, "exactMatch");
+        var onePerson = ReportFlag(query, "onePerson");
+        if (onePerson && !DetailPersonFilter.AllowsOnePersonShare(selected, exact))
+            throw LedgerPayload.Bad("1人分は部分一致で1人を指定してください。", "onePerson");
+        return (selected, exact, onePerson);
+    }
 
     private static HashSet<Guid> ReportPeople(IQueryCollection query)
     {

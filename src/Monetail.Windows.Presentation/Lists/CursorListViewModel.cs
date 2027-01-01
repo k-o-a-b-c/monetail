@@ -71,8 +71,9 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
     }
     private HashSet<TKey>? shownIds;
     private bool appendedNoRows;
+    protected virtual bool UsesViewport => true;
     public bool CanContinue => HasLoaded && !IsLoading && Failure is null && NextCursor is not null &&
-        (ViewportFilled ? appendedNoRows : AutomaticFillCount >= 2);
+        (!UsesViewport || (ViewportFilled ? appendedNoRows : AutomaticFillCount >= 2));
     internal bool NeedsResume => !IsLoading && Failure is null && HasQuery && (interruptedRead is not null || !HasLoaded);
     internal event Action<bool>? ReadCompleted;
     public bool CanRetry => Failure is not null && !IsLoading;
@@ -89,10 +90,7 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
         suspended = false;
         ClearRows();
         ViewPosition = default;
-        NextCursor = null;
-        HasLoaded = false;
         Failure = null;
-        AutomaticFillCount = 0;
         ViewportFilled = false;
         recoveredCursor = false;
         SelectionAfterLoad = selectAfterLoad;
@@ -100,6 +98,10 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
     }
     protected void ClearRows()
     {
+        // 実行中の参加確認は取り消さず、捨てた行に対応する続き位置も破棄する。
+        NextCursor = null;
+        HasLoaded = false;
+        AutomaticFillCount = 0;
         shownIds = null;
         appendedNoRows = false;
         rows.Clear();
@@ -125,6 +127,8 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
     }
     public async Task ObserveViewportAsync(int lastVisible, bool filled, bool userScrolled, CancellationToken token = default)
     {
+        if (!UsesViewport)
+            return;
         if (ViewportFilled != filled)
         {
             ViewportFilled = filled;
@@ -219,9 +223,6 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
                         return;
                     }
                     ClearRows();
-                    HasLoaded = false;
-                    NextCursor = null;
-                    AutomaticFillCount = 0;
                     if (recoveredCursor || cursor is null)
                     {
                         Failure = error;

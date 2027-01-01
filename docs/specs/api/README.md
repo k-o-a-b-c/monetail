@@ -97,7 +97,7 @@ docs/specs/api/
 | 残高 | 月・日付・全期間GET、変更行の一括PATCH、再送を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 推算残高 | 日付指定の一括GETを実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 支払メモ | 全件GET・変更分一括PATCH・現在一覧の再送応答を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
-| 集計・分析 | 年次科目別・収支・残高集計を実装。内訳は未実装 | [後続の設計事項](#集計分析の未決定事項) | [科目別集計API](features/category-report.md)、[収支集計API](features/cash-flow.md)、[残高集計API](features/balance-report.md)、[業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |
+| 集計・分析 | 年次科目別・収支・残高集計、科目別のグループ／購入明細内訳を実装 | [後続の設計事項](#集計分析の未決定事項) | [科目別集計API](features/category-report.md)、[収支集計API](features/cash-flow.md)、[残高集計API](features/balance-report.md)、[業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |
 | ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../INDEX.md#ロードマップ) |
 
 **更新ルール**：API契約または実装の変更で状態／未対応差分が変わるとき、同じPRで該当する分割台帳と、状態等が変わる場合は本表の該当行だけを更新する。実装済みの判定はコードと必要なテストを確認し、未確認事項を完了扱いしない。検証件数・実行ログはテスト台帳で管理し、重複転記しない。
@@ -118,9 +118,9 @@ docs/specs/api/
 
 ### 集計・分析の未決定事項
 
-- [1人分の個別グループ参考額](../business/features/receipts.md#合算丸め境界)を含む内訳の表示・0件時の扱いは後続設計。
+- [科目別集計内訳](features/category-report.md#科目別集計内訳)の人物条件、表示単位、参考額・0件時の表現を確定。
 - [年次残高集計](features/balance-report.md)は月別の対象範囲・当月と未来月の表示・金額の由来まで確定。個別の欠測理由とUSD換算は別途設計。
-- 内訳対象セルの範囲、内訳API・条件の受渡し・取得単位、画面への復帰時の選択／スクロールは後続設計。旧版の観察は[比較資料](../../migration/feature-comparison.md)・[旧計算契約](../../legacy/calculation-contract.md#4-人別分類集計)を参照し、そのまま新版の確定契約とは扱わない。
+- 収支・残高の内訳対象セルの範囲、内訳API・条件の受渡し・取得単位、画面への復帰は後続設計。旧版の観察は[比較資料](../../migration/feature-comparison.md)・[旧計算契約](../../legacy/calculation-contract.md#4-人別分類集計)を参照し、そのまま新版の確定契約とは扱わない。
 
 ### 共通契約の文書整理で維持する未確定事項
 

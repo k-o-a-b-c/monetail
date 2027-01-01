@@ -1,9 +1,11 @@
 <Page
     x:Class="Monetail.WinUI.Views.Reports.ReportsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:reports="using:Monetail.Windows.Presentation.Reports"
     xmlns:workspace="using:Monetail.WinUI.Views.Workspace"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Margin="32,0,32,24" RowSpacing="12">
+    <Grid Margin="32,0,32,24">
+        <Grid x:Name="ReportPane" RowSpacing="12">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <SelectorBar x:Name="ReportSelector" AutomationProperties.Name="集計の種類">
             <SelectorBarItem Text="科目別集計"/>
@@ -80,5 +82,57 @@
                 </ItemsRepeater.ItemTemplate>
             </ItemsRepeater>
         </ScrollViewer>
+        </Grid>
+        <Grid x:Name="BreakdownPane" RowSpacing="8" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Button x:Name="BreakdownBack" Content="← 戻る" Click="BackFromBreakdown" AutomationProperties.AutomationId="BreakdownBack"/>
+            <StackPanel Grid.Row="1" Spacing="4">
+                <TextBlock x:Name="BreakdownHeader" Text="{x:Bind ViewModel.Breakdown.Title, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                <TextBlock Text="参考額は科目または明細ごとに端数処理するため、行の合計が集計表の金額と異なることがあります。" TextWrapping="Wrap"/>
+                <CheckBox x:Name="BreakdownDetails" Content="明細表示" IsChecked="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay}" Click="BreakdownModeChanged"/>
+            </StackPanel>
+            <StackPanel Grid.Row="2" Spacing="4">
+                <InfoBar x:Name="BreakdownError" IsOpen="{x:Bind ViewModel.Breakdown.CanRetry, Mode=OneWay}" IsClosable="False" Severity="Error" Title="内訳を取得できませんでした。" Message="{x:Bind ViewModel.Breakdown.ErrorText, Mode=OneWay}" AutomationProperties.LiveSetting="Polite">
+                    <InfoBar.ActionButton><Button x:Name="BreakdownRetry" Content="再試行" Command="{x:Bind ViewModel.Breakdown.RetryCommand, Mode=OneWay}"/></InfoBar.ActionButton>
+                </InfoBar>
+                <ProgressRing IsActive="{x:Bind ViewModel.Breakdown.IsLoading, Mode=OneWay}" Visibility="{x:Bind ViewModel.Breakdown.IsLoading, Mode=OneWay, FallbackValue=Collapsed}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="内訳を取得中"/>
+                <TextBlock Text="該当する内訳はありません。" Visibility="{x:Bind ViewModel.Breakdown.IsEmpty, Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+            <ListView x:Name="BreakdownList" Grid.Row="3" ItemsSource="{x:Bind ViewModel.Breakdown.Rows, Mode=OneWay}" HorizontalContentAlignment="Stretch" SelectionMode="Single" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="科目別集計の内訳" AutomationProperties.AutomationId="BreakdownList">
+                <ListView.Header>
+                    <StackPanel x:Name="BreakdownColumns" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                        <TextBlock x:Name="BreakdownDateLabel" Text="日時" MinWidth="164"/>
+                        <TextBlock Text="店名" MinWidth="170"/>
+                        <TextBlock Text="所在地" MinWidth="150"/>
+                        <TextBlock Text="支払方法" MinWidth="170"/>
+                        <TextBlock Text="レシートメモ" MinWidth="180"/>
+                        <TextBlock Text="科目名" MinWidth="150"/>
+                        <TextBlock Text="科目メモ" MinWidth="180"/>
+                        <TextBlock Text="品名" MinWidth="145" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
+                        <TextBlock x:Name="BreakdownQuantityLabel" Text="数量" MinWidth="70" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
+                        <TextBlock Text="明細メモ" MinWidth="180" Visibility="{x:Bind ViewModel.Breakdown.Details, Mode=OneWay, FallbackValue=Collapsed}"/>
+                        <TextBlock Text="科目参考額" MinWidth="125" x:Name="BreakdownAmountLabel" TextAlignment="Right"/>
+                    </StackPanel>
+                </ListView.Header>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="reports:CategoryBreakdownItem">
+                        <StackPanel Loaded="BindBreakdownColumnWidths" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                            <TextBlock Text="{x:Bind Date}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Date}"/>
+                            <TextBlock Text="{x:Bind Shop}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Shop}"/>
+                            <TextBlock Text="{x:Bind Row.ShopLocation}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.ShopLocation}"/>
+                            <TextBlock Text="{x:Bind PaymentName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName}"/>
+                            <TextBlock Text="{x:Bind Row.ReceiptMemo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.ReceiptMemo}"/>
+                            <TextBlock Text="{x:Bind Row.CategoryName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.CategoryName}"/>
+                            <TextBlock Text="{x:Bind Row.GroupMemo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.GroupMemo}"/>
+                            <TextBlock Text="{x:Bind Row.Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.Name}" Visibility="{x:Bind IsDetail}"/>
+                            <TextBlock Text="{x:Bind Quantity}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Quantity}" Visibility="{x:Bind IsDetail}" TextAlignment="Right"/>
+                            <TextBlock Text="{x:Bind Row.DetailMemo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Row.DetailMemo}" Visibility="{x:Bind IsDetail}"/>
+                            <TextBlock Text="{x:Bind Amount}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Amount}" TextAlignment="Right"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <Button x:Name="BreakdownMore" Grid.Row="4" Content="さらに表示" Command="{x:Bind ViewModel.Breakdown.ContinueCommand, Mode=OneWay}" Visibility="{x:Bind ViewModel.Breakdown.CanContinue, Mode=OneWay, FallbackValue=Collapsed}"/>
+        </Grid>
     </Grid>
 </Page>

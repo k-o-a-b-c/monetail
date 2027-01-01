@@ -19,14 +19,15 @@ public sealed record ReportFilters(ReportKind Kind, IReadOnlySet<Guid> People, b
     public bool CanShare => DetailPersonFilter.AllowsOnePersonShare(People, ExactMatch);
 }
 
-public sealed record ReportTableRow(string Name, string[] Cells, string? OtherOwnerName = null)
+public sealed record ReportTableRow(string Name, string[] Cells, string? OtherOwnerName = null, Guid? CategoryId = null)
 {
     public string DisplayName => MonetailApiClient.FormatPaymentName(Name, OtherOwnerName);
 }
-public sealed record AnnualReportTable(ReportTableRow[] Rows, int? ComparisonMonth = null);
+public sealed record CategoryReportScope(int Year, Guid? OwnerPersonId, ReportFilters Filters);
+public sealed record AnnualReportTable(ReportTableRow[] Rows, int? ComparisonMonth = null, CategoryReportScope? CategoryScope = null);
 
 /// <summary>確定年・支払者は記録と共有する。画面の寿命を越えて表・取得要求は保持しない。</summary>
-public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, ReceiptSearchState shared) : ObservableObject, IDisposable
+public sealed partial class ReportsViewModel(Guid ledgerId, MonetailApiClient api, ReceiptSearchState shared) : ObservableObject, IDisposable
 {
     private CancellationTokenSource? pending;
     private bool disposed, readingPeople;
@@ -161,9 +162,15 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
         if (permissions is not { CurrentRole: not null })
         {
             // 確認不能と参加解除の確定を区別する。確認GET実行中なら、その結果を取得元で扱う。
+            // 内訳GETに続く参加確認は途中で取り消さない。ただし過去の行も親表も表示しない。
+            var checkingDetail = Breakdown is { IsLoading: true } && permissions is null;
+            if (checkingDetail)
+                Breakdown!.HideRows();
+            else
+                CloseBreakdown();
             Table = null;
             Report = null;
-            if (pending is null)
+            if (pending is null && !checkingDetail)
             {
                 if (permissions is { CurrentRole: null }) Failure = new LedgerRequestException(HttpStatusCode.NotFound);
                 else Failure ??= new ApiConnectionException();
@@ -176,6 +183,7 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
     public async Task LoadAsync(CancellationToken token = default)
     {
         if (disposed) return;
+        CloseBreakdown();
         pending?.Cancel();
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
         pending = wait;
@@ -223,8 +231,9 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
 
     private async Task<AnnualReportTable> LoadCategoriesAsync(CancellationToken token)
     {
-        var data = await api.GetCategoryReportAsync(ledgerId, AppliedYear, OwnerPersonId,
-            Filters.People, Filters.ExactMatch, Filters.OnePerson, token);
+        var scope = new CategoryReportScope(AppliedYear, OwnerPersonId, Filters);
+        var data = await api.GetCategoryReportAsync(ledgerId, scope.Year, scope.OwnerPersonId,
+            scope.Filters.People, scope.Filters.ExactMatch, scope.Filters.OnePerson, token);
         token.ThrowIfCancellationRequested();
         // 表の対象と行順は集計応答を使い、名称だけを採用済みマスタで解決する。
         var names = Names();
@@ -242,10 +251,10 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
             var row = data.Categories[i];
             if (!names.TryGetValue(row.CategoryId, out var name))
                 throw new ApiConnectionException();
-            rows[i] = new(name, row.Months.Append(row.Annual).Select(FormatAmount).ToArray());
+            rows[i] = new(name, row.Months.Append(row.Annual).Select(FormatAmount).ToArray(), CategoryId: row.CategoryId);
         }
         rows[^1] = new("計", data.Total.Months.Append(data.Total.Annual).Select(FormatAmount).ToArray());
-        return new(rows);
+        return new(rows, CategoryScope: scope);
 
         Dictionary<Guid, string> Names() =>
             api.CachedCategories(ledgerId)?.Categories.ToDictionary(c => c.CategoryId, c => c.Name) ?? [];
@@ -276,6 +285,7 @@ public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, Recei
     public void Dispose()
     {
         disposed = true;
+        CloseBreakdown();
         pending?.Cancel();
         Report = null;
         Table = null;

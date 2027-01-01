@@ -56,6 +56,7 @@ public partial class App
         new("payments", "existing", CheckPayments),
         new("receipt-list", "record-lists", CheckReceiptList),
         new("cash-flow-report", "record-lists", CheckCashFlowReport),
+        new("category-breakdown", "record-lists", CheckCategoryBreakdown),
         new("balance-report", "record-lists", CheckBalanceReport),
         new("balance-list", "record-lists", CheckBalanceList),
         new("balance-editor", "record-lists", CheckBalanceEditor),

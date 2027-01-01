@@ -37,6 +37,7 @@
     "Monetail.Api.Tests.BalanceEstimateApiTests",
     "Monetail.Api.Tests.CashFlowApiTests",
     "Monetail.Api.Tests.CategoryReportApiTests",
+    "Monetail.Api.Tests.CategoryBreakdownApiTests",
     "Monetail.Api.Tests.BusinessStoreFailureTests",
     "Monetail.Api.Tests.EnrollmentLinkTests",
     "Monetail.Api.Tests.LedgerInvitationPageTests",
