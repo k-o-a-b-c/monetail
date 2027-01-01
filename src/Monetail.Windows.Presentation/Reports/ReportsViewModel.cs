@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Monetail.Domain.Analytics;
 using Monetail.Domain.Masters;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Receipts;
@@ -10,8 +11,16 @@ using Monetail.Windows.Presentation.Workspace;
 
 namespace Monetail.Windows.Presentation.Reports;
 
+public sealed record ReportFilters(bool Categories, IReadOnlySet<Guid> People, bool ExactMatch, bool OnePerson)
+{
+    public static ReportFilters Initial => new(true, new HashSet<Guid>(), false, false);
+    public bool CanShare => DetailPersonFilter.AllowsOnePersonShare(People, ExactMatch);
+}
+
+public sealed record CategoryAmountRow(string Name, long?[] Months, long? Annual);
+
 /// <summary>確定年・支払者は記録と共有する。画面の寿命を越えて表・取得要求は保持しない。</summary>
-public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, ReceiptSearchState shared) : ObservableObject, IDisposable
+public sealed class ReportsViewModel(Guid ledgerId, MonetailApiClient api, ReceiptSearchState shared) : ObservableObject, IDisposable
 {
     private CancellationTokenSource? pending;
     private bool disposed, readingPeople;
@@ -19,6 +28,33 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
     private string? yearError;
     private Exception? failure;
     private CashFlowInfo? report;
+    private CategoryAmountRow[]? categoryRows;
+    private ReportFilters filters = ReportFilters.Initial;
+    public ReportFilters Filters { get => filters; init => filters = value; }
+    public CategoryAmountRow[]? CategoryRows { get => categoryRows; private set => SetProperty(ref categoryRows, value); }
+
+    public Task SelectReportAsync(bool categories)
+    {
+        if (disposed || Filters.Categories == categories)
+            return Task.CompletedTask;
+        filters = Filters with { Categories = categories };
+        OnPropertyChanged(nameof(Filters));
+        return LoadAsync();
+    }
+
+    public Task FilterDetailsAsync(IEnumerable<Guid> selected, bool exact, bool share)
+    {
+        if (disposed || !Filters.Categories)
+            return Task.CompletedTask;
+        var ids = selected.ToHashSet();
+        share &= DetailPersonFilter.AllowsOnePersonShare(ids, exact);
+        if (ids.SetEquals(Filters.People) && exact == Filters.ExactMatch && share == Filters.OnePerson)
+            return Task.CompletedTask;
+        filters = new(true, ids, exact, share);
+        OnPropertyChanged(nameof(Filters));
+        return LoadAsync();
+    }
+
     private IReadOnlyList<RecordFilterChoice> owners = [];
     public int AppliedYear => shared.Month.Year;
     public string YearText { get => yearText; set => SetProperty(ref yearText, value); }
@@ -36,8 +72,9 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
     }
     public string ErrorText => RecordReadError.Describe(Failure, Failure switch
     {
-        CashFlowRequestException reportError => reportError.StatusCode,
+        ReportRequestException reportError => reportError.StatusCode,
         LedgerRequestException ledgerError => ledgerError.StatusCode,
+        CategoryRequestException categoryError => categoryError.StatusCode,
         PeopleRequestException peopleError => peopleError.StatusCode,
         _ => null
     });
@@ -91,6 +128,14 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
         if (clear) shared.OwnerPersonId = null;
         if (!owners.SequenceEqual(choices)) { owners = choices; OnPropertyChanged(nameof(Owners)); }
         if (clear) OnPropertyChanged(nameof(OwnerPersonId));
+        var remaining = choices.Where(c => c.Id.HasValue && Filters.People.Contains(c.Id.Value))
+            .Select(c => c.Id!.Value).ToHashSet();
+        if (remaining.Count != Filters.People.Count)
+        {
+            filters = Filters with { People = remaining, OnePerson = false };
+            OnPropertyChanged(nameof(Filters));
+            return clear || Filters.Categories;
+        }
         return clear;
     }
 
@@ -101,6 +146,7 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
         if (permissions is not { CurrentRole: not null })
         {
             // 確認不能と参加解除の確定を区別する。確認GET実行中なら、その結果を取得元で扱う。
+            CategoryRows = null;
             Report = null;
             if (pending is null)
             {
@@ -118,23 +164,35 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
         pending?.Cancel();
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
         pending = wait;
-        Report = null; Failure = null; readingPeople = true;
+        CategoryRows = null;
+        Report = null;
+        Failure = null;
+        readingPeople = true;
         OnPropertyChanged(nameof(IsLoading));
         try
         {
             // 以前の参加確認が失敗した場合だけ個別GETをやり直す。未確認のままマスタを使わない。
             if (api.LedgerPermissions(ledgerId) is null)
                 await api.GetLedgerAsync(ledgerId, wait.Token);
-            var people = await api.GetCashFlowPeopleAsync(ledgerId, wait.Token);
+            var people = await api.GetReportPeopleAsync(ledgerId, wait.Token);
             wait.Token.ThrowIfCancellationRequested();
             readingPeople = false;
             RefreshOwners(people);
-            var result = await api.GetCashFlowAsync(ledgerId, AppliedYear, OwnerPersonId, wait.Token);
-            wait.Token.ThrowIfCancellationRequested();
-            Report = result;
+            if (Filters.Categories)
+            {
+                var rows = await LoadCategoriesAsync(wait.Token);
+                wait.Token.ThrowIfCancellationRequested();
+                CategoryRows = rows;
+            }
+            else
+            {
+                var result = await api.GetCashFlowAsync(ledgerId, AppliedYear, OwnerPersonId, wait.Token);
+                wait.Token.ThrowIfCancellationRequested();
+                Report = result;
+            }
         }
         catch (Exception) when (wait.IsCancellationRequested) { }
-        catch (Exception error) when (error is CashFlowRequestException || RecordReadError.Classify(error) != ReadFailure.Unhandled)
+        catch (Exception error) when (error is ReportRequestException || RecordReadError.Classify(error) != ReadFailure.Unhandled)
         {
             Failure = error;
         }
@@ -148,10 +206,41 @@ public sealed class CashFlowViewModel(Guid ledgerId, MonetailApiClient api, Rece
         }
     }
 
+    private async Task<CategoryAmountRow[]> LoadCategoriesAsync(CancellationToken token)
+    {
+        var data = await api.GetCategoryReportAsync(ledgerId, AppliedYear, OwnerPersonId,
+            Filters.People, Filters.ExactMatch, Filters.OnePerson, token);
+        token.ThrowIfCancellationRequested();
+        // 表の対象と行順は集計応答を使い、名称だけを採用済みマスタで解決する。
+        var names = Names();
+        if (data.Categories.Any(row => !names.ContainsKey(row.CategoryId)))
+        {
+            await api.ListCategoriesAsync(ledgerId, token);
+            token.ThrowIfCancellationRequested();
+            names = Names();
+        }
+        if (api.LedgerPermissions(ledgerId)?.CurrentRole is null)
+            throw new ApiConnectionException();
+        var rows = new CategoryAmountRow[data.Categories.Length + 1];
+        for (var i = 0; i < data.Categories.Length; i++)
+        {
+            var row = data.Categories[i];
+            if (!names.TryGetValue(row.CategoryId, out var name))
+                throw new ApiConnectionException();
+            rows[i] = new(name, row.Months, row.Annual);
+        }
+        rows[^1] = new("計", data.Total.Months, data.Total.Annual);
+        return rows;
+
+        Dictionary<Guid, string> Names() =>
+            api.CachedCategories(ledgerId)?.Categories.ToDictionary(c => c.CategoryId, c => c.Name) ?? [];
+    }
+
     public void Dispose()
     {
         disposed = true;
         pending?.Cancel();
         Report = null;
+        CategoryRows = null;
     }
 }
