@@ -31,16 +31,7 @@
                     </StackPanel>
                 </StackPanel>
                 <InfoBar x:Name="ReadError" Severity="Error" IsClosable="False" Title="集計を取得できませんでした。" AutomationProperties.LiveSetting="Polite">
-                    <StackPanel x:Name="CategoryFilters" Orientation="Horizontal" Spacing="16">
-                    <ListView x:Name="DetailPeople" Header="明細の対象人物（複数選択）" MinWidth="220" Height="124"
-                              SelectionMode="Multiple" DisplayMemberPath="Name" SelectionChanged="PeopleChanged"/>
-                    <StackPanel>
-                        <RadioButton x:Name="Partial" Content="部分一致" GroupName="Match" Checked="MatchChanged"/>
-                        <RadioButton x:Name="Exact" Content="完全一致" GroupName="Match" Checked="MatchChanged"/>
-                        <CheckBox x:Name="Share" Content="1人分" Click="ShareChanged"/>
-                    </StackPanel>
-                </StackPanel>
-                <InfoBar.ActionButton><Button x:Name="RetryReport" Content="再試行" Click="RetryRead"/></InfoBar.ActionButton>
+                    <InfoBar.ActionButton><Button x:Name="RetryReport" Content="再試行" Click="RetryRead"/></InfoBar.ActionButton>
                 </InfoBar>
                 <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="集計を取得中"/>
                 <TextBlock x:Name="AppliedReportYear" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.LiveSetting="Polite"/>
