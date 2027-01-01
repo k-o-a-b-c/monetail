@@ -71,8 +71,9 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
     }
     private HashSet<TKey>? shownIds;
     private bool appendedNoRows;
+    protected virtual bool UsesViewport => true;
     public bool CanContinue => HasLoaded && !IsLoading && Failure is null && NextCursor is not null &&
-        (ViewportFilled ? appendedNoRows : AutomaticFillCount >= 2);
+        (!UsesViewport || (ViewportFilled ? appendedNoRows : AutomaticFillCount >= 2));
     internal bool NeedsResume => !IsLoading && Failure is null && HasQuery && (interruptedRead is not null || !HasLoaded);
     internal event Action<bool>? ReadCompleted;
     public bool CanRetry => Failure is not null && !IsLoading;
@@ -125,6 +126,8 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
     }
     public async Task ObserveViewportAsync(int lastVisible, bool filled, bool userScrolled, CancellationToken token = default)
     {
+        if (!UsesViewport)
+            return;
         if (ViewportFilled != filled)
         {
             ViewportFilled = filled;

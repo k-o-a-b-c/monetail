@@ -68,7 +68,7 @@ public sealed partial class ReportsPage : Page
     private static string ColumnLabel(int column) => column == 13 ? "年計" : $"{column}月";
 
     // 同一のPageを認証中だけ保持する。古い通信・表ではなく未確定入力と表示位置だけを退避する。
-    private sealed record Position(ReportFilters Filters, string Year, Control? Focus, Guid? Person, int Start, int Length, double X, double Y);
+    private sealed record Position(ReportFilters Filters, string Year, Control? Focus, Guid? Person, int Start, int Length, double X, double Y, BreakdownPosition? Breakdown);
     internal ReportFilters SavedFilters => position?.Filters ?? ReportFilters.Initial;
     private ScrollViewer TableScroll => ViewModel?.Filters.Kind == ReportKind.CashFlow ? ReportScroll : AmountScroll;
     private Position? position;
@@ -85,8 +85,9 @@ public sealed partial class ReportsPage : Page
             var person = (focus?.DataContext as RecordFilterChoice)?.Id;
             if (model.Table is not null || model.Report is not null)
                 lastOffset = (TableScroll.HorizontalOffset, TableScroll.VerticalOffset);
-            position = new(model.Filters, model.YearText, ancestor is null || person.HasValue ? null : focus, person,
-                ReportYear.SelectionStart, ReportYear.SelectionLength, lastOffset.X, lastOffset.Y);
+            var breakdown = CaptureBreakdown(model, focus);
+            position = new(model.Filters, model.YearText, ancestor is null || person.HasValue || breakdown is not null ? null : focus, person,
+                ReportYear.SelectionStart, ReportYear.SelectionLength, breakdown?.X ?? lastOffset.X, breakdown?.Y ?? lastOffset.Y, breakdown);
         }
         DetachModel();
     }
@@ -112,7 +113,7 @@ public sealed partial class ReportsPage : Page
             return;
         var rows = model.Table;
         var report = model.Report;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, async () =>
         {
             if (!IsLoaded || ViewModel != model || !ReferenceEquals(position, saved) ||
                 model.Table != rows || model.Report != report)
@@ -134,6 +135,8 @@ public sealed partial class ReportsPage : Page
                 cancelCaretScroll = RecoveryCaretScroll.SuppressNext(ReportYear);
             scroll.ChangeView(saved.X, saved.Y, null, true);
             position = null;
+            if (saved.Breakdown is { } detail)
+                await RestoreBreakdownAsync(model, saved.Filters, detail);
         });
     }
 
@@ -147,6 +150,7 @@ public sealed partial class ReportsPage : Page
     {
         cancelCaretScroll?.Invoke();
         cancelCaretScroll = null;
+        HideBreakdown();
         var old = ViewModel;
         ViewModel = null;
         if (old is not null)
@@ -177,6 +181,8 @@ public sealed partial class ReportsPage : Page
         if (args.PropertyName == nameof(model.Table) && model.Table is null && model.Filters.Kind != ReportKind.CashFlow ||
             args.PropertyName == nameof(model.Report) && model.Report is null && model.Filters.Kind == ReportKind.CashFlow)
             lastOffset = (TableScroll.HorizontalOffset, TableScroll.VerticalOffset);
+        if (args.PropertyName == nameof(model.Breakdown))
+            RenderBreakdown(model);
         Render(args.PropertyName);
         if (args.PropertyName == nameof(model.IsLoading) && !model.IsLoading)
             RestorePosition(model);
@@ -389,10 +395,15 @@ public sealed partial class ReportsPage : Page
             // 未生成の行はPrepareAmountsで更新済みの見出し寸法を使う。
             if (AmountTable.ItemsSource is not null && AmountTable.TryGetElement(i) is StackPanel line)
             {
-                foreach (TextBlock cell in line.Children)
+                foreach (FrameworkElement cell in line.Children)
                 {
                     cell.Width = width;
                     cell.Height = height;
+                    if (cell is ContentControl { Content: TextBlock content })
+                    {
+                        content.Width = width;
+                        content.Height = height;
+                    }
                 }
             }
         }
@@ -464,8 +475,12 @@ public sealed partial class ReportsPage : Page
                 Width = header.Width,
                 TextAlignment = TextAlignment.Right
             };
-            AutomationProperties.SetName(text, $"{row.DisplayName} {header.Text} {text.Text}");
-            line.Children.Add(text);
+            var name = $"{row.DisplayName} {header.Text} {text.Text}";
+            AutomationProperties.SetName(text, name);
+            if (ViewModel.Filters.Kind == ReportKind.Categories)
+                line.Children.Add(BreakdownCell(text, row, column, name));
+            else
+                line.Children.Add(text);
         }
     }
 
