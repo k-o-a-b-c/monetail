@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Monetail.Windows.Presentation.Tests;
 
-public sealed class CashFlowViewModelTests
+public sealed class ReportsViewModelTests
 {
     private static PersonInfo Person(DateOnly? from = null, DateOnly? to = null) =>
         new(Guid.NewGuid(), "人物", from, to, Guid.NewGuid());
@@ -16,6 +16,91 @@ public sealed class CashFlowViewModelTests
     {
         var row = new { income = amount, expense = "0", net = amount };
         return ManagementTestContext.Json(new { months = Enumerable.Repeat(row, 12), annual = row });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CategoryNamesResolveOnceAndOnlyExplicitRetryRepeatsReport(bool available)
+    {
+        var id = Guid.NewGuid();
+        var reads = new List<string>();
+        using var fixture = new ManagementTestContext(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/people")) return People();
+            reads.Add(path);
+            if (path.EndsWith("/reports/categories"))
+                return Categories(id);
+            Assert.EndsWith("/categories", path);
+            var category = new CategoryInfo(available ? id : Guid.NewGuid(), "食費",
+                Monetail.Domain.Masters.IncomeExpenseKind.Expense, "Standard", null, null, Guid.NewGuid());
+            return ManagementTestContext.Json(new CategoriesInfo([category], Guid.NewGuid()));
+        }, "Viewer");
+        using var vm = new ReportsViewModel(fixture.Context.LedgerId, fixture.Context.Api, new(new(2026, 1, 1)));
+        await vm.LoadAsync();
+        Assert.Equal(2, reads.Count);
+        if (!available)
+        {
+            Assert.Null(vm.CategoryRows);
+            Assert.NotNull(vm.Failure);
+            available = true;
+            await vm.LoadAsync();
+            Assert.Equal(4, reads.Count);
+        }
+        Assert.Null(vm.Failure);
+        Assert.Equal(new[] { "食費", "計" }, vm.CategoryRows!.Select(r => r.Name));
+        Assert.Null(vm.CategoryRows![0].Annual);
+        await vm.LoadAsync();
+        Assert.EndsWith("/reports/categories", reads.Last());
+    }
+
+    private static HttpResponseMessage Categories(Guid? id = null)
+    {
+        var months = Enumerable.Repeat("0", 12).ToArray();
+        var annual = (string?)null;
+        return ManagementTestContext.Json(new
+        {
+            categories = id.HasValue ? new[] { new { categoryId = id.Value, months, annual } } : [],
+            total = new { months, annual }
+        });
+    }
+
+    [Fact]
+    public async Task DetailConditionsSurviveSwitchAndAuthenticationButDropExpiredSelections()
+    {
+        var mine = Person(to: new(2026, 1, 1));
+        var other = Person();
+        var queries = new List<string>();
+        using var f = new ManagementTestContext(req =>
+        {
+            var uri = req.RequestUri!;
+            if (uri.AbsolutePath.EndsWith("/people")) return People(other, mine);
+            queries.Add(uri.Query);
+            return uri.AbsolutePath.EndsWith("/cash-flow") ? Table("3") : Categories();
+        }, "Viewer", mine.PersonId);
+        var shared = new ReceiptSearchState(new(2026, 4, 1));
+        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared);
+        await vm.LoadAsync();
+        Assert.Equal("計", Assert.Single(vm.CategoryRows!).Name);
+        Assert.Equal("?year=2026", Assert.Single(queries));
+        await vm.FilterDetailsAsync([mine.PersonId], false, true);
+        Assert.Contains($"personIds={mine.PersonId:D}&onePerson=true", queries.Last());
+        await vm.SelectReportAsync(false);
+        Assert.Null(vm.CategoryRows);
+        Assert.Equal("?year=2026", queries.Last());
+        using var restored = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = vm.Filters };
+        await restored.LoadAsync();
+        Assert.NotNull(restored.Report);
+        await restored.SelectReportAsync(true);
+        Assert.Equal(queries[1], queries.Last());
+        await restored.MoveYearAsync(1);
+        Assert.Equal("?year=2027", queries.Last());
+        Assert.Empty(restored.Filters.People);
+        Assert.False(restored.Filters.OnePerson);
+        await restored.FilterDetailsAsync([], true, false);
+        Assert.Equal("?year=2027&exactMatch=true", queries.Last());
+        Assert.Equal(7, queries.Count);
     }
 
     [Fact]
@@ -31,7 +116,7 @@ public sealed class CashFlowViewModelTests
             return Table("0");
         }, "Viewer", mine.PersonId);
         var shared = new ReceiptSearchState(new(2026, 11, 1)) { OwnerPersonId = mine.PersonId, AllPeriods = true, ShopText = "下書き" };
-        using var vm = new CashFlowViewModel(f.Context.LedgerId, f.Context.Api, shared);
+        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared) { Filters = new(false, new HashSet<Guid>(), false, false) };
         await vm.LoadAsync();
         Assert.Equal(new Guid?[] { null, mine.PersonId, other.PersonId }, vm.Owners.Select(c => c.Id));
         var first = vm.Report;
@@ -60,7 +145,7 @@ public sealed class CashFlowViewModelTests
         using var f = new ManagementTestContext(req => !failPeople && req.RequestUri!.AbsolutePath.EndsWith("/people")
             ? People() : ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound), "Viewer");
         f.ConfirmedPermissions = new(null, null);
-        using var vm = new CashFlowViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 2, 3)));
+        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 2, 3))) { Filters = new(false, new HashSet<Guid>(), false, false) };
         await vm.LoadAsync();
         Assert.Equal(1, f.PermissionReads);
         Assert.Equal(HttpStatusCode.NotFound, Assert.IsType<LedgerRequestException>(vm.Failure).StatusCode);
@@ -79,7 +164,7 @@ public sealed class CashFlowViewModelTests
             if (req.RequestUri.Query == "?year=2027") return Table("2");
             return new(HttpStatusCode.OK) { Content = new DelayedBody(started, gate) };
         });
-        using var model = new CashFlowViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 1, 1)));
+        using var model = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
         var old = model.LoadAsync();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var next = model.MoveYearAsync(1);
@@ -104,7 +189,7 @@ public sealed class CashFlowViewModelTests
         using var f = new ManagementTestContext(req => req.RequestUri!.AbsolutePath.EndsWith("/people") ? People() :
             new(HttpStatusCode.OK) { Content = new DelayedBody(started, gate) });
         var api = f.Context.Api; var ledger = f.Context.LedgerId;
-        using var model = new CashFlowViewModel(ledger, api, new(new(2026, 1, 1)));
+        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
         var read = model.LoadAsync();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         if (removed)
@@ -129,7 +214,7 @@ public sealed class CashFlowViewModelTests
             return ++reports == 1 ? ManagementTestContext.IndividualFailure(HttpStatusCode.NotFound) : Table("2");
         }, "Viewer");
         var api = f.Context.Api; var ledger = f.Context.LedgerId;
-        using var model = new CashFlowViewModel(ledger, api, new(new(2026, 1, 1)));
+        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
         f.FailPermissionCheck = true;
         await model.LoadAsync();
         Assert.NotNull(model.Failure);
@@ -150,7 +235,7 @@ public sealed class CashFlowViewModelTests
     {
         using var f = new ManagementTestContext(req => req.RequestUri!.AbsolutePath.EndsWith("/people") ? People() : Table("0"));
         var api = f.Context.Api; var ledger = f.Context.LedgerId;
-        using var model = new CashFlowViewModel(ledger, api, new(new(2026, 1, 1)));
+        using var model = new ReportsViewModel(ledger, api, new(new(2026, 1, 1))) { Filters = new(false, new HashSet<Guid>(), false, false) };
         await model.LoadAsync();
         Assert.NotNull(model.Report);
         api.Masters.InvalidatePermissions(api.Masters.Capture(), ledger, default);

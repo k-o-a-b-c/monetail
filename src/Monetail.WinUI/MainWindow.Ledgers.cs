@@ -156,7 +156,7 @@ public sealed partial class MainWindow
         ResetReceiptEditor();
         ResetRecordHome();
         DiscardManagement();
-        if (CashFlowPage is not null) ReleaseWorkspace();
+        if (ReportsPage is not null) ReleaseWorkspace();
     }
 
     // 選択中の家計簿とヘッダーだけを解除する。編集状態の破棄は呼出元で明示する。

@@ -16,8 +16,8 @@ Windows x64 CIは非パッケージの製品EXEを起動し、同じ画面コー
 | M01–M09 | 管理・設定→人物／科目／支払方法の一覧→追加・編集・削除または並び順。権限外の保存を行わない | `people-flow`、`person-deletion`、`person-order`、`categories`、`payments` |
 | M10–M13 | 参加者から編集・除外、招待画面から発行・再発行・取消。拒否／再ログイン後の入力と通知 | `participants-and-invitations`、`participant-authentication-recovery` |
 | M14・M15 | 管理・設定で接続先と本人を確認。接続先変更・ログアウトの失敗／取消／成功後の行き先 | `connection-flow`、`management-mvvm` |
-| R08 | 記録から収支集計を開き、年・支払者の共有、年の確定、3行×13列の表、取得失敗・再試行、認証復帰・画面離脱を確認 | `cash-flow-report` |
-| R08（科目別・残高）・R09–R10 | 科目別集計・残高集計、集計内訳とデータ点検は未実装。この受入で機能の合格とはしない | [実装状態と未決定事項](../docs/specs/winui/screen-inventory.md#未決定事項) |
+| R08 | 科目別の初期表示・専用条件・固定見出し・計、収支への切替、年・支払者の共有、年の確定、収支3行×13列、取得失敗・再試行、認証復帰・画面離脱を確認 | `cash-flow-report` |
+| R08（残高）・R09–R10 | 残高集計、集計内訳とデータ点検は未実装。この受入で機能の合格とはしない | [実装状態と未決定事項](../docs/specs/winui/screen-inventory.md#未決定事項) |
 
 ## 物理端末のチェックリスト（未実施）
 

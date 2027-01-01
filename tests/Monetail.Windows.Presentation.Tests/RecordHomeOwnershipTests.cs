@@ -444,7 +444,7 @@ public sealed class RecordHomeOwnershipTests
         fixture.Cache.Clear();
         fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
         home.Rebind(fixture.Api, default);
-        await fixture.Api.GetCashFlowPeopleAsync(fixture.Ledger, default);
+        await fixture.Api.GetReportPeopleAsync(fixture.Ledger, default);
         var reads = fixture.Paths.Count;
         home.SetReportActive(false);
         if (interrupted)
@@ -504,7 +504,7 @@ public sealed class RecordHomeOwnershipTests
         fixture.Cache.Clear();
         fixture.Cache.ConfirmPermissions(fixture.Cache.Capture(), fixture.Ledger, new(LedgerRole.Viewer, null), default);
         home.Rebind(fixture.Api, default);
-        await fixture.Api.GetCashFlowPeopleAsync(fixture.Ledger, default);
+        await fixture.Api.GetReportPeopleAsync(fixture.Ledger, default);
         home.SetReportActive(false);
         fixture.Observe = _ => throw new HttpRequestException();
         var error = await Assert.ThrowsAsync<ApiConnectionException>(() => home.ResumeAsync());
