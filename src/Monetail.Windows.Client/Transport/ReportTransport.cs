@@ -18,10 +18,11 @@ public sealed record BalanceReportRow(Guid PaymentMethodId, Guid OwnerPersonId, 
 public sealed record BalanceReportTotal(BalanceReportCell[] Months, BalanceReportCell YearOverYear);
 public sealed record BalanceReportInfo(int? ComparisonMonth, BalanceReportRow[] PaymentMethods, BalanceReportTotal Total);
 
-public sealed class ReportRequestException(HttpStatusCode status)
+public sealed class ReportRequestException(HttpStatusCode status, string? code = null)
     : DefiniteApiResponseException("集計を取得できませんでした。")
 {
     public HttpStatusCode StatusCode { get; } = status;
+    public string? Code { get; } = code;
 }
 
 public sealed partial class MonetailApiClient
@@ -34,19 +35,7 @@ public sealed partial class MonetailApiClient
     public Task<CategoryReportInfo> GetCategoryReportAsync(Guid ledgerId, int year, Guid? ownerPersonId,
         IReadOnlySet<Guid> personIds, bool exactMatch, bool onePerson, CancellationToken token = default)
     {
-        var path = ReportPath(ledgerId, "categories", year, ownerPersonId);
-        ArgumentNullException.ThrowIfNull(personIds);
-        if (personIds.Contains(Guid.Empty))
-            throw new ArgumentException("有効な人物IDを指定してください。", nameof(personIds));
-        if (onePerson && !DetailPersonFilter.AllowsOnePersonShare(personIds, exactMatch))
-            throw new ArgumentException("1人分は部分一致で1人選択した場合だけ指定できます。", nameof(onePerson));
-
-        if (personIds.Count != 0)
-            path += "&personIds=" + string.Join(",", personIds.Order().Select(id => id.ToString("D")));
-        if (exactMatch)
-            path += "&exactMatch=true";
-        if (onePerson)
-            path += "&onePerson=true";
+        var path = CategoryReportPath(ledgerId, "categories", year, ownerPersonId, personIds, exactMatch, onePerson);
         return ReadReportAsync<CategoryReportInfo>(ledgerId, path, static result =>
         {
             var seen = new HashSet<Guid>();
@@ -81,6 +70,25 @@ public sealed partial class MonetailApiClient
         static bool ValidName(string name) => name is { Length: > 0 and <= 100 } && !string.IsNullOrWhiteSpace(name);
     }
 
+    private static string CategoryReportPath(Guid ledgerId, string report, int year, Guid? ownerPersonId,
+        IReadOnlySet<Guid> personIds, bool exactMatch, bool onePerson)
+    {
+        var path = ReportPath(ledgerId, report, year, ownerPersonId);
+        ArgumentNullException.ThrowIfNull(personIds);
+        if (personIds.Contains(Guid.Empty))
+            throw new ArgumentException("有効な人物IDを指定してください。", nameof(personIds));
+        if (onePerson && !DetailPersonFilter.AllowsOnePersonShare(personIds, exactMatch))
+            throw new ArgumentException("1人分は部分一致で1人選択した場合だけ指定できます。", nameof(onePerson));
+
+        if (personIds.Count != 0)
+            path += "&personIds=" + string.Join(",", personIds.Order().Select(id => id.ToString("D")));
+        if (exactMatch)
+            path += "&exactMatch=true";
+        if (onePerson)
+            path += "&onePerson=true";
+        return path;
+    }
+
     private static string ReportPath(Guid ledgerId, string report, int year, Guid? ownerPersonId)
     {
         if (ledgerId == Guid.Empty || ownerPersonId == Guid.Empty)
@@ -91,19 +99,20 @@ public sealed partial class MonetailApiClient
         return ownerPersonId is Guid owner ? path + $"&ownerPersonId={owner:D}" : path;
     }
 
-    private Task<T> ReadReportAsync<T>(Guid ledgerId, string path, Func<T, bool> valid, CancellationToken token) where T : class
+    private Task<T> ReadReportAsync<T>(Guid ledgerId, string path, Func<T, bool> valid, CancellationToken token,
+        ResponseSizeFailure sizeFailure = ResponseSizeFailure.FixedResponse, bool cursorSent = false) where T : class
     {
         return ExecuteMasterAsync(ledgerId, (access, ct) => SendResponseAsync(HttpMethod.Get, path, access, ct,
             async (content, readToken) =>
             {
                 RequireJsonContent(content);
-                var result = RecordPayloadJson.Read<T>(await ReadBusinessResponseAsync(content, readToken));
+                var result = RecordPayloadJson.Read<T>(await ReadBusinessResponseAsync(content, readToken, sizeFailure));
                 if (!valid(result))
                     throw new ApiConnectionException();
                 return result;
             }, successStatus: HttpStatusCode.OK,
             recordBoundaryFailure: (status, _) => new ReportRequestException(status),
-            requestFailure: (status, _, _) => new ReportRequestException(status)), null, token);
+            requestFailure: (status, code, _) => new ReportRequestException(status, code), cursorSent: cursorSent), null, token);
     }
 
     // 支払者・明細対象人物の候補だけを共有取得。対象不在時は一覧と同じ権限確認に参加する。

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Monetail.Authentication;
 using Monetail.Api.Http;
 
@@ -20,6 +21,9 @@ public static class LedgerManagementEndpoints
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/reports/categories", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.CategoryReportAsync(ledgerId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
+            .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
+        routes.MapGet("/reports/categories/breakdown", async (Guid ledgerId, HttpContext http, LedgerManagementService service, IDataProtectionProvider protection) =>
+            Results.Ok(await service.CategoryBreakdownAsync(ledgerId, http.Request.Query, protection, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         routes.MapGet("/reports/balances", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.BalanceReportAsync(ledgerId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
