@@ -13,7 +13,7 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private async Task CheckTransferAutofillSave()
+    private async Task CheckTransferAutofillSave(string output)
     {
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var masters = new PaymentServer();
@@ -136,7 +136,7 @@ public partial class App
                     }
                 }
                 using var trace = result == HttpStatusCode.Unauthorized
-                    ? new RecoverySelectionTrace(root, amount, page, () => $"saved={Part(Saved(), "SelectionStart")}/{Part(Saved(), "SelectionLength")}; writes={server.Writes.Count - before}")
+                    ? new RecoverySelectionTrace(output, root, amount, page, () => $"saved={Part(Saved(), "SelectionStart")}/{Part(Saved(), "SelectionLength")}; writes={server.Writes.Count - before}")
                     : null;
                 // 即時保存では最後の1文字とCtrl+Enterの間でUIターンを挟まない。
                 beforeSave = State();

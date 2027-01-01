@@ -10,7 +10,7 @@ namespace Monetail.WinUI.Smoke;
 
 public partial class App
 {
-    private async Task CheckPersonReauthentication()
+    private async Task CheckPersonReauthentication(string output)
     {
         using (var fixture = new SyntheticConnection(saved: true))
         {
@@ -145,7 +145,7 @@ public partial class App
             var periodPosition = dialog.GetType().GetField("periodPosition", flags)!.GetValue(dialog)!;
             var saved = periodPosition.GetType().GetField("saved", flags)!;
             string RecoveryState() => $"saved={saved.GetValue(periodPosition)}; scroll={scroll.VerticalOffset}/{offset}; writes={server.Writes.Count}";
-            using var trace = new RecoverySelectionTrace(root, date, dialog, RecoveryState);
+            using var trace = new RecoverySelectionTrace(output, root, date, dialog, RecoveryState);
             // 入力が不正なら保存自体は送れない。別の読取で401となる共通の認証退避入口を通す。
             await ExpireReceiptLogin(fixture);
             await Wait(() => Visible(root, "LoginPage") && EditorClosed(root));

@@ -7,14 +7,16 @@ namespace Monetail.WinUI.Smoke;
 // 401前後の合成入力だけを観測する。イベント内で待機・フォーカス操作・ファイル書込はしない。
 internal sealed class RecoverySelectionTrace : IDisposable
 {
+    private readonly string path;
     private readonly FrameworkElement root;
     private readonly TextBox field;
     private readonly Control host;
     private readonly Func<string> state;
     private readonly List<string> events = [];
 
-    internal RecoverySelectionTrace(FrameworkElement root, TextBox field, Control host, Func<string> state)
+    internal RecoverySelectionTrace(string output, FrameworkElement root, TextBox field, Control host, Func<string> state)
     {
+        path = Path.Combine(output, $"{field.Name}-401.txt");
         this.root = root;
         this.field = field;
         this.host = host;
@@ -53,7 +55,7 @@ internal sealed class RecoverySelectionTrace : IDisposable
         if (host is ContentDialog dialog)
             dialog.Opened -= Opened;
         Record("end");
-        // run.ps1が標準エラーを実行回ごとの診断ファイルへ保存する。
-        Console.Error.WriteLine($"{field.Name} 401:{Environment.NewLine}{string.Join(Environment.NewLine, events)}");
+        // WinExeの標準エラーのコードページに依存せず、日本語の未確定入力もUTF-8で保存する。
+        File.WriteAllLines(path, events);
     }
 }
