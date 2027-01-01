@@ -56,6 +56,7 @@ public sealed partial class ReportsPage : Page
     internal ReportFilters SavedFilters => position?.Filters ?? ReportFilters.Initial;
     private ScrollViewer TableScroll => ViewModel?.Filters.Categories == true ? CategoryScroll : ReportScroll;
     private Position? position;
+    private (double X, double Y) lastOffset;
     private Action? cancelCaretScroll;
 
     internal void SuspendForAuthentication()
@@ -66,8 +67,10 @@ public sealed partial class ReportsPage : Page
             DependencyObject? ancestor = focus;
             while (ancestor is not null && ancestor != this) ancestor = VisualTreeHelper.GetParent(ancestor);
             var person = (focus?.DataContext as RecordFilterChoice)?.Id;
+            if (model.CategoryRows is not null || model.Report is not null)
+                lastOffset = (TableScroll.HorizontalOffset, TableScroll.VerticalOffset);
             position = new(model.Filters, model.YearText, ancestor is null || person.HasValue ? null : focus, person,
-                ReportYear.SelectionStart, ReportYear.SelectionLength, TableScroll.HorizontalOffset, TableScroll.VerticalOffset);
+                ReportYear.SelectionStart, ReportYear.SelectionLength, lastOffset.X, lastOffset.Y);
         }
         DetachModel();
     }
@@ -147,6 +150,10 @@ public sealed partial class ReportsPage : Page
     private void ModelChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (sender is not ReportsViewModel model || !ReferenceEquals(model, ViewModel)) return;
+        // 取得中は表を隠す。401の通知より先にスクロール範囲が消えるため、直前の位置を残す。
+        if (args.PropertyName == nameof(model.CategoryRows) && model.CategoryRows is null && model.Filters.Categories ||
+            args.PropertyName == nameof(model.Report) && model.Report is null && !model.Filters.Categories)
+            lastOffset = (TableScroll.HorizontalOffset, TableScroll.VerticalOffset);
         Render(args.PropertyName);
         if (args.PropertyName == nameof(model.IsLoading) && !model.IsLoading)
             RestorePosition(model);
@@ -217,16 +224,22 @@ public sealed partial class ReportsPage : Page
         if (rendering || ViewModel is not { } model || sender.SelectedItem is null)
             return;
         position = null;
+        lastOffset = default;
         await model.SelectReportAsync(sender.SelectedItem == sender.Items[0]);
     }
 
-    private Task ApplyDetailsAsync() =>
-        !rendering && ViewModel is { } model
-            ? model.FilterDetailsAsync(DetailPeople.SelectedItems.Cast<RecordFilterChoice>().Select(p => p.Id!.Value),
-                Exact.IsChecked == true, Share.IsChecked == true)
-            : Task.CompletedTask;
+    private Task ApplyDetailsAsync(bool selectionChanged = false)
+    {
+        if (rendering || ViewModel is not { } model)
+            return Task.CompletedTask;
+        position = null;
+        var selected = selectionChanged
+            ? DetailPeople.SelectedItems.Cast<RecordFilterChoice>().Select(p => p.Id!.Value)
+            : model.Filters.People;
+        return model.FilterDetailsAsync(selected, Exact.IsChecked == true, Share.IsChecked == true);
+    }
 
-    private async void PeopleChanged(object sender, SelectionChangedEventArgs args) => await ApplyDetailsAsync();
+    private async void PeopleChanged(object sender, SelectionChangedEventArgs args) => await ApplyDetailsAsync(true);
     private async void MatchChanged(object sender, RoutedEventArgs args) => await ApplyDetailsAsync();
     private async void ShareChanged(object sender, RoutedEventArgs args) => await ApplyDetailsAsync();
 
@@ -257,7 +270,7 @@ public sealed partial class ReportsPage : Page
 
     private void PrepareAmounts(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
     {
-        if (sender.ItemsSource is not CategoryAmountRow[] rows)
+        if (ViewModel?.CategoryRows is not { } rows)
             return;
         var row = rows[args.Index];
         var line = (StackPanel)args.Element;
@@ -283,11 +296,13 @@ public sealed partial class ReportsPage : Page
         if (args.Key != VirtualKey.Enter || keyboard.IsComposing || Down(VirtualKey.Control) ||
             Down(VirtualKey.Shift) || Down(VirtualKey.Menu) || ViewModel is not { } model) return;
         args.Handled = true;
+        position = null;
         await model.ApplyYearAsync();
     }
 
     private async void MoveYear(object sender, RoutedEventArgs args)
     {
+        position = null;
         if (ViewModel is { } model)
             await model.MoveYearAsync(ReferenceEquals(sender, PreviousYear) ? -1 : 1);
     }
@@ -301,6 +316,9 @@ public sealed partial class ReportsPage : Page
     {
         if (!rendering && ReportOwner.SelectedItem is RecordFilterChoice choice && ViewModel is { } model &&
             model.OwnerPersonId != choice.Id)
+        {
+            position = null;
             await model.SelectOwnerAsync(choice.Id);
+        }
     }
 }

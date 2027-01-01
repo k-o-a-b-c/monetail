@@ -83,6 +83,11 @@ public partial class App
         Check(selector.SelectedItem?.Text == "科目別集計" && reads.Count == 0 && categoryQueries.Count == 1 &&
             labels.Children.Count == 41 && ((TextBlock)labels.Children[40]).Text == "計", "初回は科目別だけを取得し全科目の末尾に計を表示する");
         await Wait(() => categoryScroll.ScrollableWidth > 0 && categoryScroll.ScrollableHeight > 0);
+        var body = (ItemsRepeater)page.FindName("CategoryTable");
+        await Wait(() => body.TryGetElement(0) is StackPanel { Children.Count: 13 });
+        var firstCell = (TextBlock)((StackPanel)body.TryGetElement(0)).Children[0];
+        Check(firstCell.Text == "0" && AutomationProperties.GetName(firstCell) == "科目1 1月 0",
+            "科目別の本文に科目・月と金額を読み上げられるセルを表示する");
         categoryScroll.ChangeView(100, 100, null, true);
         await Wait(() => categoryScroll.HorizontalOffset > 0 && categoryScroll.VerticalOffset > 0);
         Check(categoryScroll.TopHeader is StackPanel { Children.Count: 13 } && categoryScroll.TopLeftHeader is TextBlock,
