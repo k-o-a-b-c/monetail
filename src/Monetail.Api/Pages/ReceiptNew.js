@@ -222,22 +222,20 @@ async function start(signIn = false, rejection = "", confirmedLedger = null) {
             ledger.role === "Editor" && http.sameId(method.ownerPersonId, ledger.myPersonId));
         if (existing) {
             const original = detail || saved;
-            const selected = methodFor(id("paymentMethodId").value);
             const previous = methodFor(original.paymentMethodId);
             if (!previous && ledger.role !== "Viewer") throw new Error();
             writable = mayWrite(previous);
-            // 編集中に選択した未使用の支払方法が消えた場合は候補外として選び直せる。
-            // 実際に権限を失った旧操作だけを終了する。
-            if (editing && (!writable || selected && !mayWrite(selected))) {
-                stopped = "編集権限がなくなったため、保存・削除できません。一覧に戻ってください。";
-                detail = null;
-                discardRequested = false;
-            }
             if (detail) {
+                // 明示再読込は旧編集の再開ではなく、取得できた最新の詳細を開き直す。
                 saved = detail;
                 editing = false;
                 stale = discardRequested = false;
                 protectDraft(false);
+            } else if (editing) {
+                // 旧入力を保持する場合だけ、変更前・選択中の支払方法の権限を再確認する。
+                const selected = methodFor(id("paymentMethodId").value);
+                if (!writable || selected && !mayWrite(selected))
+                    stopped = "編集権限がなくなったため、保存・削除できません。一覧に戻ってください。";
             }
             fields.load(data, detail || undefined);
             refreshedIssue = stopped ? null : masterIssue;

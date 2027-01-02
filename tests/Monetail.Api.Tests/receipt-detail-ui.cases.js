@@ -43,7 +43,7 @@ async function fixture(role = "Admin") {
                 deferred.enter();
                 await deferred.response;
             }
-            if (name === world.failedRead) throw Error("合成した通信失敗");
+            if (name === world.failedRead) throw Object.assign(Error("合成した通信失敗"), { status: world.failedStatus });
             if (name.endsWith(ledgerId)) {
                 const member = Array.isArray(world.members) ? world.members.shift() : world.members;
                 if (member === false) throw Object.assign(Error(), { status: 404, code: "not_found" });
@@ -68,7 +68,7 @@ async function fixture(role = "Admin") {
     const window = { addEventListener() {}, removeEventListener() {}, BusinessHttp: http,
         AuthPasskeys: { pageLifetime(h,r) { hide=h; restore=r; return () => life.signal; }, signIn: async () => {} },
         ReceiptFormFields: { detail: (r,id) => { assert.equal(r.receiptId,id); return r; },
-            masters: ledger => ({ ledger, methods:[{paymentMethodId:"old", ownerPersonId:world.owned ? "me" : "other"}], categories:[{}]}),
+            masters: ledger => ({ ledger, methods:[{paymentMethodId:"old", ownerPersonId:world.owned ? "me" : "other"}, ...(world.extraMethods ?? [])], categories:[{}]}),
             amount: n => n + " 円", buildFields(cb) { change=cb; return {
                 load(_data, r) { if (r) { snapshot = { shopName:r.shopName, transactionAt:r.transactionAt, paymentMethodId:r.paymentMethodId, groups:r.groups };
                     item("paymentMethodId").value=r.paymentMethodId; changeFlag=false; } },
@@ -116,6 +116,56 @@ test("既存レシート：競合では入力を保持し、確認ボタンで�
     assert.equal(f.snapshot().shopName,"旧操作");f.data.revision=second;f.data.shopName="新しい結果";
     await f.reload();assert.equal(f.snapshot().shopName,"新しい結果");assert.equal(f.item("editReceipt").hidden,false);
     assert.equal(f.sends.length,1);
+});
+test("既存レシート：競合後に編集権限を失っても、入力破棄後は最新の詳細を閲覧する", async () => {
+    for (const recovery of ["直接", "再確認", "再ログイン"]) {
+        const f = await fixture("Editor");
+        f.edit(); f.change("未保存の旧入力");
+        f.responses.push(problem(409, "revision_conflict"));
+        await f.submit();
+        f.data.revision = second; f.data.shopName = "新しい店名"; f.data.totalAmount = 81;
+        if (recovery !== "直接") {
+            f.owned = false;
+            f.failedRead = "/tax-rates";
+            if (recovery === "再ログイン") f.failedStatus = 401;
+        } else f.role = "Viewer";
+        await f.reload();
+        if (recovery !== "直接") {
+            assert.equal(f.snapshot().shopName, "未保存の旧入力");
+            assert.equal(f.item("receiptForm").hidden, true);
+            f.failedRead = null;
+            const button = f.item(recovery === "再ログイン" ? "login" : "reload");
+            assert.equal(button.hidden, false);
+            await button.click();
+        }
+        assert.equal(f.snapshot().shopName, "新しい店名");
+        assert.match(f.item("storedTotal").textContent, /81 円/);
+        assert.match(f.item("message").textContent, /閲覧のみ可能/);
+        assert.equal(f.item("entry").disabled, true);
+        for (const control of ["editReceipt", "saveReceipt", "deleteReceipt", "reloadConflict", "retrySave"])
+            assert.equal(f.item(control).hidden, true, control);
+        f.edit(); await f.submit(); await f.remove(); await f.tick();
+        assert.deepEqual(f.sends.map(send => send.method), ["PUT"]);
+    }
+});
+test("既存レシート：破棄後の編集可否と次回の手動更新は最新詳細の支払方法・版を使う", async () => {
+    const f = await fixture("Editor");
+    f.edit(); f.change("旧入力");
+    f.responses.push(problem(409, "revision_conflict")); await f.submit();
+    f.owned = false;
+    f.extraMethods = [{ paymentMethodId: "new", ownerPersonId: "me" }];
+    f.data.paymentMethodId = "new"; f.data.revision = second; f.data.shopName = "最新";
+    await f.reload();
+    assert.equal(f.snapshot().shopName, "最新");
+    assert.equal(f.item("entry").disabled, true);
+    assert.equal(f.item("editReceipt").hidden, false);
+    assert.equal(f.item("deleteReceipt").hidden, false);
+    assert.equal(f.sends.length, 1);
+    f.edit(); f.change("新しい編集");
+    f.responses.push(new Response(null, { status: 204 })); await f.submit();
+    assert.equal(f.sends.length, 2);
+    assert.equal(f.sends[1].body.paymentMethodId, "new");
+    assert.equal(f.sends[1].body.revision, second);
 });
 test("既存レシート：競合明示再読込で404、参加確認失敗の再試行は一覧に戻るだけ", async () => {
     const f=await fixture();f.edit();f.change("破棄");f.responses.push(problem(409,"revision_conflict"));await f.submit();
