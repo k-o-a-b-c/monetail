@@ -2,6 +2,13 @@
 # Release ビルド、Node の playwright パッケージ、対応する Chromium、OpenSSL が必要。
 # ブラウザーとホストはローカルの一時DB・キーのみ使用する。
 set -euo pipefail
+# 独立した一時DB・本人で既存回帰と流用回帰を検証する。製品の本人別通信上限は変えない。
+if [[ $# -eq 0 ]]; then
+    bash "${BASH_SOURCE[0]}" registration
+    bash "${BASH_SOURCE[0]}" duplicates
+    exit 0
+fi
+[[ $# -eq 1 && ( "$1" == registration || "$1" == duplicates ) ]] || exit 2
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 api="$root/src/Monetail.Api/bin/Release/net11.0/Monetail.Api.dll"
 [[ -f "$api" ]] || { echo 'Build Monetail.Api in Release before this test.' >&2; exit 1; }
@@ -42,4 +49,4 @@ for i in {1..150}; do
 done
 curl -sf --noproxy '*' --cacert https.pem "$Passkeys__Origin/health" >/dev/null
 spki=$(openssl x509 -in https.pem -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
-node "$root/tests/Monetail.Api.Tests/browser-receipt-registration.mjs" "$work/invitation.log" "$spki"
+node "$root/tests/Monetail.Api.Tests/browser-receipt-registration.mjs" "$work/invitation.log" "$spki" "$1"

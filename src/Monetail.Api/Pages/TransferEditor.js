@@ -26,8 +26,10 @@ function protect(value) {
     else window.removeEventListener("beforeunload", warn);
 }
 function closeDialog() {
-    const dialog = id("deleteDialog");
-    if (dialog.open) dialog.close("cancel");
+    for (const dialog of [id("deleteDialog"), id("duplicateDialog")]) {
+        dialog.returnValue = "cancel";
+        if (dialog.open) dialog.close("cancel");
+    }
 }
 function render() {
     const canEdit = ready && editing() && !busy && !unknown;
@@ -38,6 +40,8 @@ function render() {
     id("saveTransfer").disabled = !input || !model.canWrite(masters, input) || rejected;
     const canAct = ready && !unknown && (mode === "view" || mode === "edit") && writable();
     id("editTransfer").hidden = !canAct || mode !== "view";
+    id("duplicateTransfer").hidden = !canAct || mode !== "edit";
+    id("duplicateTransfer").disabled = id("saveTransfer").disabled;
     id("deleteTransfer").hidden = !canAct;
     id("editTransfer").disabled = id("deleteTransfer").disabled = busy;
     id("reloadConflict").hidden = !ready || mode !== "stale" || !!unknown;
@@ -188,16 +192,21 @@ function validLocation(response) {
     if (!raw || raw.includes(",") || /[\s\\?#]/.test(raw)) return false;
     const url = new URL(raw, location.origin), parts = url.pathname.split("/");
     return url.origin === location.origin && !url.username && !url.password && parts.length === 5 &&
-        parts[1] === "ledgers" && http.sameId(parts[2], ledgerId) && parts[3] === "transfers" && http.isId(parts[4]);
+        parts[1] === "ledgers" && http.sameId(parts[2], ledgerId) && parts[3] === "transfers" && http.isId(parts[4]) &&
+        (!existing || !http.sameId(parts[4], transferId));
 }
-async function save(retry = false, remove = false) {
+async function save(action = "save") {
+    const retry = action === "retry";
+    const remove = action === "delete";
+    const duplicate = action === "duplicate";
     if (!ready || busy || composing || mode === "stopped" || mode === "stale" || retry !== !!unknown) return;
-    if (!retry && (remove ? id("deleteTransfer").hidden : id("saveTransfer").hidden || id("saveTransfer").disabled)) return;
-    const method = retry ? unknown.method : remove ? "DELETE" : existing ? "PUT" : "POST";
+    const button = id(remove ? "deleteTransfer" : duplicate ? "duplicateTransfer" : "saveTransfer");
+    if (!retry && (button.hidden || button.disabled)) return;
+    const method = retry ? unknown.method : remove ? "DELETE" : duplicate || !existing ? "POST" : "PUT";
     const input = retry ? unknown.body : remove ? undefined : fields.snapshot();
     if (!retry && !remove && (!input || !model.canWrite(masters,input))) return;
     const packet = retry ? unknown : {
-        method, path: remove ? target + "?revision=" + encodeURIComponent(saved.revision) : target,
+        method, path: remove ? target + "?revision=" + encodeURIComponent(saved.revision) : method === "POST" ? collection : target,
         body: method === "PUT" ? { ...input, revision: saved.revision } : input,
         month: remove ? returnMonth || saved.transactionAt.slice(0,7) : input.transactionAt.slice(0,7),
         key: crypto.randomUUID(), sent: false
@@ -238,7 +247,7 @@ async function save(retry = false, remove = false) {
             else say(stoppedMessage);
         } else if (error.status === 401) pause(error);
         else if ([401,403,404].includes(error.responseStatus ?? error.status)) {
-            if (existing && error.code === "not_found") missing = true;
+            if (method !== "POST" && error.code === "not_found") missing = true;
             busy = false; await start(false, prior + error.message);
         } else if (unknown) say("操作結果が不明です。入力を変更せず、同じ内容で再送してください。");
         else if (error.code === "invalid_input" || error.status === 413 || error.status === 415) {
@@ -256,13 +265,27 @@ id("editTransfer").addEventListener("click", () => {
     if (id("editTransfer").hidden || !ready || busy) return;
     mode = "edit"; render(); id("transactionAt").focus();
 });
+id("duplicateTransfer").addEventListener("click", () => {
+    const button = id("duplicateTransfer");
+    if (!ready || busy || button.hidden || button.disabled) return;
+    const input = fields.snapshot();
+    if (!input || !writable() || !model.canWrite(masters, input)) return;
+    id("duplicateSummary").textContent = input.transactionAt.replace("T", " ") + "　" + input.name + "　" +
+        input.amount.toLocaleString("ja-JP") + "円を別の振替として登録します。";
+    const dialog = id("duplicateDialog");
+    dialog.returnValue = "cancel";
+    dialog.showModal();
+});
+id("duplicateDialog").addEventListener("close", () => {
+    if (id("duplicateDialog").returnValue === "duplicate") void save("duplicate");
+});
 id("deleteTransfer").addEventListener("click", () => {
     if (id("deleteTransfer").hidden || !ready || busy) return;
     id("deleteSummary").textContent = saved.transactionAt.replace("T"," ") + "　" + saved.name + " を削除します。編集中の変更は保存されません。";
     id("deleteDialog").returnValue = "cancel"; id("deleteDialog").showModal();
 });
 id("deleteDialog").addEventListener("close", () => {
-    if (id("deleteDialog").returnValue === "delete") void save(false, true);
+    if (id("deleteDialog").returnValue === "delete") void save("delete");
 });
 id("reloadConflict").addEventListener("click", () => {
     if (id("reloadConflict").hidden || !ready || busy) return;
@@ -272,7 +295,7 @@ form.addEventListener("submit", e => { e.preventDefault(); void save(); });
 form.addEventListener("compositionstart", () => { composing = true; render(); });
 form.addEventListener("compositionend", () => { composing = false; changed(); });
 id("checkFields").addEventListener("click", () => form.reportValidity());
-id("retrySave").addEventListener("click", () => save(true));
+id("retrySave").addEventListener("click", () => save("retry"));
 id("reload").addEventListener("click", () => start());
 id("login").addEventListener("click", () => start(true));
 void start();

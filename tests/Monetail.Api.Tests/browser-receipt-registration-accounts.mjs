@@ -150,6 +150,7 @@ export async function verifyAccountBoundForms({ browser, page, origin, ledgerId,
         assert.equal(await guest.locator("#addGroup").isDisabled(), true);
         assert.equal(await guest.locator("#editReceipt").isVisible(), false);
         assert.equal(await guest.locator("#deleteReceipt").isVisible(), false);
+        assert.equal(await guest.locator("#duplicateReceipt").isVisible(), false);
         assert.deepEqual(guestWrites, []);
     } finally { await guest.close(); }
     console.log("本人固定：家計簿の選択・最終選択・作成・レシート計算/登録・招待参加の未送信とデータ維持、同一アカウントの招待参加を確認");

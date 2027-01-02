@@ -44,9 +44,19 @@ dialog::backdrop { overflow: hidden; }
 <button type="button" id="deleteTransfer" hidden>削除</button>
 <button type="button" id="reloadConflict" hidden>入力を破棄して再読込</button>
 <button type="button" id="checkFields" hidden>入力内容を確認</button>
+<button type="button" id="duplicateTransfer" hidden>流用登録</button>
 <button type="submit" id="saveTransfer" disabled>登録</button>
 <button type="button" id="retrySave" hidden>同じ内容で再送</button>
 </form>
+<dialog id="duplicateDialog" aria-labelledby="duplicateTitle" aria-describedby="duplicateSummary">
+<h2 id="duplicateTitle">別の振替として登録しますか？</h2>
+<p id="duplicateSummary"></p>
+<p>元の振替は更新されません。</p>
+<form method="dialog">
+<button value="cancel" autofocus>キャンセル</button>
+<button id="confirmDuplicate" value="duplicate">流用登録する</button>
+</form>
+</dialog>
 <dialog id="deleteDialog" aria-labelledby="deleteTitle">
 <h2 id="deleteTitle">この振替を削除しますか？</h2>
 <p id="deleteSummary"></p>

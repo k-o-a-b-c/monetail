@@ -55,8 +55,11 @@ function stopPreview() {
     draft = null;
 }
 function closeConfirmation() {
-    const dialog = id("deleteDialog");
-    if (existing && dialog.open) dialog.close("cancel");
+    if (!existing) return;
+    for (const dialog of [id("deleteDialog"), id("duplicateDialog")]) {
+        dialog.returnValue = "cancel";
+        if (dialog.open) dialog.close("cancel");
+    }
 }
 function lock() {
     const editable = ready && editing && !busy && !unknown && !conflict && !stale && !stopped;
@@ -73,6 +76,10 @@ function lock() {
         id("reloadConflict").disabled = busy;
     }
     id("saveReceipt").disabled = !editable || !draft || rejected || composing;
+    if (existing) {
+        id("duplicateReceipt").hidden = !editing || !writable || !!stopped || !!unknown || stale || conflict;
+        id("duplicateReceipt").disabled = id("saveReceipt").disabled;
+    }
     id("retrySave").hidden = !unknown || !ready || conflict;
     id("retrySave").disabled = busy;
 }
@@ -306,8 +313,8 @@ function needsAccessCheck(error) {
 function describe(error) {
     return error?.message || "通信を完了できませんでした。";
 }
-// previewは金額の計算だけ。更新版・既存子IDの照合と更新可否の確定はPUTが行う。
-function calculationBody(input) {
+// 新規作成と保存前計算は現在の入力だけを送り、既存の科目・明細IDを送らない。
+function createBody(input) {
     if (!existing) return input;
     return { ...input, groups: input.groups.map(({ groupId, details, ...group }) => ({
         ...group, details: details.map(({ detailId, ...detail }) => detail)
@@ -321,14 +328,14 @@ async function calculate(input, run) {
     id("retryPreview").hidden = true;
     id("previewTotal").textContent = "計算中…";
     try {
-        const response = await http.send(path + "/preview", calculationBody(input), { signal: active, expectedAuthUserId: owner });
+        const response = await http.send(path + "/preview", createBody(input), { signal: active, expectedAuthUserId: owner });
         if (response.status !== 200) throw await http.failure(response);
         const result = await http.json(response);
         if (!Number.isInteger(result.totalAmount) || result.totalAmount < -2147483648 || result.totalAmount > 2147483647)
             throw new Error("計算結果を確認できません。");
         if (!active.aborted && run === generation) {
             id("previewTotal").textContent = window.ReceiptFormFields.amount(result.totalAmount);
-            status(existing ? "変更後の合計を確認しました。保存する場合は［更新］を押してください。" : "合計を確認しました。登録する場合は［登録］を押してください。");
+            status(existing ? "現在の入力の合計を確認しました。" : "合計を確認しました。登録する場合は［登録］を押してください。");
         }
     } catch (error) {
         if (active.aborted || run !== generation || stopForSender(error)) return;
@@ -348,19 +355,26 @@ function validLocation(response) {
     const url = new URL(raw, location.origin);
     const parts = url.pathname.split("/");
     return url.origin === location.origin && !url.username && !url.password && parts.length === 5 &&
-        parts[1] === "ledgers" && http.sameId(parts[2], ledgerId) && parts[3] === "receipts" && http.isId(parts[4]);
+        parts[1] === "ledgers" && http.sameId(parts[2], ledgerId) && parts[3] === "receipts" && http.isId(parts[4]) &&
+        (!existing || !http.sameId(parts[4], receiptId));
 }
-async function save(retry, remove = false) {
+async function save(retry, action = existing ? "PUT" : "POST") {
     if (busy || !ready || composing || conflict || stale || stopped || retry !== !!unknown) return;
-    if (!retry && (remove ? !existing || !writable || id("deleteReceipt").hidden : id("saveReceipt").disabled)) return;
-    const method = retry ? unknown.method : remove ? "DELETE" : existing ? "PUT" : "POST";
+    const method = retry ? unknown.method : action;
+    const remove = method === "DELETE";
+    const create = method === "POST";
+    if (!retry) {
+        if (remove && (!existing || !writable || id("deleteReceipt").hidden)) return;
+        if (!remove && id("saveReceipt").disabled) return;
+        if (create && existing && (id("duplicateReceipt").hidden || id("duplicateReceipt").disabled)) return;
+    }
     const input = retry ? unknown.body : remove ? undefined : fields.snapshot();
     if (method !== "DELETE" && !input) return;
     const life = signal();
     let invalid;
     const packet = retry ? unknown : {
-        method, path: remove ? target + "?revision=" + encodeURIComponent(saved.revision) : target,
-        body: method === "PUT" ? { ...input, revision: saved.revision } : input,
+        method, path: create ? path : remove ? target + "?revision=" + encodeURIComponent(saved.revision) : target,
+        body: create ? createBody(input) : remove ? undefined : { ...input, revision: saved.revision },
         month: remove ? returnMonth || saved.transactionAt.slice(0, 7) : input.transactionAt.slice(0, 7),
         key: crypto.randomUUID(), sent: false
     };
@@ -368,13 +382,14 @@ async function save(retry, remove = false) {
     busy = true;
     stopPreview();
     lock();
-    status(retry ? "同じ内容で確認しています…" : remove ? "削除しています…" : existing ? "更新しています…" : "登録しています…");
+    status(retry ? "同じ内容で確認しています…" : remove ? "削除しています…" : create ? "登録しています…" : "更新しています…");
     try {
         const response = await http.send(packet.path, packet.body, {
             method, signal: life, expectedAuthUserId: owner, key: packet.key, beforeSend: () => { packet.sent = true; }
         });
-        if (response.status !== (existing ? 204 : 201)) throw await http.failure(response, true, existing, method === "PUT" ? packet.body.groups : null);
-        if ((!existing && !validLocation(response)) || (await response.arrayBuffer()).byteLength !== 0) throw new Error();
+        if (response.status !== (create ? 201 : 204))
+            throw await http.failure(response, true, !create, method === "PUT" ? packet.body.groups : null);
+        if ((create && !validLocation(response)) || (await response.arrayBuffer()).byteLength !== 0) throw new Error();
         if (life.aborted) return;
         attempted = unknown = null;
         ready = false;
@@ -416,7 +431,7 @@ async function save(retry, remove = false) {
                 "保存要求の内容が一致しません。この登録を終了し、一覧からやり直してください。");
         } else if (error.status === 401) pause(error);
         else if (needsAccessCheck(error)) {
-            if (existing && error.code === "not_found") {
+            if (!create && error.code === "not_found") {
                 missing = true;
                 if (retry) {
                     unknown = null;
@@ -439,7 +454,7 @@ async function save(retry, remove = false) {
                 const denied = rejected;
                 changed(false);
                 rejected = denied;
-                if (invalid) status((existing ? "更新" : "登録") + "できません。" + fields.showErrors(invalid));
+                if (invalid) status((create ? "登録" : "更新") + "できません。" + fields.showErrors(invalid));
                 lock();
             }
         }
@@ -462,6 +477,19 @@ if (existing) {
         discardRequested = true;
         return start();
     });
+    const duplicate = id("duplicateDialog");
+    id("duplicateReceipt").addEventListener("click", () => {
+        if (id("duplicateReceipt").hidden || id("duplicateReceipt").disabled) return;
+        const input = fields.snapshot();
+        if (!input) return;
+        id("duplicateSummary").textContent = input.transactionAt.replace("T", " ") + "　" + input.shopName +
+            " の現在の入力内容を別のレシートとして登録します。元のレシートは変更しません。";
+        duplicate.returnValue = "cancel";
+        duplicate.showModal();
+    });
+    duplicate.addEventListener("close", () => {
+        if (duplicate.returnValue === "duplicate") void save(false, "POST");
+    });
     const dialog = id("deleteDialog");
     id("deleteReceipt").addEventListener("click", () => {
         if (!ready || busy || !writable || unknown || stale || stopped || conflict) return;
@@ -471,7 +499,7 @@ if (existing) {
         dialog.showModal();
     });
     dialog.addEventListener("close", () => {
-        if (dialog.returnValue === "delete") void save(false, true);
+        if (dialog.returnValue === "delete") void save(false, "DELETE");
     });
 }
 form.addEventListener("submit", e => {

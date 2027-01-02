@@ -77,6 +77,7 @@ async function fixture(role = "Admin", existing = true) {
         retry:async()=>{await item("retrySave").fire();await tick();},
         reload:async()=>{await item("reloadConflict").fire();await tick();},
         restore:async()=>{life.abort();hide();life=new AbortController();await restore();},
+        duplicate:async(confirm)=>{item("duplicateTransfer").fire();if(item("duplicateDialog").open)item("duplicateDialog").close(confirm?"duplicate":"cancel");await tick();},
         remove:async(confirm)=>{item("deleteTransfer").fire();if(item("deleteDialog").open)item("deleteDialog").close(confirm?"delete":"cancel");await tick();}});
 }
 test("振替：新規の201空・Location、同一本人、保存月と選択一覧を確認する",async()=>{
@@ -170,4 +171,117 @@ test("振替：最新詳細の元・先を解決できないときはIDを代わ
     assert.equal(f.item("transferForm").hidden,true);assert.equal(f.item("reload").hidden,false);
     f.record.toPaymentMethodId="b";await f.item("reload").fire();
     assert.equal(f.draft().toPaymentMethodId,"b");assert.equal(f.item("transferForm").hidden,false);assert.equal(f.sends.length,0);
+});
+test("振替流用：現在の6入力を確認して新規POSTし、元版・元IDを送らず入力月へ戻る", async () => {
+    const f = await fixture("Editor");
+    const original = structuredClone(f.record);
+    assert.equal(f.item("duplicateTransfer").hidden, true);
+    f.edit();
+    const input = { transactionAt: "2027-05-02T04:23:01", name: "振替を流用", fromPaymentMethodId: "b",
+        toPaymentMethodId: "a", amount: 312, memo: "新規側だけ" };
+    f.change(input);
+    f.item("duplicateTransfer").fire();
+    assert.equal(f.item("duplicateDialog").open, true);
+    assert.match(f.item("duplicateSummary").textContent, /振替を流用/);
+    assert.equal(f.sends.length, 0);
+    f.item("duplicateDialog").close("cancel");
+    await tick();
+    assert.deepEqual(f.draft(), input);
+    assert.equal(f.sends.length, 0);
+    f.responses.push(new Response(null, {status: 201, headers: {Location: list + "/" + other}}));
+    await f.duplicate(true);
+    assert.deepEqual(f.sends.map(s => [s.url, s.method, s.body, s.actor]), [[list, "POST", input, "本人"]]);
+    assert.deepEqual(f.record, original);
+    assert.match(f.moves[0], /month=2027-05&view=transfers/);
+    await f.duplicate(true);
+    await f.submit();
+    assert.equal(f.sends.length, 1);
+});
+test("振替流用：未通知の降格は新しい両口座で作成を判定し、拒否後に判明した失権では停止", async () => {
+    for (const mine of [true, false]) {
+        const f = await fixture();
+        f.record.fromPaymentMethodId = "c"; // 元振替は他人の口座から本人の口座への振替。
+        await f.restore();
+        f.edit();
+        const from = mine ? "a" : "c";
+        f.change({ fromPaymentMethodId: from, toPaymentMethodId: "b" });
+        const reads = f.reads.length;
+        f.item("duplicateTransfer").fire();
+        assert.equal(f.item("duplicateDialog").open, true);
+        f.role = "Editor";
+        f.responses.push(mine ? new Response(null, {status: 201, headers: {Location: list + "/" + other}}) :
+            problem(403, "forbidden"));
+        f.item("duplicateDialog").close("duplicate");
+        await tick();
+        assert.deepEqual(f.sends.map(s => [s.method, s.url, s.body.fromPaymentMethodId, s.body.toPaymentMethodId]),
+            [["POST", list, from, "b"]]);
+        assert.equal(f.moves.length, mine ? 1 : 0);
+        if (mine) assert.deepEqual(f.reads.slice(reads), []);
+        else {
+            assert.equal(f.reads[reads], root);
+            assert.equal(f.item("duplicateTransfer").hidden, true);
+            await f.duplicate(true);
+            assert.equal(f.sends.length, 1);
+        }
+    }
+});
+test("振替流用：新規・閲覧・失権・競合・入力不備では流用を開始しない", async () => {
+    for (const role of ["Admin", "Editor", "Viewer"]) {
+        const f = await fixture(role, false);
+        await f.duplicate(true);
+        assert.equal(f.sends.length, 0);
+    }
+    const viewer = await fixture("Viewer");
+    viewer.edit();
+    await viewer.duplicate(true);
+    assert.equal(viewer.sends.length, 0);
+    const old = await fixture("Editor");
+    old.foreign = true;
+    await old.restore();
+    old.edit();
+    await old.duplicate(true);
+    assert.equal(old.sends.length, 0);
+    const f = await fixture("Editor");
+    f.edit();
+    f.change({toPaymentMethodId: "c"});
+    await f.duplicate(true);
+    assert.equal(f.sends.length, 0);
+    f.change({toPaymentMethodId: "b"});
+    f.responses.push(problem(409, "revision_conflict"));
+    await f.submit();
+    await f.duplicate(true);
+    assert.equal(f.sends.length, 1);
+});
+test("振替流用：元振替を指すLocationは採用せず、復帰後も固定POSTだけを明示再送する", async () => {
+    const f = await fixture();
+    f.edit();
+    f.change({name: "もう一件"});
+    f.responses.push(new Response(null, {status: 201, headers: {Location: target}}));
+    await f.duplicate(true);
+    assert.equal(f.moves.length, 0);
+    assert.equal(f.item("retrySave").hidden, false);
+    await f.restore();
+    await f.duplicate(true);
+    await f.submit();
+    assert.equal(f.sends.length, 1);
+    f.responses.push(new Response(null, {status: 201, headers: {Location: list + "/" + other}}));
+    await f.retry();
+    assert.equal(f.sends[1].method, "POST");
+    assert.equal(f.sends[1].url, list);
+    assert.deepEqual(f.sends[1], f.sends[0]);
+    assert.equal(f.moves.length, 1);
+});
+test("振替流用：POSTの404は元振替の消失ではなく参加確認。確認中に離脱した操作は再開しない", async () => {
+    const f = await fixture("Editor");
+    f.edit();
+    f.change({name: "維持"});
+    f.responses.push(problem(404, "not_found"));
+    await f.duplicate(true);
+    assert.equal(f.draft().name, "維持");
+    assert.equal(f.item("duplicateTransfer").hidden, false);
+    assert.equal(f.item("saveTransfer").disabled, false);
+    f.item("duplicateTransfer").fire();
+    await f.restore();
+    assert.equal(f.item("duplicateDialog").open, false);
+    assert.equal(f.sends.length, 1);
 });
