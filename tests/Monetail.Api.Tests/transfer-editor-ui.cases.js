@@ -197,6 +197,34 @@ test("振替流用：現在の6入力を確認して新規POSTし、元版・元
     await f.submit();
     assert.equal(f.sends.length, 1);
 });
+test("振替流用：未通知の降格は新しい両口座で作成を判定し、拒否後に判明した失権では停止", async () => {
+    for (const mine of [true, false]) {
+        const f = await fixture();
+        f.record.fromPaymentMethodId = "c"; // 元振替は他人の口座から本人の口座への振替。
+        await f.restore();
+        f.edit();
+        const from = mine ? "a" : "c";
+        f.change({ fromPaymentMethodId: from, toPaymentMethodId: "b" });
+        const reads = f.reads.length;
+        f.item("duplicateTransfer").fire();
+        assert.equal(f.item("duplicateDialog").open, true);
+        f.role = "Editor";
+        f.responses.push(mine ? new Response(null, {status: 201, headers: {Location: list + "/" + other}}) :
+            problem(403, "forbidden"));
+        f.item("duplicateDialog").close("duplicate");
+        await tick();
+        assert.deepEqual(f.sends.map(s => [s.method, s.url, s.body.fromPaymentMethodId, s.body.toPaymentMethodId]),
+            [["POST", list, from, "b"]]);
+        assert.equal(f.moves.length, mine ? 1 : 0);
+        if (mine) assert.deepEqual(f.reads.slice(reads), []);
+        else {
+            assert.equal(f.reads[reads], root);
+            assert.equal(f.item("duplicateTransfer").hidden, true);
+            await f.duplicate(true);
+            assert.equal(f.sends.length, 1);
+        }
+    }
+});
 test("振替流用：新規・閲覧・失権・競合・入力不備では流用を開始しない", async () => {
     for (const role of ["Admin", "Editor", "Viewer"]) {
         const f = await fixture(role, false);

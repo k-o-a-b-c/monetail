@@ -359,6 +359,34 @@ test("レシート全体の流用：変更なしでも可。取消では送ら�
     assert.deepEqual(f.data,original);
     assert.match(f.moves[0],/month=2027-02/);
 });
+test("レシート流用：画面が把握していない降格を先読みせず、新しい支払方法の作成結果に従う", async () => {
+    for (const mine of [true, false]) {
+        const f = await fixture();
+        f.owned = false;
+        f.extraMethods = [{ paymentMethodId: "mine", ownerPersonId: "me" }];
+        await f.restore(); // Adminとして他人の支払方法の元取引を開く。
+        f.edit();
+        const selected = mine ? "mine" : "old";
+        f.snapshot().paymentMethodId = f.item("paymentMethodId").value = selected;
+        f.change("別件");
+        const reads = f.reads.length;
+        f.item("duplicateReceipt").click();
+        assert.equal(f.item("duplicateDialog").open, true);
+        f.role = "Editor"; // 別端末で降格。画面にはまだ通知されていない。
+        f.responses.push(mine ? created() : problem(403, "forbidden"));
+        f.item("duplicateDialog").close("duplicate");
+        await flush();
+        assert.deepEqual(f.sends.map(s => [s.method, s.url, s.body.paymentMethodId]), [["POST", collection, selected]]);
+        assert.equal(f.moves.length, mine ? 1 : 0);
+        if (mine) assert.deepEqual(f.reads.slice(reads), []);
+        else {
+            assert.equal(f.reads[reads], "/ledgers/" + ledgerId);
+            assert.equal(f.item("duplicateReceipt").hidden, true);
+            await duplicate(f);
+            assert.equal(f.sends.length, 1);
+        }
+    }
+});
 test("レシート全体の流用：元IDを指す201は確定しない。未編集でも別件POSTは同一要求だけを再送する", async () => {
     const f = await fixture(); f.edit();
     f.responses.push(created(receiptId)); await duplicate(f);
