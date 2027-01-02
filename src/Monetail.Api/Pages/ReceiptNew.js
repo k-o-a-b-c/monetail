@@ -74,6 +74,13 @@ function pause(error) {
         "本人・家計簿・マスタを確認できません。入力は保持しています。再確認してください。");
 }
 
+function stopForSender(error) {
+    if (error.accountChanged) end("ログイン中のアカウントが変わったため、以前の入力を破棄しました。");
+    else if (error.accountUnconfirmed) pause(error);
+    else return false;
+    return true;
+}
+
 async function start(signIn = false) {
     if (ended || busy) return;
     const life = signal();
@@ -177,7 +184,7 @@ async function calculate(input, run) {
     id("retryPreview").hidden = true;
     id("previewTotal").textContent = "計算中…";
     try {
-        const response = await http.send(path + "/preview", input, { signal: active });
+        const response = await http.send(path + "/preview", input, { signal: active, expectedAuthUserId: owner });
         if (response.status !== 200) throw await http.failure(response);
         const result = await http.json(response);
         if (!Number.isInteger(result.totalAmount) || result.totalAmount < -2147483648 || result.totalAmount > 2147483647)
@@ -187,7 +194,7 @@ async function calculate(input, run) {
             status("合計を確認しました。登録する場合は［登録］を押してください。");
         }
     } catch (error) {
-        if (active.aborted || run !== generation) return;
+        if (active.aborted || run !== generation || stopForSender(error)) return;
         if (error.status === 401) { pause(error); return; }
         if (needsAccessCheck(error)) { await start(); return; }
         rejected = inputRejection(error);
@@ -219,19 +226,9 @@ async function save(retry) {
     lock();
     status(retry ? "同じ内容で確認しています…" : "登録しています…");
     try {
-        // 開いたまま別タブでログインを切り替えた場合、元の本人の入力を送らない。
-        let current;
-        try { current = await http.account(life); }
-        catch (error) {
-            if (!life.aborted) pause(error);
-            return;
-        }
-        if (life.aborted) return;
-        if (current.authUserId !== owner) {
-            end("ログイン中のアカウントが変わったため、以前の入力を破棄しました。");
-            return;
-        }
-        const response = await http.send(path, input, { signal: life, key: packet.key, beforeSend: () => { packet.sent = true; } });
+        const response = await http.send(path, input, {
+            signal: life, expectedAuthUserId: owner, key: packet.key, beforeSend: () => { packet.sent = true; }
+        });
         if (response.status !== 201) throw await http.failure(response, true);
         if (!validLocation(response) || (await response.arrayBuffer()).byteLength !== 0) throw new Error();
         if (life.aborted) return;
@@ -244,7 +241,7 @@ async function save(retry) {
         status("登録しました。保存月の一覧へ移動します。");
         location.replace("/records?ledgerId=" + encodeURIComponent(ledgerId) + "&month=" + input.transactionAt.slice(0, 7));
     } catch (error) {
-        if (life.aborted) return;
+        if (life.aborted || stopForSender(error)) return;
         if (packet.sent && (error.outcomeUnknown !== false && !error.status || error.status === 409))
             unknown = packet;
         if (error.code === "request_conflict") {

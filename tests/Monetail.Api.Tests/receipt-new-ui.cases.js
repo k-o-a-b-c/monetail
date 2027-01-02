@@ -19,7 +19,7 @@ function pending() {
 async function setup() {
     const calls = [], moves = [], elements = new Map(), timers = new Map();
     let nextTimer = 0, onChange, snapshot, life = new AbortController(), hide, restore;
-    const user = { id: accountId };
+    const user = { id: accountId, checks: [], reads: 0 };
     function element(id) {
         if (!elements.has(id)) elements.set(id, {
             hidden: false, disabled: false, value: "", handlers: {},
@@ -31,9 +31,11 @@ async function setup() {
     const http = {
         isId: value => /^[a-f0-9-]{36}$/.test(value),
         sameId: (a, b) => a === b,
-        account: async () => ({ authUserId: user.id }),
+        account: async () => { user.reads++; return { authUserId: user.id }; },
         get: async p => p.endsWith(ledger) ? { ledgerId: ledger, role: "Admin", myPersonId: null } : {},
         send(p, body, options) {
+            user.checks.push(options.expectedAuthUserId);
+            if (user.problem) throw user.problem;
             options.beforeSend?.();
             const wait = pending();
             calls.push({ path: p, body, key: options.key, wait });
@@ -250,4 +252,53 @@ test("Webレシート：未検証の401・403・404は参加を再確認し、�
             assert.deepEqual([f.calls[1].key, f.calls[1].body], [first.key, first.body]);
         }
     }
+});
+
+test("Webレシート：本人を照合できない計算・登録は送信せず、別人だけ入力を破棄", async () => {
+    for (const save of [false, true]) for (const accountChanged of [false, true]) {
+        const f = await setup();
+        f.edit("入力中");
+        f.user.problem = Object.assign(Error(), accountChanged ? {accountChanged} : {accountUnconfirmed: true});
+        if (save) await f.submit(); else f.runTimer();
+        await flush();
+        assert.deepEqual(f.user.checks, [accountId]);
+        assert.equal(f.user.reads, 1);
+        assert.equal(f.el("receiptForm").hidden, true);
+        assert.equal(f.el("retrySave").hidden, true);
+        await f.submit();
+        assert.equal(f.calls.length, 0);
+        if (accountChanged) {
+            assert.match(f.el("message").textContent, /入力を破棄/);
+            assert.equal(f.el("reload").hidden, true);
+        } else {
+            assert.equal(f.el("reload").hidden, false);
+            f.user.problem = null;
+            await f.el("reload").fire("click");
+            assert.equal(f.calls.length, 0);
+            assert.equal(f.el("saveReceipt").disabled, false);
+            await f.submit();
+            assert.equal(f.calls[0].body.shopName, "入力中");
+        }
+    }
+});
+test("Webレシート：結果不明の再送前に本人確認が失効しても、同一本人が明示再送するまで送らない", async () => {
+    const f = await setup();
+    f.edit("固定");
+    await f.submit();
+    const first = f.calls[0];
+    first.wait.reject(Error("応答喪失"));
+    await flush();
+    f.user.problem = Object.assign(Error(), {accountUnconfirmed: true, status: 401});
+    await f.el("retrySave").fire("click");
+    assert.deepEqual(f.user.checks, [accountId, accountId]);
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.el("login").hidden, false);
+    f.user.problem = null;
+    await f.el("login").fire("click");
+    assert.equal(f.el("saveReceipt").disabled, true);
+    assert.equal(f.el("retrySave").hidden, false);
+    assert.equal(f.calls.length, 1);
+    f.el("retrySave").fire("click");
+    await flush();
+    assert.deepEqual([f.calls[1].key, f.calls[1].body], [first.key, first.body]);
 });

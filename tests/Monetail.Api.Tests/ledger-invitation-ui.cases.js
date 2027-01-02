@@ -40,7 +40,7 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  async fetch(url,options={}){assert.equal(location.hash,'');assert.ok(!url.includes(token));calls.push({url,options});if(switchOnCall?.(url,calls))who=ledger;
  if(intercept){const result=await intercept(url,options,calls,storage);if(result!==undefined)return result;}
  if(url==='/auth/me')return reply(logged?200:401,{authUserId:who,displayName:'本人',isGlobalAdmin:false,expiresAtUtc:expiry,verifiedAtUtc:'2026-01-01T00:00:00Z'});
- if(url==='/auth/csrf')return reply(200,{token:'csrf'});
+ if(url==='/auth/csrf')return reply(200,{token:'csrf',authUserId:who});
  if(url.endsWith('/preview') && previewFail)throw Error('offline');
  if(url.endsWith('/preview') && invalidPreviewBody)return raw(null,preview,null);
  if(url.endsWith('/preview') && previewReply)return previewReply();
@@ -377,10 +377,10 @@ function pause(){
 }
 for(const route of [mePath,csrfPath]){
  for(const [name,body,media] of [
-  ['媒体',JSON.stringify(route===mePath?identity:{token:'csrf'}),'text/plain'],
-  ['BOM','\uFEFF'+JSON.stringify(route===mePath?identity:{token:'csrf'}),'application/json'],
-  ['重複',JSON.stringify(route===mePath?identity:{token:'csrf'}).slice(0,-1)+',"ext":{"x":1,"x":2}}','application/json'],
-  ['UTF-8',Buffer.concat([Buffer.from(JSON.stringify(route===mePath?identity:{token:'csrf'}).slice(0,-1)+',"ext":"'),Buffer.from([255]),Buffer.from('"}')]),'application/json']
+  ['媒体',JSON.stringify(route===mePath?identity:{token:'csrf',authUserId:account}),'text/plain'],
+  ['BOM','\uFEFF'+JSON.stringify(route===mePath?identity:{token:'csrf',authUserId:account}),'application/json'],
+  ['重複',JSON.stringify(route===mePath?identity:{token:'csrf',authUserId:account}).slice(0,-1)+',"ext":{"x":1,"x":2}}','application/json'],
+  ['UTF-8',Buffer.concat([Buffer.from(JSON.stringify(route===mePath?identity:{token:'csrf',authUserId:account}).slice(0,-1)+',"ext":"'),Buffer.from([255]),Buffer.from('"}')]),'application/json']
  ])test('招待ページだけは本人・CSRF成功JSONも厳密に受信:'+route+'/'+name,async()=>{
   const p=await page({intercept:url=>url===route?raw(body,200,media):undefined});
   assert.deepEqual(requestUrls(p),route===mePath?[mePath]:[mePath,csrfPath]);
@@ -404,6 +404,43 @@ for(const [name,received] of [
  assert.equal(p.el('accept').hidden,false);
  assert.equal(p.el('check').hidden,true);
  assert.equal(p.el('back').hidden,false);
+});
+test('招待の確認はCSRFの本人に一致する場合だけ進む',async()=>{
+ for(const result of [{token:'csrf'},{token:'csrf',authUserId:'invalid'},{token:'csrf',authUserId:ledger}]){
+  const p=await page({intercept:url=>url===csrfPath?validJson(result):undefined});
+  assert.equal(requestUrls(p).includes(previewPath),false);
+  assert.equal(requestUrls(p).includes(acceptPath),false);
+  assert.equal(p.el('preview').hidden,false);
+  assert.deepEqual(saved(p),{token});
+ }
+});
+test('新しい本人で招待を確認し直しても、再度明示するまでは参加しない',async()=>{
+ let active=false;
+ const p=await page({switchOnCall:url=>active&&url===csrfPath});
+ active=true;
+ await p.click('accept');
+ assert.equal(requestUrls(p).filter(url=>url===acceptPath).length,0);
+ assert.equal(requestUrls(p).filter(url=>url===previewPath).length,2);
+ assert.deepEqual(saved(p),{token});
+ assert.equal(p.el('accept').hidden,false);
+ await p.click('accept');
+ assert.equal(requestUrls(p).filter(url=>url===acceptPath).length,1);
+ assert.equal(p.storage.size,0);
+});
+test('結果不明の招待はCSRFの本人を照合できるまで再送しない',async()=>{
+ for(const [subject,changed] of [[undefined,false],[ledger,true]]){
+  const p=await page({hash:'',pending:true,checkReplies:[confirmed404],
+      intercept:url=>url===csrfPath?validJson({token:'csrf',authUserId:subject}):undefined});
+  await p.click('check');
+  assert.equal(requestUrls(p).includes(acceptPath),false);
+  if(changed){
+   assert.equal(p.storage.size,0);
+   assert.match(p.el('message').textContent,/異なるアカウント/);
+  }else{
+   assert.deepEqual(saved(p),currentPending);
+   assert.equal(p.el('check').hidden,false);
+  }
+ }
 });
 test('初回acceptの送信境界でのみ結果不明記録が確定し、送信途中は重複参加・戻る不可',async()=>{
  const wait=pause();
@@ -902,7 +939,7 @@ test('本人・CSRF・業務要求の期限は互いに独立し、業務のサ�
   assert.equal(signal.aborted,false);
   timers.push(timer);
   if(url!==mePath&&url!==csrfPath)return;
-  const json=JSON.stringify(url===mePath?identity:{token:'csrf'});
+  const json=JSON.stringify(url===mePath?identity:{token:'csrf',authUserId:account});
   return new Response(json,{headers:{'Content-Type':'application/json','Content-Encoding':'gzip','Content-Length':String(bodyLimit+1)}});
  }});
  await p.click('accept');

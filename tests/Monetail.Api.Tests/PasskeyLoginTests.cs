@@ -2,6 +2,9 @@ using System.Data.Common;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
@@ -20,6 +23,104 @@ namespace Monetail.Api.Tests;
 /// <summary>実署名・Identity・SQLite・Cookieでログインと失効の境界を検証する。</summary>
 public class PasskeyLoginTests
 {
+    [Fact]
+    public async Task StandardAntiforgeryValidationBindsTheTokenToTheAccountNotItsDisplayName()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var scope = app.Factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var csrf = services.GetRequiredService<IAntiforgery>();
+        var application = services.GetRequiredService<AuthApplication>();
+        var options = services.GetRequiredService<IOptions<AntiforgeryOptions>>().Value;
+
+        DefaultHttpContext Context(string accountId)
+        {
+            var http = new DefaultHttpContext { RequestServices = services };
+            http.Request.Scheme = "https";
+            http.User = new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(ClaimTypes.NameIdentifier, accountId),
+                new Claim(ClaimTypes.Name, "同じ表示名")], application.CookieScheme));
+            return http;
+        }
+
+        var original = AuthAccountId.ForStorage(Guid.NewGuid());
+        var issued = csrf.GetTokens(Context(original));
+        var calls = 0;
+        async Task<object?> Check(string accountId)
+        {
+            var http = Context(accountId);
+            http.Request.Method = HttpMethods.Post;
+            http.Request.Headers.Cookie = $"{options.Cookie.Name}={issued.CookieToken}";
+            http.Request.Headers[options.HeaderName!] = issued.RequestToken;
+            return await services.GetRequiredService<AuthRequestFilter>().InvokeForHostAsync(
+                new DefaultEndpointFilterInvocationContext(http),
+                _ => { calls++; return ValueTask.FromResult<object?>(Results.NoContent()); },
+                (_, failure) => failure);
+        }
+
+        var same = Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Check(original));
+        Assert.Equal(StatusCodes.Status204NoContent, same.StatusCode);
+        Assert.Equal(1, calls);
+        var other = Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Check(AuthAccountId.ForStorage(Guid.NewGuid())));
+        Assert.Equal(StatusCodes.Status400BadRequest, other.StatusCode);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task CsrfReturnsTheAccountFromThisRequestOnlyForAnAuthenticatedSession()
+    {
+        await using var app = await LoginTestApp.CreateAsync();
+        using var client = app.Client();
+
+        async Task<JsonElement> ReadCsrf()
+        {
+            using var response = await client.GetAsync("/auth/csrf");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.False(string.IsNullOrWhiteSpace(json.GetProperty("token").GetString()));
+            return json;
+        }
+
+        Assert.Equal("token", Assert.Single((await ReadCsrf()).EnumerateObject()).Name);
+        await app.LoginAsync(client);
+        var before = app.Database.Snapshot();
+        var me = await client.GetFromJsonAsync<JsonElement>("/auth/me");
+        var signedIn = await ReadCsrf();
+        var expected = me.GetProperty("authUserId").GetString();
+        Assert.Equal(app.UserId.ToLowerInvariant(), expected);
+        Assert.Equal(expected, signedIn.GetProperty("authUserId").GetString());
+        Assert.Equal(2, signedIn.EnumerateObject().Count());
+        Assert.Equal(before, app.Database.Snapshot());
+
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", signedIn.GetProperty("token").GetString());
+        using var logout = await client.PostAsync("/auth/logout", null);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal("token", Assert.Single((await ReadCsrf()).EnumerateObject()).Name);
+
+        // 同じブラウザーで通常のログインをやり直す。Cookieをコピーせず、前の画面の送信用トークンだけを残す。
+        var next = await app.AddAccountAsync();
+        var options = await app.BeginAsync(client);
+        using var login = await app.VerifyAsync(client, app.AssertionFor(options, next.UserId, next.CredentialId));
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        var nextCsrf = await ReadCsrf();
+        Assert.Equal(next.UserId.ToLowerInvariant(), nextCsrf.GetProperty("authUserId").GetString());
+        var beforeStaleForm = app.Database.Snapshot(app.Database.Tables());
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", signedIn.GetProperty("token").GetString());
+        using var staleLogout = await client.PostAsync("/auth/logout", null);
+        Assert.Equal(HttpStatusCode.BadRequest, staleLogout.StatusCode);
+        Assert.Equal(beforeStaleForm, app.Database.Snapshot(app.Database.Tables()));
+        var stillSignedIn = await client.GetFromJsonAsync<JsonElement>("/auth/me");
+        Assert.Equal(next.UserId.ToLowerInvariant(), stillSignedIn.GetProperty("authUserId").GetString());
+
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", nextCsrf.GetProperty("token").GetString());
+        using var currentLogout = await client.PostAsync("/auth/logout", null);
+        Assert.Equal(HttpStatusCode.NoContent, currentLogout.StatusCode);
+    }
+
     [Fact]
     public async Task CorruptEnabledAccountWithoutDisplayNameCannotEstablishASession()
     {

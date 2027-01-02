@@ -3,7 +3,7 @@
 const http = window.BusinessHttp;
 const el = id => document.getElementById(id);
 const monthPattern = /^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$/;
-let month;
+let month, endNotice;
 let busy = false, retry = null, actor, opened, pending, verifying = false;
 const notice = text => { el("notice").textContent = text; };
 const recordsUrl = (id, at) => "/records?" + new URLSearchParams({ ledgerId: id, month: at });
@@ -27,7 +27,8 @@ function release() {
     el("ledger-name").value = "";
     el("resend").hidden = el("sign-in").hidden = el("retry").hidden = true;
     el("ledger-name").disabled = el("create-ledger").disabled = verifying = false;
-    actor = opened = pending = retry = null;
+    el("new-create").hidden = true;
+    actor = opened = pending = retry = endNotice = null;
     notice("確認しています…");
     busy = false;
 }
@@ -153,19 +154,16 @@ async function create(signal, resend) {
     const name = window.AuthPasskeys.normalizeSavedText(el("ledger-name").value);
     if (!resend && (!name || name.length > 100)) { notice("家計簿名は1〜100文字で入力してください。"); return; }
     const op = pending ?? { key: crypto.randomUUID(), name };
-    let sent = false, confirmingIdentity = true;
+    let sent = false;
     el("ledger-name").disabled = el("create-ledger").disabled = true;
     try {
-        const current = await http.account(signal);
-        confirmingIdentity = false;
-        signal.throwIfAborted();
-        if (!http.sameId(current.authUserId, actor.authUserId)) {
-            release(); location.replace("/records"); return;
-        }
-        const response = await http.send("/ledgers", { name: op.name }, { signal, key: op.key, beforeSend: () => { sent = true; } });
+        const response = await http.send("/ledgers", { name: op.name }, {
+            signal, expectedAuthUserId: actor.authUserId, key: op.key, beforeSend: () => { sent = true; }
+        });
         if (response.status !== 201 && !(resend && response.status === 200)) throw await http.failure(response, true);
         const ledgers = list(await http.json(response));
         signal.throwIfAborted();
+        if (!ledgers.length) throw Error();
         if (response.status === 201) {
             const created = /^\/ledgers\/([^/?#]+)$/.exec(response.headers.get("Location") ?? "")?.[1];
             if (!http.isId(created) || !ledgers.some(row => http.sameId(row.ledgerId, created))) throw Error();
@@ -174,16 +172,27 @@ async function create(signal, resend) {
         location.replace("/records/ledgers");
     } catch (error) {
         if (signal.aborted) return;
-        if (confirmingIdentity || error.status === 401 || error.status === 403) {
-            verifying = true;
-            el("resend").hidden = true;
-            el("sign-in").hidden = error.status !== 401;
-            notice(error.status === 401 ? "ログインが失効しました。同じアカウントでログインし直してください。" : "本人の状態を確認できません。再試行してください。");
-            if (error.status !== 401) { retry = recover; el("retry").hidden = false; }
+        if (error.accountChanged) {
+            release();
+            location.replace("/records");
             return;
         }
-        const unknown = pending || sent && error.outcomeUnknown !== false;
-        if (unknown && ![404, 422].includes(error.status)) {
+        if (error.accountUnconfirmed || error.status === 401 || error.status === 403) {
+            pauseCreate(error);
+            return;
+        }
+        const notMember = error.status === 404 && error.code === "not_found";
+        if (sent && (resend && notMember || error.status === 422 && error.code === "request_conflict")) {
+            // 再送の拒否は元の作成の成否を確定しない。元の画面を新規送信に戻さない。
+            pending = null;
+            el("resend").hidden = true;
+            endNotice = resend
+                ? "元の家計簿作成の結果は不明です。" + (notMember ? "現在の参加を確認できないため、再試行を終了しました。" : "この要求の再試行を終了しました。")
+                : "作成要求の内容が一致しません。この要求を終了しました。";
+            await readAfterEnd(signal);
+            return;
+        }
+        if (pending || sent && (error.outcomeUnknown !== false || notMember)) {
             pending = op;
             notice("家計簿の作成結果を確認できません。同じ内容で再試行してください。");
         } else {
@@ -192,6 +201,29 @@ async function create(signal, resend) {
         }
         el("resend").hidden = !pending;
         el("ledger-name").disabled = el("create-ledger").disabled = !!pending;
+    }
+}
+async function readAfterEnd(signal) {
+    notice(endNotice);
+    try {
+        const rows = list(await http.get("/ledgers", signal));
+        signal.throwIfAborted();
+        el("choose").hidden = !rows.length;
+        el("new-create").hidden = !!rows.length;
+    } catch (error) {
+        if (!signal.aborted) pauseCreate(error);
+    }
+}
+function pauseCreate(error) {
+    verifying = true;
+    el("resend").hidden = true;
+    el("sign-in").hidden = error.status !== 401;
+    notice((endNotice ? endNotice + " " : "") + (error.status === 401
+        ? "ログインが失効しました。同じアカウントでログインし直してください。"
+        : "本人または所属を確認できません。再試行してください。"));
+    if (error.status !== 401) {
+        retry = recover;
+        el("retry").hidden = false;
     }
 }
 async function recover(signal, signIn = false) {
@@ -206,6 +238,7 @@ async function recover(signal, signIn = false) {
         }
         verifying = false;
         el("sign-in").hidden = true;
+        if (endNotice) return readAfterEnd(signal);
         el("ledger-name").disabled = el("create-ledger").disabled = !!pending;
         el("resend").hidden = !pending;
         notice("本人を確認しました。内容を確認してから操作してください。");
@@ -213,7 +246,7 @@ async function recover(signal, signIn = false) {
         if (signal.aborted) return;
         el("sign-in").hidden = error.status !== 401;
         if (error.status !== 401) { retry = recover; el("retry").hidden = false; }
-        notice("本人確認が完了していません。");
+        notice((endNotice ? endNotice + " " : "") + "本人確認が完了していません。");
     }
 }
 el("sign-in").addEventListener("click", () => { if (verifying) void run(s => recover(s, true)); });
@@ -222,7 +255,7 @@ el("month-form").addEventListener("submit", e => {
     if (!busy && opened && monthPattern.test(el("month").value))
         location.assign(recordsUrl(opened.ledgerId, el("month").value));
 });
-el("create-form").addEventListener("submit", e => { e.preventDefault(); if (!pending && !verifying) void run(s => create(s, false)); });
+el("create-form").addEventListener("submit", e => { e.preventDefault(); if (!pending && !verifying && !endNotice) void run(s => create(s, false)); });
 el("resend").addEventListener("click", () => { if (pending && !verifying) void run(s => create(s, true)); });
 el("retry").addEventListener("click", () => { if (retry) void run(retry); });
 const pageSignal = window.AuthPasskeys.pageLifetime(release, () => run(initialize));

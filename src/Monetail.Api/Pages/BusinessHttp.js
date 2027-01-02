@@ -94,8 +94,8 @@ const problemType = async (response, status) => (await readProblem(response, sta
 
 const json = response => readJson(response, "application/json");
 const account = signal => window.AuthPasskeys.readCurrentAccount(signal, json, request);
-const send = (path, body, { signal, key, beforeSend, method = "POST" }) =>
-    window.AuthPasskeys.sendWithCsrf(path, body, method, key, { signal, beforeSend, readSuccess: json, sendRequest: request });
+const send = (path, body, { signal, key, beforeSend, expectedAuthUserId, method = "POST" }) =>
+    window.AuthPasskeys.sendWithCsrf(path, body, method, key, { signal, beforeSend, expectedAuthUserId, readSuccess: json, sendRequest: request });
 
 async function failure(response, acceptsRequestConflict = false) {
     const { status } = response;

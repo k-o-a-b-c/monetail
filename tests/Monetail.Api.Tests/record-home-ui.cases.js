@@ -10,7 +10,7 @@ const self = "11111111-1111-4111-8111-111111111111";
 const receipt = { receiptId: self, transactionAt: "2027-01-02T12:00:00", shopName: "<店>", shopLocation: null,
     paymentMethodId: self, totalAmount: 0, memo: null, isProvisional: true };
 const flush = () => new Promise(setImmediate);
-async function home({ start = "/records", role = "Admin", last = true, count = 1, failList = false, individual = {}, opened = {} } = {}) {
+async function home({ start = "/records", role = "Admin", last = true, count = 1, failList = false, individual = {}, opened = {}, sendCreate, memberships, guardCreate } = {}) {
     const calls = [], moves = [], handlers = {}, elements = new Map();
     const row = { ledgerId, revision: self, role, name: "家計簿", myPersonId: null };
     const account = { authUserId: self };
@@ -20,14 +20,23 @@ async function home({ start = "/records", role = "Admin", last = true, count = 1
     const node = () => ({ hidden: false, children: [], append(...items) { this.children.push(...items); },
         replaceChildren(...items) { this.children = items; }, addEventListener(event, action) { this[event] = action; } });
     const el = key => { if (!elements.has(key)) elements.set(key, node()); return elements.get(key); };
+    const transportWindow = { AuthPasskeys: { isEmptyStoreFailure: async () => false } };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../src/Monetail.Api/Pages/BusinessHttp.js"), "utf8"),
+        { window: transportWindow, TextDecoder });
     const http = { async account() { calls.push("account"); return account; }, isId: v => [ledgerId, self].includes(v),
-        sameId: (a,b) => a === b, canonicalUuid: id => id, json: response => response.json(), failure: async r => Error(r.status),
-        async send(p) {
+        sameId: (a,b) => a === b, canonicalUuid: id => id, json: response => response.json(), failure: transportWindow.BusinessHttp.failure,
+        async send(p, body, options) {
+            if (p === "/ledgers") guardCreate?.(options.expectedAuthUserId);
             calls.push("POST " + p);
+            if (p === "/ledgers") {
+                options.beforeSend();
+                return sendCreate(body, options.key);
+            }
             return Response.json(p === "/ledgers/open-last" ? { ledger: last ? row : null } : {...row, ...opened});
         },
         async get(p) {
             calls.push("GET " + p);
+            if (p === "/ledgers" && memberships) return memberships();
             if (p === "/ledgers") return { orderRevision: self, ledgers: count ? [row] : [] };
             if (p.includes("receipts?month=")) {
                 if (failList) { failList = false; throw Error("一時失敗"); }
@@ -36,9 +45,10 @@ async function home({ start = "/records", role = "Admin", last = true, count = 1
             return {...row, ...individual};
         } };
     const lifetime = new AbortController();
-    vm.runInNewContext(homeScript, { window: { BusinessHttp: http, AuthPasskeys: { pageLifetime(hide, restore) {
+    vm.runInNewContext(homeScript, { window: { BusinessHttp: http, AuthPasskeys: { normalizeSavedText: value => value.trim(), signIn: async () => {},
+        pageLifetime(hide, restore) {
         Object.assign(handlers, { hide, restore }); return () => lifetime.signal;
-    } } }, document: { getElementById: el, createElement: node, createDocumentFragment: node }, location, URLSearchParams, URL,
+    } } }, document: { getElementById: el, createElement: node, createDocumentFragment: node }, location, URLSearchParams, URL, crypto,
         history: { replaceState(_a, _b, p) { setPath(p); } } });
     await flush();
     return { calls, moves, el, location, handlers };
@@ -81,6 +91,110 @@ test("保存後の月一覧失敗はGETだけを再試行。0円を欠測とせ�
     assert.deepEqual(cells.map(c => c.textContent), ["2027-01-02 12:00:00", "<店>", "", "0円", "", "仮登録"]);
 });
 
+
+const ledgerList = (member = true) => ({ orderRevision: self, ledgers: member
+    ? [{ ledgerId, revision: self, role: "Admin", name: "家計簿", myPersonId: null }] : [] });
+const denyCreate = (status, code, problemStatus = status) => Response.json({
+    type: "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#" + code,
+    title: "作成要求を拒否", status: problemStatus, detail: "作成要求を確認してください。"
+}, {status, headers: {"Content-Type": "application/problem+json"}});
+const unreachable = () => { throw Error("応答喪失"); };
+async function creation(steps, memberships, guardCreate) {
+    const writes = [];
+    const p = await home({start: "/records/ledgers/new", memberships, guardCreate, sendCreate(body, key) {
+        writes.push({ body: JSON.stringify(body), key });
+        return steps.shift()();
+    }});
+    p.el("ledger-name").value = "家計簿";
+    const submit = async () => { p.el("create-form").submit({preventDefault() {}}); await flush(); };
+    const resend = async () => { p.el("resend").click(); await flush(); };
+    return { ...p, writes, submit, resend };
+}
+test("家計簿作成：初回404・不正な再送404/422・空の再送200は元の要求を固定し、正しい非空一覧だけで完了", async () => {
+    const p = await creation([() => denyCreate(404, "not_found"), () => denyCreate(404, "not_found", 403),
+        () => denyCreate(422, "invalid_input"), () => Response.json(ledgerList(false)), () => Response.json(ledgerList())]);
+    await p.submit();
+    for (let i = 1; i <= 4; i++) {
+        assert.equal(p.el("resend").hidden, false);
+        assert.equal(p.el("ledger-name").disabled, true);
+        assert.deepEqual(p.moves, []);
+        await p.submit();
+        assert.equal(p.writes.length, i);
+        await p.resend();
+    }
+    assert.deepEqual(p.moves, ["/records/ledgers"]);
+    assert.ok(p.writes.every(r => r.key && r.key === p.writes[0].key && r.body === p.writes[0].body));
+});
+test("家計簿作成：正規の再送404・初回/再送422は読取専用で終了し、所属に応じた明示操作だけを提示", async () => {
+    for (const [resend, status, count] of [[true, 404, 1], [false, 422, 0], [true, 422, 0]]) {
+        const response = () => denyCreate(status, status === 404 ? "not_found" : "request_conflict");
+        const p = await creation(resend ? [unreachable, response] : [response], () => ledgerList(count));
+        await p.submit();
+        if (resend) await p.resend();
+        assert.equal(p.calls.at(-1), "GET /ledgers");
+        assert.equal(p.el("ledger-name").value, "家計簿");
+        assert.equal(p.el("ledger-name").disabled, true);
+        assert.equal(p.el("new-create").hidden, !!count);
+        assert.equal(p.el("choose").hidden, !count);
+        assert.equal(p.el("resend").hidden, true);
+        assert.equal(p.el("notice").textContent.includes("結果は不明"), resend);
+        await p.submit();
+        await p.resend();
+        assert.equal(p.writes.length, resend ? 2 : 1);
+        assert.deepEqual(p.moves, []);
+    }
+});
+test("家計簿作成：終端の所属確認が401なら同一本人の復帰後にGETだけをやり直し、元の成否を断定しない", async () => {
+    let reads = 0;
+    const p = await creation([unreachable, () => denyCreate(404, "not_found")], () => {
+        if (++reads === 1) throw Object.assign(Error(), {status: 401});
+        return ledgerList(false);
+    });
+    await p.submit();
+    await p.resend();
+    assert.equal(p.el("sign-in").hidden, false);
+    assert.match(p.el("notice").textContent, /元の家計簿作成の結果は不明/);
+    p.el("sign-in").click();
+    await flush();
+    assert.equal(reads, 2);
+    assert.equal(p.el("ledger-name").disabled, true);
+    assert.equal(p.el("new-create").hidden, false);
+    assert.equal(p.writes.length, 2);
+    assert.deepEqual(p.moves, []);
+});
+
+test("家計簿作成：作成と結果不明後の再送は本人を渡し、識別不能・本人変更を業務拒否と区別", async () => {
+    for (const replay of [false, true]) for (const changed of [false, true]) {
+        const ids = [];
+        let failure;
+        const p = await creation([unreachable, () => Response.json(ledgerList())], undefined, id => {
+            ids.push(id);
+            if (failure) throw failure;
+        });
+        if (replay) await p.submit();
+        failure = Object.assign(Error(), changed ? {accountChanged: true} : {accountUnconfirmed: true, status: 401});
+        if (replay) await p.resend(); else await p.submit();
+        assert.ok(ids.length === (replay ? 2 : 1) && ids.every(id => id === self));
+        assert.equal(p.calls.filter(c => c === "account").length, 1);
+        assert.equal(p.writes.length, replay ? 1 : 0);
+        if (changed) {
+            assert.deepEqual(p.moves, ["/records"]);
+            assert.equal(p.el("ledger-name").value, "");
+        } else {
+            assert.equal(p.el("sign-in").hidden, false);
+            failure = null;
+            p.el("sign-in").click();
+            await flush();
+            assert.equal(p.el("ledger-name").value, "家計簿");
+            assert.equal(p.el("resend").hidden, !replay);
+            assert.equal(p.writes.length, replay ? 1 : 0);
+            if (replay) {
+                await p.resend();
+                assert.deepEqual(p.writes[0], p.writes[1]);
+            }
+        }
+    }
+});
 
 test("業務の入力エラーは検証済みの明細別理由を返し、異常な拒否は確定結果にしない", async () => {
     const window = { AuthPasskeys: {} };

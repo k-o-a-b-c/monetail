@@ -63,7 +63,7 @@ Cookie専用経路はASP.NET CoreのCookie API応答に合わせ、401にも `WW
 
 ### CSRFトークン取得
 
-`GET /auth/csrf` は同一Originのブラウザー向け。操作用クエリと要求本文は不要。成功200ではCSRF Cookie `__Host-Monetail.Csrf` を必要に応じて設定し、必須・非nullの文字列 `token` をJSONで返す。ブラウザーは対応するCookieと `X-CSRF-TOKEN` ヘッダーを後続の要求に送る。Authorizationヘッダーがあれば403。
+`GET /auth/csrf` は同一Originのブラウザー向け。操作用クエリと要求本文は不要。成功200ではCSRF Cookie `__Host-Monetail.Csrf` を必要に応じて設定し、必須・非nullの文字列 `token` をJSONで返す。同じ要求でCookieセッションが検証済みなら、`GET /auth/me` と同じ小文字D形式の `authUserId` も返す。検証済みセッションがなければ `authUserId` は省略し、ログイン前と同じ `{"token":"…"}` 形式を保つ。ブラウザーは対応するCookieと `X-CSRF-TOKEN` ヘッダーを後続の要求に送る。Authorizationヘッダーがあれば403。
 
 ## 本文と入力
 

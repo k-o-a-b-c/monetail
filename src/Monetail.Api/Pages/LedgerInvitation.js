@@ -112,7 +112,7 @@ async function identify(signal) {
 
 async function previewForViewer(signal) {
     const response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/preview",
-        { token: state.token }, "POST", undefined, { signal, readSuccess, sendRequest: fetchInvitation });
+        { token: state.token }, "POST", undefined, { signal, expectedAuthUserId: viewer.authUserId, readSuccess, sendRequest: fetchInvitation });
     signal.throwIfAborted();
     if (response.status === 401) { redirectLogin(); return; }
     const code = await unavailable(response);
@@ -179,7 +179,7 @@ async function acceptRequest(signal, recovering) {
     let response;
     try {
         response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/accept", { token: state.token },
-            "POST", undefined, { signal, readSuccess, sendRequest: fetchInvitation, beforeSend() {
+            "POST", undefined, { signal, expectedAuthUserId: viewer.authUserId, readSuccess, sendRequest: fetchInvitation, beforeSend() {
                 signal.throwIfAborted();
                 if (!recovering) {
                     // CSRF取得後、実際のaccept送信直前にだけ記録する。記録不能なら送信しない。
@@ -193,6 +193,14 @@ async function acceptRequest(signal, recovering) {
     } catch (error) {
         signal.throwIfAborted();
         if (!state) return;
+        if (error.accountChanged) {
+            if (recovering) finish("元の操作と異なるアカウントです。元の操作を終了しました。");
+            else {
+                viewer = preview = null;
+                await initialRead(signal);
+            }
+            return;
+        }
         if (!sent && !recovering) {
             if (error.status === 401) redirectLogin();
             else confirm("参加要求を送信できませんでした。時間をおいてやり直してください。");

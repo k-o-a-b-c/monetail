@@ -31,7 +31,8 @@ tbody tr { border-block-start: 1px solid; }
 <section id="create" hidden><h2>最初の家計簿を作成</h2>
 <p>人物・科目・支払方法はWindows版で準備してください。</p>
 <form id="create-form"><label>家計簿名 <input id="ledger-name" required autocomplete="off"></label><button id="create-ledger">作成</button></form>
-<button id="resend" type="button" hidden>同じ内容で再試行</button></section>
+<button id="resend" type="button" hidden>同じ内容で再試行</button>
+<a id="new-create" href="/records/ledgers/new" hidden>新しい家計簿を作成</a></section>
 <section id="records" hidden><h2 id="ledger-title">レシート一覧</h2>
 <form id="month-form"><label>表示月 <input type="month" required min="0001-01" max="9999-12" id="month"></label><button>表示</button></form>
 <p><a id="receipt-new" hidden>レシートを登録</a></p>

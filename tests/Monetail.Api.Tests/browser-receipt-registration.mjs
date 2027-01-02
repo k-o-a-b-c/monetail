@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyAccountBoundForms } from "./browser-receipt-registration-accounts.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
@@ -16,12 +17,15 @@ const browser = await chromium.launch({
 try {
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("WebAuthn.enable");
-    await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
-        protocol: "ctap2", transport: "internal", hasResidentKey: true,
-        hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true
-    }});
+    async function attachAuthenticator(target) {
+        const cdp = await target.context().newCDPSession(target);
+        await cdp.send("WebAuthn.enable");
+        await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
+            protocol: "ctap2", transport: "internal", hasResidentKey: true,
+            hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true
+        }});
+    }
+    await attachAuthenticator(page);
     await page.goto(invitation);
     await page.locator("#display-name").fill("ブラウザー試験");
     await page.locator("#register").click();
@@ -128,6 +132,7 @@ try {
         assert.equal(writes.at(-1).shopName, name);
     }
     assert.equal(await page.locator("#rows tr").count(), 2);
+    await verifyAccountBoundForms({ browser, page, origin, ledgerId, month, paymentId, categoryId, attachAuthenticator });
     console.log("実Chromium・実API：ログイン、上限超過理由の表示と訂正、保存前合計、計算通信失敗後の明示登録、保存月一覧のGET再試行が成功");
 } finally {
     await browser.close();

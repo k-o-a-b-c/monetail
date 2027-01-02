@@ -198,7 +198,12 @@ public static class PasskeyWeb
         app.UseAuthorization();
         app.Use(AuthHttpBoundary.ValidateAuthAsync);
         app.MapGet("/auth/csrf", (HttpContext http, IAntiforgery csrf) =>
-            Results.Ok(new { token = csrf.GetAndStoreTokens(http).RequestToken })).AllowBrowser();
+        {
+            var token = csrf.GetAndStoreTokens(http).RequestToken;
+            return http.TryGetCurrentSession(out var current)
+                ? Results.Ok(new { token, authUserId = AuthAccountId.ForApi(current.Session.AuthUserId) })
+                : Results.Ok(new { token });
+        }).AllowBrowser();
         app.MapPasskeyEnrollment();
         if (mapDefaultEnrollmentPages) app.MapDefaultPasskeyEnrollmentPages();
         app.MapSelfRegistration();
