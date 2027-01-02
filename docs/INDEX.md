@@ -62,7 +62,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | DI | API・Windowsの依存関係と寿命の整理 | DI-1は既存APIの標準登録・同一Scoped DbContextと実HTTPホスト／テスト構成を点検。DI-2・DI-3は[WindowsのWindow単位の合成・解放](architecture/winui.md#接続と認証)を実装 |
 | A | 業務API・DBの確定仕様への適合と内部構造整理 | A-1〜A-13の各機能に続き、A-14で[HTTP・機能台帳](specs/api/README.md#3-機能別の実装状況契約参照先)と[DB](specs/db/implementation/business.md#更新版順序版の生成と照合)を横断照合。行属性と並び順のDB更新条件を分離した。Windows側の受信・送信前検証はW-1、実際の画面への接続は各W工程 |
 | W | Windows Client・Presentation・WinUIの確定仕様への適合 | 後続（同時変更が必要なAPI契約はAで同期） |
-| F | 集計・分析、データ点検、未決定機能 | F-1の年次科目別・収支・残高集計をAPI・WinUIへ接続。その他は後続 |
+| F | 集計・分析、データ点検、未決定機能 | F-1完了。次はF-2（データ点検）の対象・条件・取得契約を確定する |
 | B | Web業務画面 | Windows業務画面の後続 |
 | R | 横断品質確認・データ引継ぎ・配備・リリース準備 | 後続 |
 
@@ -138,7 +138,7 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 
 | 工程 | 作業範囲 |
 | --- | --- |
-| F-1 | 集計・分析（科目別・収支・残高・内訳）。確定済みの明細対象人物の一致・1人分の個別グループ表示額と期間参考額と残高集計の月末値・前年比の共通比較月・前年12月基準、行の差額と月別・前年比合計、収支の科目区分別税計算と期間合計、通常の科目別金額と全科目の計はDomainで先行実装。[年次科目別](specs/api/features/category-report.md)・[収支](specs/api/features/cash-flow.md)・[残高](specs/api/features/balance-report.md)は[Windowsの表](specs/winui/features/analytics.md#表示条件と年次集計表)まで接続。[科目別・収支の集計内訳](specs/winui/features/analytics.md#科目別収支の内訳表示)に対応し、残高の内訳は後続 |
+| F-1 | **完了**：集計・分析（科目別・収支・残高・内訳）。確定済みの明細対象人物の一致・1人分の個別グループ表示額と期間参考額と残高集計の月末値・前年比の共通比較月・前年12月基準、行の差額と月別・前年比合計、収支の科目区分別税計算と期間合計、通常の科目別金額と全科目の計はDomainで先行実装。[年次科目別](specs/api/features/category-report.md)・[収支](specs/api/features/cash-flow.md)・[残高](specs/api/features/balance-report.md)は[Windowsの表](specs/winui/features/analytics.md#表示条件と年次集計表)まで接続。[科目別の内訳](https://github.com/k-o-a-b-c/monetail/pull/586)と[収支の内訳](https://github.com/k-o-a-b-c/monetail/pull/588)に対応。[残高表](specs/winui/features/analytics.md#年次残高表dec-560)は参照のみ |
 | F-2 | データ点検画面。対象・条件・取得契約を確定後に実装 |
 | F-3 | ポイントの採用範囲・仕様を相談し、採用決定後に実装 |
 | B-1 | Web認証・管理・家計簿招待の確定画面仕様への適合と業務画面の設計 |

@@ -121,7 +121,6 @@ docs/specs/api/
 - [科目別集計内訳](features/category-report.md#科目別集計内訳)の人物条件、表示単位、参考額・0件時の表現を確定。
 - [年次残高集計](features/balance-report.md)は月別の対象範囲・当月と未来月の表示・金額の由来まで確定。個別の欠測理由とUSD換算は別途設計。
 - [収支集計内訳](features/cash-flow.md#収支集計内訳)は3区分の月別・年計を対象とし、科目別内訳の応答形式を共用。
-- 残高の内訳対象セルの範囲、内訳API・条件の受渡し・取得単位、画面への復帰は後続設計。旧版の観察は[比較資料](../../migration/feature-comparison.md)・[旧計算契約](../../legacy/calculation-contract.md#4-人別分類集計)を参照し、そのまま新版の確定契約とは扱わない。
 
 ### 共通契約の文書整理で維持する未確定事項
 
