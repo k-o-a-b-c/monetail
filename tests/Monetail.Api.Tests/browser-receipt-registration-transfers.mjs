@@ -20,7 +20,7 @@ async function addDestination(page, ledgerId, sourceId) {
     }, { ledgerId, sourceId });
 }
 
-export async function verifyTransfers({ page, origin, ledgerId, month, paymentId }) {
+export async function verifyTransfers({ page, origin, ledgerId, month, paymentId, duplicateOnly = false }) {
     const receiptList = origin + "/records?ledgerId=" + ledgerId + "&month=" + month;
     const list = "/ledgers/" + ledgerId + "/transfers";
     const isMonth = url => url.pathname === list && url.searchParams.get("month") === month;
@@ -74,6 +74,10 @@ export async function verifyTransfers({ page, origin, ledgerId, month, paymentId
         await page.waitForURL(isList);
         await row(page).waitFor();
         assert.match(await row(page).innerText(), /1,234\s*円/);
+        if (duplicateOnly) {
+            await verifyDuplicate({ page, origin, ledgerId, month, transfer: true });
+            return;
+        }
 
         // UIのGETとは別に、同じ本人・元タブから保存済みの値と更新版を照合する。
         const readStored = () => page.evaluate(async path => {
@@ -138,8 +142,6 @@ export async function verifyTransfers({ page, origin, ledgerId, month, paymentId
         assert.equal(await stale.locator("#amount").inputValue(), "4321");
         assert.equal(await stale.locator("#memo").inputValue(), "店頭入金");
         assert.equal(staleReads, 2);
-
-        await verifyDuplicate({ page, origin, ledgerId, month, transfer: true });
 
         const dialog = stale.locator("dialog[open]");
         await stale.locator("#deleteTransfer").click();
