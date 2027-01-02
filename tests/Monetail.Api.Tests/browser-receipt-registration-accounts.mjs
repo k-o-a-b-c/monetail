@@ -145,7 +145,9 @@ export async function verifyAccountBoundForms({ browser, page, origin, ledgerId,
         await guest.locator("#rows tr").first().getByRole("link").click();
         await guest.locator("#message").filter({ hasText: "閲覧のみ可能です" }).waitFor();
         assert.match(await guest.locator("#storedTotal").innerText(), /240\s*円/);
-        assert.equal(await guest.locator("#entry").isDisabled(), true);
+        assert.equal(await guest.locator("#entry").evaluate(fieldset => fieldset.disabled), true);
+        assert.equal(await guest.locator("#shopName").isDisabled(), true);
+        assert.equal(await guest.locator("#addGroup").isDisabled(), true);
         assert.equal(await guest.locator("#editReceipt").isVisible(), false);
         assert.equal(await guest.locator("#deleteReceipt").isVisible(), false);
         assert.deepEqual(guestWrites, []);
