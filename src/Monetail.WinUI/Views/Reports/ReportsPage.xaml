@@ -98,7 +98,7 @@
                 <ProgressRing IsActive="{x:Bind ViewModel.Breakdown.IsLoading, Mode=OneWay}" Visibility="{x:Bind ViewModel.Breakdown.IsLoading, Mode=OneWay, FallbackValue=Collapsed}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="内訳を取得中"/>
                 <TextBlock Text="該当する内訳はありません。" Visibility="{x:Bind ViewModel.Breakdown.IsEmpty, Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
-            <ListView x:Name="BreakdownList" Grid.Row="3" ItemsSource="{x:Bind ViewModel.Breakdown.Rows, Mode=OneWay}" HorizontalContentAlignment="Stretch" SelectionMode="Single" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="科目別集計の内訳" AutomationProperties.AutomationId="BreakdownList">
+            <ListView x:Name="BreakdownList" Grid.Row="3" ItemsSource="{x:Bind ViewModel.Breakdown.Rows, Mode=OneWay}" HorizontalContentAlignment="Stretch" SelectionMode="Single" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="集計の内訳" AutomationProperties.AutomationId="BreakdownList">
                 <ListView.Header>
                     <StackPanel x:Name="BreakdownColumns" Orientation="Horizontal" Padding="12,8" Spacing="12">
                         <TextBlock x:Name="BreakdownDateLabel" Text="日時" MinWidth="164"/>

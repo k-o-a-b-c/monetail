@@ -3,6 +3,8 @@ using Monetail.Windows.Authentication;
 
 namespace Monetail.Windows.Client.Transport;
 
+public enum CashFlowBreakdownKind { Income, Expense, Net }
+
 public sealed record CategoryBreakdownInfo(CategoryBreakdownRow[] Rows, string? NextCursor);
 public sealed record CategoryBreakdownRow(Guid ReceiptId, Guid GroupId, Guid CategoryId, DateTime TransactionAt,
     string ShopName, string? ShopLocation, Guid PaymentMethodId, Guid OwnerPersonId, string OwnerName,
@@ -16,6 +18,26 @@ public sealed partial class MonetailApiClient
         string? cursor, CancellationToken token = default)
     {
         var path = CategoryReportPath(ledgerId, "categories/breakdown", year, ownerPersonId, personIds, exactMatch, onePerson);
+        return ReadBreakdownAsync(ledgerId, path, year, ownerPersonId, month, categoryId, details, cursor, token);
+    }
+
+    public Task<CategoryBreakdownInfo> GetCashFlowBreakdownAsync(Guid ledgerId, int year, Guid? ownerPersonId,
+        CashFlowBreakdownKind kind, int? month, bool details, string? cursor, CancellationToken token = default)
+    {
+        var row = kind switch
+        {
+            CashFlowBreakdownKind.Income => "income",
+            CashFlowBreakdownKind.Expense => "expense",
+            CashFlowBreakdownKind.Net => "net",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        var path = ReportPath(ledgerId, "cash-flow/breakdown", year, ownerPersonId) + $"&kind={row}";
+        return ReadBreakdownAsync(ledgerId, path, year, ownerPersonId, month, null, details, cursor, token);
+    }
+
+    private Task<CategoryBreakdownInfo> ReadBreakdownAsync(Guid ledgerId, string path, int year, Guid? ownerPersonId,
+        int? month, Guid? categoryId, bool details, string? cursor, CancellationToken token)
+    {
         if (month is < 1 or > 12)
             throw new ArgumentOutOfRangeException(nameof(month));
         if (categoryId == Guid.Empty)

@@ -720,7 +720,8 @@ public partial class App
                 return PaymentMemosHandler is not null ? await PaymentMemosHandler(request, token) :
                     request.Method == HttpMethod.Get ? Json(new { paymentMemos = Array.Empty<object>() }) :
                     throw new InvalidOperationException("想定しない支払メモの書込です。");
-            if (path.EndsWith("/reports/cash-flow", StringComparison.Ordinal) && CashFlowHandler is not null)
+            if (CashFlowHandler is not null && (path.EndsWith("/reports/cash-flow", StringComparison.Ordinal) ||
+                path.EndsWith("/reports/cash-flow/breakdown", StringComparison.Ordinal)))
                 return await CashFlowHandler(request, token);
             if (path.EndsWith("/balances/estimates", StringComparison.Ordinal) && BalancesHandler is null)
                 return Json(new { date = TransferQueryValues(request.RequestUri!)["date"], estimates = Array.Empty<object>() });

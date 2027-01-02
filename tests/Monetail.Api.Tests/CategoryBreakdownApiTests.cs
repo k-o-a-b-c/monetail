@@ -9,11 +9,12 @@ namespace Monetail.Api.Tests;
 
 public sealed class CategoryBreakdownApiTests
 {
-    private static string Path(RecordApiFixture f) => $"/ledgers/{f.Ledger}/reports/categories/breakdown";
+    private static string Path(RecordApiFixture f, bool cashFlow = false) =>
+        $"/ledgers/{f.Ledger}/reports/{(cashFlow ? "cash-flow" : "categories")}/breakdown";
 
-    private static async Task<JsonObject> Read(RecordApiFixture f, string query = "", int expected = 200, HttpClient? client = null)
+    private static async Task<JsonObject> Read(RecordApiFixture f, string query = "", int expected = 200, HttpClient? client = null, bool cashFlow = false)
     {
-        using var response = await (client ?? f.Client).GetAsync(Path(f) + "?year=2026" + query);
+        using var response = await (client ?? f.Client).GetAsync(Path(f, cashFlow) + "?year=2026" + query);
         var body = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == expected, $"{response.StatusCode}: {body}");
         var result = JsonNode.Parse(body)!.AsObject();
@@ -30,6 +31,70 @@ public sealed class CategoryBreakdownApiTests
 
     private static JsonArray Rows(JsonObject page) => page["rows"]!.AsArray();
     private static string?[] Amounts(JsonObject page) => Rows(page).Select(r => (string?)r!["referenceAmount"]).ToArray();
+
+    [Fact]
+    public async Task CashFlowUsesCategoryKindForRefundsAndSelectedCellSignAfterTax()
+    {
+        await using var f = await RecordApiFixture.Create();
+        using var response = await f.Client.PostBusinessAsync($"/ledgers/{f.Ledger}/categories",
+            new { requestId = Guid.NewGuid(), name = "給与", incomeExpense = "Income", taxCategoryCode = "Standard" });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var categories = (await response.Content.ReadFromJsonAsync<JsonObject>())!["categories"]!.AsArray();
+        var incomeId = (string)categories.Single(c => (string?)c!["name"] == "給与")!["categoryId"]!;
+        var receipt = f.Input();
+        receipt["isProvisional"] = true;
+        var groups = receipt["groups"]!.AsArray();
+        var expense = groups[0]!;
+        expense["details"]![0]!["unitPrice"] = 5;
+        var income = expense.DeepClone();
+        income["categoryId"] = incomeId;
+        income["details"]![0]!["unitPrice"] = -15;
+        income["details"]![0]!["expenseType"] = "Excluded";
+        groups.Add(income);
+        await f.CreateReceipt(receipt);
+        receipt["requestId"] = Guid.NewGuid().ToString("D");
+        receipt["paymentMethodId"] = f.OtherPayment;
+        receipt["transactionAt"] = "2026-12-01T12:00:00";
+        expense["details"]![0]!["unitPrice"] = -5;
+        income["details"]![0]!["unitPrice"] = 15;
+        await f.CreateReceipt(receipt);
+        SeedTransferList(f, 1);
+        // 保存後に科目の有効期間が変わっても、収支表と同じ取引を対象にする。
+        f.App.Database.Execute($"UPDATE ledger_categories SET valid_to='2025-12-31' WHERE id='{DbUuid(incomeId)}'");
+        Task<JsonObject> Page(string q) => Read(f, q, cashFlow: true);
+        Assert.Equal(["-16", "17"], Amounts(await Page("&kind=income")));
+        Assert.Equal(["-6", "5"], Amounts(await Page("&kind=expense")));
+        // 差引は区分別に並べ直さず、新しいレシート順→レシート内の科目順。
+        Assert.Equal(["6", "-16", "-5", "17"], Amounts(await Page("&kind=net")));
+        var november = await Page($"&kind=net&month=11&ownerPersonId={f.Owner}&details=true");
+        Assert.Equal(["-5", "17"], Amounts(november));
+        Assert.All(Rows(november), row =>
+        {
+            Assert.True((bool?)row!["isProvisional"]);
+            Assert.NotNull(row["detailId"]);
+        });
+        Assert.Empty(Rows(await Page($"&kind=net&month=11&ownerPersonId={f.Other}")));
+    }
+
+    [Fact]
+    public async Task CashFlowAuthorizesBeforeValidatingKindAndDoesNotAcceptCategoryOnlyFilters()
+    {
+        await using var f = await RecordApiFixture.Create();
+        using var anonymous = f.App.Client();
+        using var unauthorized = await anonymous.GetAsync(Path(f, true));
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        foreach (var role in new[] { "Admin", "Editor", "Viewer" })
+        {
+            f.Role(role);
+            Assert.Empty(Rows(await Read(f, "&kind=net", cashFlow: true)));
+        }
+        foreach (var (q, field) in new[] { ("", "kind"), ("&kind=unknown", "kind"), ("&kind=net&kind=income", "kind"),
+            ("&kind=net&onePerson=false", "onePerson"), ("&kind=net&categoryId=x", "categoryId"), ("&kind=net&month=0", "month") })
+            Assert.Equal(field, InvalidInputAssertions.ReadField(await Read(f, q, 400, cashFlow: true)));
+        f.App.Database.Execute("DELETE FROM ledger_members");
+        using var denied = await f.Client.GetAsync(Path(f, true) + "?year=bad&kind=bad");
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
 
     [Fact]
     public async Task FiltersBeforeRoundingAndReturnsOnlyTheChosenRowAmount()
@@ -137,9 +202,20 @@ public sealed class CategoryBreakdownApiTests
         AssertInvalidCursor(await Read(f, cursor, 400));
         AssertInvalidCursor(await Read(f, q + cursor + "&month=11", 400));
         AssertInvalidCursor(await Read(f, q + cursor + $"&personIds={f.Owner}", 400));
+        var cashQuery = "&kind=net&details=true";
+        var cash = await Read(f, cashQuery, cashFlow: true);
+        Assert.Equal(100, Rows(cash).Count);
+        Assert.Equal(Amounts(page).Select(n => "-" + n), Amounts(cash));
+        var cashCursor = "&cursor=" + Uri.EscapeDataString((string)cash["nextCursor"]!);
+        AssertInvalidCursor(await Read(f, "&kind=expense&details=true" + cashCursor, 400, cashFlow: true));
+        AssertInvalidCursor(await Read(f, cashQuery + cursor, 400, cashFlow: true));
+        AssertInvalidCursor(await Read(f, q + cashCursor, 400));
         f.App.Database.Execute($"DELETE FROM ledger_receipt_details WHERE id='{DbUuid((string)tail["detailId"]!)}'");
         var last = await Read(f, $"&DETAILS=True&categoryId={f.Category.ToUpperInvariant()}" + cursor);
         Assert.Equal("品目100", (string?)Assert.Single(Rows(last))!["name"]);
+        var cashLast = await Read(f, cashQuery + cashCursor, cashFlow: true);
+        Assert.Equal("品目100", (string?)Assert.Single(Rows(cashLast))!["name"]);
+        Assert.Null(cashLast["nextCursor"]);
         Assert.Null(last["nextCursor"]);
         Assert.Null((await Read(f))["nextCursor"]);
     }

@@ -141,6 +141,17 @@ public sealed class CategoryReportAmountTests
     }
 
     [Fact]
+    public void DisplaySignIsAppliedAfterTaxAndBeforeTheInt64RangeCheck()
+    {
+        long Reversed(decimal amount, decimal? rate = null) => CategoryReportAmount.ForReceiptGroup(
+            TaxInclusionMode.Exclusive, TaxRoundingMode.Floor, [(amount, rate)], negate: true);
+
+        Assert.Equal(2L, Reversed(-1m, 10m));
+        Assert.Equal(long.MinValue, Reversed(-(decimal)long.MinValue));
+        Assert.Throws<OverflowException>(() => Reversed(long.MinValue));
+    }
+
+    [Fact]
     public void RangeDependsOnFinalPeriodTotalNotInputOrder()
     {
         Assert.Equal(0L, Total([]));
