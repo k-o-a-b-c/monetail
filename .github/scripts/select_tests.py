@@ -94,7 +94,7 @@ def selected_inputs(paths, *, strict=True):
                 result["docker"].add(path)
             continue
         # 独立したブラウザーCI自身で検証し、必須CIの入力指紋には含めない。
-        if path == ".github/workflows/authentication-browser.yml":
+        if path in {".github/workflows/authentication-browser.yml", ".github/workflows/web-receipt-browser.yml"}:
             continue
         # 未署名Windows製品パッケージは、配布資材・WinUI参照元を含む専用CIで実物を検証する。
         if path == "deploy/windows/check-storage.cs":

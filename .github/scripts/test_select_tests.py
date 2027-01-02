@@ -76,7 +76,11 @@ class SelectionTests(unittest.TestCase):
                 self.assert_flags(["src/Monetail.Authentication/" + path], "api", "docker")
 
     def test_browser_workflow_is_not_an_input_to_required_checks(self):
-        self.assertFalse(any(select([".github/workflows/authentication-browser.yml"]).values()))
+        for path in (".github/workflows/authentication-browser.yml", ".github/workflows/web-receipt-browser.yml"):
+            with self.subTest(path=path):
+                self.assertFalse(any(select([path]).values()))
+        with self.assertRaises(ValueError):
+            select([".github/workflows/unclassified-browser.yml"])
 
     def test_unsigned_windows_package_uses_its_dedicated_workflow(self):
         self.assert_flags(["deploy/windows/build-bundle.ps1", "deploy/windows/removed.py", ".github/workflows/windows-package.yml"])
