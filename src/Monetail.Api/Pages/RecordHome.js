@@ -41,7 +41,19 @@ async function run(action) {
     try { await action(signal); }
     catch (error) {
         if (signal.aborted) return;
+        if (error.accountChanged) {
+            release();
+            location.replace("/records/ledgers");
+            return;
+        }
         if (error.status === 401) { release(); location.replace("/auth/login"); return; }
+        if (error.accountUnconfirmed) {
+            release();
+            retry = () => location.replace("/records/ledgers");
+            el("retry").hidden = false;
+            notice("本人を確認できません。再試行して家計簿を選び直してください。");
+            return;
+        }
         if (error.status === 403 || error.status === 404) {
             visible(null);
             el("rows").replaceChildren();
@@ -54,7 +66,7 @@ async function run(action) {
     } finally { if (!signal.aborted) busy = false; }
 }
 async function readPost(path, signal) {
-    const response = await http.send(path, undefined, { signal });
+    const response = await http.send(path, undefined, { signal, expectedAuthUserId: actor.authUserId });
     if (response.status !== 200) throw await http.failure(response);
     return http.json(response);
 }

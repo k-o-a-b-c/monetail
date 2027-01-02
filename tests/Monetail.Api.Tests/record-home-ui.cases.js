@@ -10,7 +10,7 @@ const self = "11111111-1111-4111-8111-111111111111";
 const receipt = { receiptId: self, transactionAt: "2027-01-02T12:00:00", shopName: "<店>", shopLocation: null,
     paymentMethodId: self, totalAmount: 0, memo: null, isProvisional: true };
 const flush = () => new Promise(setImmediate);
-async function home({ start = "/records", role = "Admin", last = true, count = 1, failList = false, individual = {}, opened = {}, sendCreate, memberships, guardCreate } = {}) {
+async function home({ start = "/records", role = "Admin", last = true, count = 1, failList = false, individual = {}, opened = {}, sendCreate, memberships, guardCreate, guardOpen } = {}) {
     const calls = [], moves = [], handlers = {}, elements = new Map();
     const row = { ledgerId, revision: self, role, name: "家計簿", myPersonId: null };
     const account = { authUserId: self };
@@ -27,6 +27,7 @@ async function home({ start = "/records", role = "Admin", last = true, count = 1
         sameId: (a,b) => a === b, canonicalUuid: id => id, json: response => response.json(), failure: transportWindow.BusinessHttp.failure,
         async send(p, body, options) {
             if (p === "/ledgers") guardCreate?.(options.expectedAuthUserId);
+            else guardOpen?.(options.expectedAuthUserId);
             calls.push("POST " + p);
             if (p === "/ledgers") {
                 options.beforeSend();
@@ -70,6 +71,27 @@ test("最終選択がなければ所属一覧、所属なしなら作成画面�
     assert.ok(p.moves[0].startsWith("/records?ledgerId=" + ledgerId));
     const none = await home({ last: false, count: 0 });
     assert.deepEqual(none.moves, ["/records/ledgers/new"]);
+});
+test("明示選択と最終選択：別本人または確認失敗時はPOSTせず、旧選択で再開しない", async () => {
+    for (const last of [false, true]) for (const changed of [false, true]) {
+        const ids = [];
+        const p = await home({ start: last ? "/records" : "/records/ledgers", guardOpen(id) {
+            ids.push(id);
+            throw Object.assign(Error(), changed ? {accountChanged: true} : {accountUnconfirmed: true});
+        }});
+        if (!last) await p.el("ledger-list").children[0].children[0].click();
+        assert.deepEqual(ids, [self]);
+        assert.equal(p.el("ledger-list").children.length, 0);
+        assert.equal(p.el("ledgers").hidden, true);
+        if (!changed) {
+            assert.deepEqual(p.moves, []);
+            assert.equal(p.el("retry").hidden, false);
+            await p.el("retry").click();
+            await flush();
+        }
+        assert.deepEqual(p.moves, ["/records/ledgers"]);
+        assert.deepEqual(p.calls, last ? ["account"] : ["account", "GET /ledgers"]);
+    }
 });
 test("別の家計簿の返答を個別取得・明示選択の結果には採用しない", async () => {
     const record = await home({start: "/records?ledgerId=" + ledgerId, individual: {ledgerId: self}});

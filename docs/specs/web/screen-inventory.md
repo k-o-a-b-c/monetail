@@ -11,7 +11,7 @@
 | パスキー管理・本人再確認 | [パスキー管理](features/passkeys.md)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](features/admin-accounts.md) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
 | 家計簿招待の受領・参加確認 | [参加確認](features/ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
-| レシート登録・記録ホーム | [家計簿選択・月一覧・新規登録](features/receipt-entry.md) | RecordHome、ReceiptNew、ReceiptFormFields、BusinessHttp | ReceiptPreviewTests、receipt-new-ui.cases.js、record-home-ui.cases.js、browser-receipt-registration.mjs |
+| レシート登録・記録ホーム | [家計簿選択・月一覧・新規登録](features/receipt-entry.md) | RecordHome、ReceiptNew、ReceiptFormFields、BusinessHttp | ReceiptPreviewTests、receipt-new-ui.cases.js、record-home-ui.cases.js、browser-receipt-registration.mjs（家計簿選択・最終選択を含む本人照合） |
 
 認証画面のソースは [Monetail.Authentication/Pages](../../../src/Monetail.Authentication/Pages/)、家計簿招待・通常の業務画面は [Monetail.Api/Pages](../../../src/Monetail.Api/Pages/) に置く。上表は実装の存在を示すもので、確定仕様への全面適合を示さない。
 

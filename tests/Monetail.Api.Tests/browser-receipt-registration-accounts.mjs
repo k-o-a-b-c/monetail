@@ -35,7 +35,33 @@ export async function verifyAccountBoundForms({ browser, page, origin, ledgerId,
     }, path);
     const readMonth = () => read(page, collection + "?month=" + month);
     const beforeMonth = await readMonth();
+    // 最終選択とは別の家計簿を用意し、送信抑止後の最終選択は通常の画面から確認する。
+    const otherName = "選択の比較用";
+    await page.goto(origin + "/records/ledgers/new");
+    await page.locator("#ledger-name").fill(otherName);
+    await page.locator("#create-ledger").click();
+    await page.getByRole("button", { name: otherName, exact: true }).waitFor();
     const beforeLedgers = await read(page, "/ledgers");
+    const otherId = beforeLedgers.ledgers.find(row => row.name === otherName).ledgerId;
+    assert.notEqual(otherId, ledgerId);
+    for (const last of [false, true]) {
+        if (!last) {
+            await page.goto(origin + "/records/ledgers");
+            await page.getByRole("button", { name: otherName, exact: true }).waitFor();
+        }
+        await changedIdentity(page, last ? "/ledgers/open-last" : "/ledgers/" + otherId + "/open", async () => {
+            // どちらも本人変更時は旧画面を終了する。同じURLでも新しい文書への遷移を待つ。
+            const choosePage = page.waitForEvent("framenavigated", frame =>
+                frame === page.mainFrame() && new URL(frame.url()).pathname === "/records/ledgers");
+            if (last) await page.goto(origin + "/records", { waitUntil: "commit" });
+            else await page.getByRole("button", { name: otherName, exact: true }).click();
+            await choosePage;
+            await page.getByRole("button", { name: otherName, exact: true }).waitFor();
+        });
+        await page.goto(origin + "/records");
+        await page.locator("#receipt-new").waitFor();
+        assert.equal(new URL(page.url()).searchParams.get("ledgerId"), ledgerId, "元の最終選択を維持する");
+    }
     await page.goto(origin + "/records/ledgers/new");
     await page.locator("#ledger-name").fill("未送信の家計簿");
     await changedIdentity(page, "/ledgers", async () => {
@@ -111,5 +137,5 @@ export async function verifyAccountBoundForms({ browser, page, origin, ledgerId,
         await guest.locator("#message").filter({hasText:"家計簿に参加しました"}).waitFor();
         assert.ok((await read(guest, "/ledgers")).ledgers.some(row => row.ledgerId === ledgerId && row.role === "Viewer"));
     } finally { await guest.close(); }
-    console.log("本人固定：家計簿作成・レシート計算/登録・招待参加の未送信とデータ維持、同一アカウントの招待参加を確認");
+    console.log("本人固定：家計簿の選択・最終選択・作成・レシート計算/登録・招待参加の未送信とデータ維持、同一アカウントの招待参加を確認");
 }
