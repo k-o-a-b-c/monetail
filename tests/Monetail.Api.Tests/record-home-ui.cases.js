@@ -5,12 +5,21 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const homeScript = fs.readFileSync(path.join(__dirname, "../../src/Monetail.Api/Pages/RecordHome.js"), "utf8");
+const transferFields = fs.readFileSync(path.join(__dirname, "../../src/Monetail.Api/Pages/TransferFormFields.js"), "utf8");
 const ledgerId = "f8888888-8888-4888-8888-888888888888";
 const self = "11111111-1111-4111-8111-111111111111";
 const receipt = { receiptId: self, transactionAt: "2027-01-02T12:00:00", shopName: "<店>", shopLocation: null,
     paymentMethodId: self, totalAmount: 0, memo: null, isProvisional: true };
+const other = "22222222-2222-4222-8222-222222222222";
+const transfer = {transferId: self, transactionAt: receipt.transactionAt, name: "<預け入れ>",
+    fromPaymentMethodId: self, toPaymentMethodId: other, amount: 2147483647, memo: null};
+const period = {validFrom: null, validTo: null};
+const people = [{...period, personId: self, name: "太郎"}, {...period, personId: other, name: "花子"}];
+const paymentMethods = [{...period, paymentMethodId: self, ownerPersonId: self, name: "現金"},
+    {...period, paymentMethodId: other, ownerPersonId: other, name: "現金"}];
 const flush = () => new Promise(setImmediate);
-async function home({ start = "/records", role = "Admin", last = true, count = 1, failList = false, individual = {}, opened = {}, sendCreate, memberships, guardCreate, guardOpen } = {}) {
+async function home({ start = "/records", role = "Admin", last = true, count = 1, failList = false, individual = {}, opened = {}, sendCreate, memberships, guardCreate, guardOpen,
+    readTransfer = () => ({transfers: [transfer], nextCursor: null}) } = {}) {
     const calls = [], moves = [], handlers = {}, elements = new Map();
     const row = { ledgerId, revision: self, role, name: "家計簿", myPersonId: null };
     const account = { authUserId: self };
@@ -23,8 +32,8 @@ async function home({ start = "/records", role = "Admin", last = true, count = 1
     const transportWindow = { AuthPasskeys: { isEmptyStoreFailure: async () => false } };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../src/Monetail.Api/Pages/BusinessHttp.js"), "utf8"),
         { window: transportWindow, TextDecoder });
-    const http = { async account() { calls.push("account"); return account; }, isId: v => [ledgerId, self].includes(v),
-        sameId: (a,b) => a === b, canonicalUuid: id => id, json: response => response.json(), failure: transportWindow.BusinessHttp.failure,
+    const http = { async account() { calls.push("account"); return account; }, isId: transportWindow.BusinessHttp.isId,
+        sameId: transportWindow.BusinessHttp.sameId, canonicalUuid: transportWindow.BusinessHttp.canonicalUuid, json: response => response.json(), failure: transportWindow.BusinessHttp.failure,
         async send(p, body, options) {
             if (p === "/ledgers") guardCreate?.(options.expectedAuthUserId);
             else guardOpen?.(options.expectedAuthUserId);
@@ -39,6 +48,9 @@ async function home({ start = "/records", role = "Admin", last = true, count = 1
             calls.push("GET " + p);
             if (p === "/ledgers" && memberships) return memberships();
             if (p === "/ledgers") return { orderRevision: self, ledgers: count ? [row] : [] };
+            if (p.endsWith("/people")) return {people};
+            if (p.endsWith("/payment-methods")) return {paymentMethods};
+            if (p.includes("transfers?month=")) return readTransfer();
             if (p.includes("receipts?month=")) {
                 if (failList) { failList = false; throw Error("一時失敗"); }
                 return { receipts: p.endsWith("2027-01") ? [receipt] : [], nextCursor: null };
@@ -46,11 +58,13 @@ async function home({ start = "/records", role = "Admin", last = true, count = 1
             return {...row, ...individual};
         } };
     const lifetime = new AbortController();
-    vm.runInNewContext(homeScript, { window: { BusinessHttp: http, AuthPasskeys: { normalizeSavedText: value => value.trim(), signIn: async () => {},
+    const context = vm.createContext({ window: { BusinessHttp: http, AuthPasskeys: { normalizeSavedText: value => value.trim(), signIn: async () => {},
         pageLifetime(hide, restore) {
         Object.assign(handlers, { hide, restore }); return () => lifetime.signal;
     } } }, document: { getElementById: el, createElement: node, createDocumentFragment: node }, location, URLSearchParams, URL, crypto,
         history: { replaceState(_a, _b, p) { setPath(p); } } });
+    vm.runInContext(transferFields, context);
+    vm.runInContext(homeScript, context);
     await flush();
     return { calls, moves, el, location, handlers };
 }
@@ -264,5 +278,57 @@ test("本人・権限を確認できない計算応答と通常の通信失敗�
             signal: new AbortController().signal, beforeSend() {sent = true;}
         }), error => error.responseStatus === 403 && !error.status && (before || error.outcomeUnknown === true));
         assert.equal(sent, !before);
+    }
+});
+
+test("振替への切替は同月の振替だけを取得し、本人名省略・他者名付きの6列から詳細へ進む", async () => {
+    const start = "/records?ledgerId=" + ledgerId + "&month=2027-01";
+    const receipts = await home({start});
+    assert.equal(receipts.el("transfer-list-link").href, start + "&view=transfers");
+    assert.ok(!receipts.calls.some(c => /transfers|people|payment-methods/.test(c)));
+    const p = await home({start: receipts.el("transfer-list-link").href, role: "Editor", individual: {myPersonId: self}});
+    assert.deepEqual(p.calls, ["account", "GET /ledgers/" + ledgerId, ...["transfers?month=2027-01", "people", "payment-methods"]
+        .map(path => "GET /ledgers/" + ledgerId + "/" + path)]);
+    assert.equal(p.el("receipt-list-link").href, start);
+    assert.equal(p.el("receipt-new").hidden, true);
+    assert.equal(p.el("transfer-new").hidden, false);
+    assert.equal(p.el("transfer-new").href, "/transfers/new?ledgerId=" + ledgerId + "&month=2027-01");
+    const cells = p.el("rows").children[0].children[0].children;
+    assert.equal(cells[0].children[0].href, "/transfers/detail?" + new URLSearchParams({ledgerId, transferId: self, month: "2027-01"}));
+    assert.equal(cells[0].children[0].textContent, "2027-01-02 12:00:00");
+    assert.deepEqual(cells.slice(1).map(c => c.textContent), ["<預け入れ>", "現金", "（花子）現金", "2,147,483,647円", ""]);
+    p.el("month").value = "2027-02";
+    p.el("month-form").submit({preventDefault() {}});
+    assert.deepEqual(p.moves, ["/records?ledgerId=" + ledgerId + "&month=2027-02&view=transfers"]);
+});
+
+test("振替の月GETが失敗してもGETのみ再試行し、空月にはマスタ取得なしで権限別に登録入口を出す", async () => {
+    for (const role of ["Admin", "Editor", "Viewer"]) {
+        let attempts = 0;
+        const p = await home({start: "/records?ledgerId=" + ledgerId + "&month=2027-01&view=transfers", role,
+            readTransfer() {
+                if (attempts++ === 0) throw Error("一時失敗");
+                return {transfers: [], nextCursor: null};
+            }});
+        assert.equal(p.el("retry").hidden, false);
+        const before = p.calls.length;
+        p.el("retry").click();
+        await flush();
+        assert.deepEqual(p.calls.slice(before), ["GET /ledgers/" + ledgerId + "/transfers?month=2027-01"]);
+        assert.equal(p.el("transfer-new").hidden, role !== "Admin");
+        assert.equal(p.el("rows-container").hidden, true);
+        assert.equal(p.el("notice").textContent, "この月の振替はありません。");
+        assert.ok(!p.calls.some(c => /receipts|people|payment-methods|POST/.test(c)));
+    }
+});
+
+test("振替の想定外の月・重複行・未解決の支払方法を含む応答で一部だけを掲載しない", async () => {
+    for (const rows of [[transfer, transfer], [{...transfer, transactionAt: "2027-02-02T12:00:00"}],
+            [{...transfer, toPaymentMethodId: ledgerId}]]) {
+        const p = await home({start: "/records?ledgerId=" + ledgerId + "&month=2027-01&view=transfers",
+            readTransfer: () => ({transfers: rows, nextCursor: null})});
+        assert.equal(p.el("retry").hidden, false);
+        assert.equal(p.el("rows-container").hidden, true);
+        assert.equal(p.el("rows").children.length, 0);
     }
 });

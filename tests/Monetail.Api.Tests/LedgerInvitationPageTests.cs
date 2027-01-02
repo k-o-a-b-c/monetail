@@ -14,6 +14,10 @@ public sealed class LedgerInvitationPageTests
     [InlineData("/business-http.js", "text/javascript")]
     [InlineData("/records/home.js", "text/javascript")]
     [InlineData("/receipt-new.js", "text/javascript")]
+    [InlineData("/transfers/new", "text/html")]
+    [InlineData("/transfers/detail", "text/html")]
+    [InlineData("/transfer-editor.js", "text/javascript")]
+    [InlineData("/transfer-form-fields.js", "text/javascript")]
     [InlineData("/receipt-form-fields.js", "text/javascript")]
     public async Task PageIsAnonymousButMaintainsFixedHttpsAndSecurityHeaders(string path, string mediaType)
     {

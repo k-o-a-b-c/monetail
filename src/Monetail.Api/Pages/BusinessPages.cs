@@ -19,6 +19,10 @@ internal static class BusinessPages
         Map("/business-http.js", "BusinessHttp.js", "text/javascript");
         Map("/receipt-new.js", "ReceiptNew.js", "text/javascript");
         Map("/receipt-form-fields.js", "ReceiptFormFields.js", "text/javascript");
+        Map("/transfers/new", "TransferEditor.html", "text/html");
+        Map("/transfers/detail", "TransferEditor.html", "text/html");
+        Map("/transfer-editor.js", "TransferEditor.js", "text/javascript");
+        Map("/transfer-form-fields.js", "TransferFormFields.js", "text/javascript");
     }
 
     private static string Read(string file)

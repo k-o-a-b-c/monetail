@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>振替の登録 | Monetail</title>
+<style>
+:root { color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif; }
+body { max-width: 40rem; margin: 1rem auto; padding: 0 1rem; overflow-wrap: anywhere; }
+fieldset { min-inline-size: 0; padding: .75rem; }
+label { display: grid; gap: .2rem; margin: .5rem 0; }
+input, select, button { font: inherit; box-sizing: border-box; min-width: 0; padding: .4rem; }
+button { margin: .3rem .3rem .3rem 0; padding: .55rem; }
+#message { white-space: pre-line; }
+dialog:modal, dialog::backdrop { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; }
+@media (pointer: coarse) { input, select, button { min-height: 3rem; } }
+[hidden] { display: none !important; }
+</style>
+<script src="/auth/passkey-client.js" defer></script>
+<script src="/business-http.js" defer></script>
+<script src="/transfer-form-fields.js" defer></script>
+<script src="/transfer-editor.js" defer></script>
+</head>
+<body><main>
+<p><a id="back" href="/records">振替一覧に戻る</a></p>
+<h1 id="transferTitle">振替の登録</h1>
+<p id="message" role="status">家計簿を確認しています…</p>
+<button type="button" id="reload" hidden>再確認</button>
+<button type="button" id="login" hidden>同じアカウントでログイン</button>
+<noscript>振替を表示・操作するにはJavaScriptが必要です。</noscript>
+<form id="transferForm" aria-labelledby="transferTitle" method="post" autocomplete="off" hidden>
+<fieldset id="entry" disabled><legend>振替</legend>
+<label>取引日時<input id="transactionAt" type="datetime-local" step="1" min="0001-01-01T00:00" max="9999-12-31T23:59:59" required></label>
+<label>振替名<input id="name" required></label>
+<label>振替元<select id="fromPaymentMethodId" required></select></label>
+<label>振替先<select id="toPaymentMethodId" aria-describedby="transferPairError" required></select></label>
+<span id="transferPairError" hidden>振替元と振替先は異なる支払方法を選択してください。</span>
+<label>金額（円）<input id="amount" type="number" min="1" max="2147483647" step="1" required></label>
+<label>メモ（任意）<input id="memo"></label>
+</fieldset>
+<button type="button" id="editTransfer" hidden>編集</button>
+<button type="button" id="deleteTransfer" hidden>削除</button>
+<button type="button" id="reloadConflict" hidden>入力を破棄して再読込</button>
+<button type="button" id="checkFields" hidden>入力内容を確認</button>
+<button type="submit" id="saveTransfer" disabled>登録</button>
+<button type="button" id="retrySave" hidden>同じ内容で再送</button>
+</form>
+<dialog id="deleteDialog" aria-labelledby="deleteTitle">
+<h2 id="deleteTitle">この振替を削除しますか？</h2>
+<p id="deleteSummary"></p>
+<form method="dialog">
+<button value="cancel" autofocus>キャンセル</button>
+<button id="confirmDelete" value="delete">削除する</button>
+</form>
+</dialog>
+</main></body>
+</html>
