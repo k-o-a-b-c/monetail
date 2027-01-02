@@ -12,6 +12,7 @@ public partial class App
 {
     private async Task CheckDataInspection()
     {
+        TraceInvocation("data-inspection: start");
         using var fixture = new SyntheticConnection(saved: true) { HasPreviousLedger = true };
         var master = new ReceiptRecoveryServer(fixture);
         var masters = master.Payments;
@@ -80,10 +81,13 @@ public partial class App
         var home = Find<RadioButton>(root, "ReceiptAllPeriods");
         home.IsChecked = true;
         await Wait(() => window!.ReceiptHomeReady && window.TransferHomeReady);
+        TraceInvocation("data-inspection: opening");
         await InvokeAsync(() => Find<Button>(root, "DataInspectionButton"));
+        TraceInvocation("data-inspection: open invoked");
         InspectionPage? Page() => (root.FindName("WorkspaceHost") as Frame)?.Content as InspectionPage;
         ListView List() => Find<ListView>(root, "InspectionList");
         await Wait(() => Page()?.ViewModel is { IsLoading: false } && List().Items.Count == 100 && List().ContainerFromIndex(0) is ListViewItem);
+        TraceInvocation("data-inspection: first page visible");
         Check(reads.SequenceEqual(new[] { (true, (string?)null) }) &&
             List().Items[0] is ReceiptInspectionItem { Reasons: "仮登録・対象人物0人" } &&
             List().Items[1] is ReceiptInspectionItem { Reasons: "仮登録" } &&
@@ -91,6 +95,7 @@ public partial class App
             "記録画面から全期間のレシート点検100件を取得し、重複理由を1行に表示。末尾は明示追加方式");
         await InvokeAsync(() => Find<Button>(root, "InspectionMore"));
         await Wait(() => Page()?.ViewModel is { CanRetry: true, IsLoading: false });
+        TraceInvocation("data-inspection: continuation failed");
         failNext = false;
         await InvokeAsync(() => Find<Button>(root, "InspectionRetry"));
         await Wait(() => List().Items.Count == 101 && Page()?.ViewModel is { IsLoading: false });
@@ -109,6 +114,7 @@ public partial class App
             Find<Button>(root, "InspectionOpenRetry").Visibility == Visibility.Visible);
         Check(receiptDetailFailures == 1 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == receiptPermissionReads + 1,
             "レシート詳細404の参加再確認失敗では古い一覧を消去して対象取得の再試行を残す");
+        TraceInvocation("data-inspection: receipt detail failed");
         failReceiptDetail = false;
         fixture.LedgerPermissionFailure = null;
         await InvokeAsync(() => Find<Button>(root, "InspectionOpenRetry"));
@@ -118,6 +124,7 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "ReceiptBack"));
         await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Receipts, IsLoading: false } && List().Items.Count == 100);
         Check(master.Details == 1 && reads.Count == 4 && reads[^1] == (true, (string?)null), "レシートの既存編集から戻ると点検を先頭から再取得");
+        TraceInvocation("data-inspection: receipt detail returned");
         var selector = Find<SelectorBar>(root, "InspectionSelector");
         selector.SelectedItem = selector.Items[1];
         await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Balances, IsLoading: false } && List().Items.Count == 1 && List().ContainerFromIndex(0) is ListViewItem);
@@ -136,6 +143,7 @@ public partial class App
             Find<Button>(root, "InspectionOpenRetry").Visibility == Visibility.Visible);
         Check(balanceDetailReads == 1 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissionReads + 1,
             "残高詳細404に伴う参加再確認失敗では旧一覧を消去して対象取得の再試行を残す");
+        TraceInvocation("data-inspection: balance detail failed");
         failBalanceDetail = false;
         fixture.LedgerPermissionFailure = null;
         await InvokeAsync(() => Find<Button>(root, "InspectionOpenRetry"));
@@ -145,6 +153,7 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "BalanceBack"));
         await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Balances, IsLoading: false } && List().Items.Count == 1);
         Check(reads[^1] == (false, (string?)null) && reads.Count == 6, "残高差異行から既存登録日編集を開き、戻ると残高差異を再取得");
+        TraceInvocation("data-inspection: balance detail returned");
         await InvokeAsync(() => Find<Button>(root, "InspectionBack"));
         await Wait(() => window!.ReceiptHomeReady);
         Check(Find<RadioButton>(root, "ReceiptAllPeriods").IsChecked == true && reads.Count == 6,
