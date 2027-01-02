@@ -90,14 +90,14 @@ function hasReceiptMasterField(groups, field) {
     const detail = group.details[detailIndex];
     return Boolean(detail) && (personIndex === undefined || Object.hasOwn(detail.personIds, personIndex));
 }
-async function readProblem(response, status, receiptGroups = null) {
+async function readProblem(response, status, acceptsMasterField) {
     if (response.status !== status) throw new Error();
     const result = await readJson(response, "application/problem+json", status);
     if (typeof result.type !== "string" || result.status !== status ||
         typeof result.title !== "string" || typeof result.detail !== "string" ||
         ["latest", "permissions"].some(key => Object.hasOwn(result, key))) throw new Error();
     if (status === 400 && result.type === problemBase + "master_changed") {
-        if (!hasReceiptMasterField(receiptGroups, result.field)) throw new Error();
+        if (!acceptsMasterField?.(result.field)) throw new Error();
     } else if (Object.hasOwn(result, "field")) throw new Error();
     if (Object.hasOwn(result, "errors") && !(status === 400 && result.type === problemBase + "invalid_input" &&
         result.errors && typeof result.errors === "object" && !Array.isArray(result.errors) &&
@@ -112,7 +112,7 @@ const account = signal => window.AuthPasskeys.readCurrentAccount(signal, json, r
 const send = (path, body, { signal, key, beforeSend, expectedAuthUserId, method = "POST" }) =>
     window.AuthPasskeys.sendWithCsrf(path, body, method, key, { signal, beforeSend, expectedAuthUserId, readSuccess: json, sendRequest: request });
 
-async function failure(response, acceptsRequestConflict = false, acceptsRevisionConflict = false, receiptGroups = null) {
+async function readFailure(response, acceptsRequestConflict, acceptsRevisionConflict, acceptsMasterField) {
     const { status } = response;
     const unknown = () => Object.assign(new Error("応答を確認できませんでした。"), { responseStatus: status, outcomeUnknown: true });
     const media = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
@@ -124,11 +124,11 @@ async function failure(response, acceptsRequestConflict = false, acceptsRevision
     const expected = { invalid_input: 400, forbidden: 403, not_found: 404, store_unavailable: 503 };
     if (acceptsRequestConflict) expected.request_conflict = 422;
     if (acceptsRevisionConflict) expected.revision_conflict = 409;
-    if (Array.isArray(receiptGroups)) expected.master_changed = 400;
+    if (acceptsMasterField) expected.master_changed = 400;
     let code, problem;
     try {
         if (media === "application/problem+json") {
-            problem = await readProblem(response, status, receiptGroups);
+            problem = await readProblem(response, status, acceptsMasterField);
             const { type } = problem;
             code = type.startsWith(problemBase) ? type.slice(problemBase.length) : undefined;
             if (!code || expected[code] !== status) return unknown();
@@ -148,10 +148,18 @@ async function failure(response, acceptsRequestConflict = false, acceptsRevision
     return Object.assign(new Error(retryAfter === null ? problem?.detail || messages[status] : retryAfter + "秒以上おいて再試行してください。"),
         { status, responseStatus: status, code, field: problem?.field, detail: problem?.detail, errors: problem?.errors, retryAfter, outcomeUnknown: false });
 }
+function failure(response, requestConflict = false, revisionConflict = false, receiptGroups = null) {
+    return readFailure(response, requestConflict, revisionConflict,
+        Array.isArray(receiptGroups) ? field => hasReceiptMasterField(receiptGroups, field) : null);
+}
+function transferFailure(response, method) {
+    return readFailure(response, true, method !== "POST",
+        method === "PUT" ? field => field === "fromPaymentMethodId" || field === "toPaymentMethodId" : null);
+}
 async function get(path, signal) {
     const response = await request(path, { credentials: "same-origin", cache: "no-store", signal });
     if (response.status !== 200) throw await failure(response);
     return json(response);
 }
-window.BusinessHttp = Object.freeze({ request, canonicalUuid, readJson, problemType, account, send, json, get, failure, isId: validUuid, sameId: same });
+window.BusinessHttp = Object.freeze({ request, canonicalUuid, readJson, problemType, account, send, json, get, failure, transferFailure, isId: validUuid, sameId: same });
 })();

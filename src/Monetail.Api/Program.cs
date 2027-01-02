@@ -186,7 +186,8 @@ if (isAuthCommand)
 app.Logger.LogInformation("セッション期限の既定地域={TimeZone}", TimeZoneInfo.Local.Id);
 app.MapAuthenticationWeb(additionalRequestBodyLimit: ApiBodyCoding.RequestBodyLimit,
     additionalProtectedPaths: ["/ledgers", "/tax-rates", "/ledger-invitations", "/ledger-invitation", "/ledger-invitation.js",
-        "/records", "/receipts", "/business-http.js", "/receipt-new.js", "/receipt-form-fields.js"]);
+        "/records", "/receipts", "/business-http.js", "/receipt-new.js", "/receipt-form-fields.js",
+        "/transfers", "/transfer-editor.js", "/transfer-form-fields.js"]);
 app.MapDefaultPasskeyLoginPage(signedInHome: "/records");
 app.UseApiBodyCoding();
 app.MapBusinessPages();

@@ -346,6 +346,8 @@ require("./record-home-ui.cases.js");
 require("./receipt-new-ui.cases.js");
 require("./receipt-detail-ui.cases.js");
 require("./receipt-form-fields.cases.js");
+require("./transfer-form-fields.cases.js");
+require("./transfer-editor-ui.cases.js");
 
 require("./passkey-management-ui.cases.js");
 

@@ -3,10 +3,10 @@
 const http = window.BusinessHttp;
 const el = id => document.getElementById(id);
 const monthPattern = /^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$/;
-let month, endNotice;
+let month, transfers, endNotice;
 let busy = false, retry = null, actor, opened, pending, verifying = false;
 const notice = text => { el("notice").textContent = text; };
-const recordsUrl = (id, at) => "/records?" + new URLSearchParams({ ledgerId: id, month: at });
+const recordsUrl = (id, at, isTransfer = false) => "/records?" + new URLSearchParams({ ledgerId: id, month: at }) + (isTransfer ? "&view=transfers" : "");
 const visible = id => { for (const section of ["ledgers", "records", "create"]) el(section).hidden = section !== id; };
 function ledger(row) {
     if (!http.isId(row?.ledgerId) || !http.isId(row.revision) || !["Admin", "Editor", "Viewer"].includes(row.role) ||
@@ -23,7 +23,7 @@ function release() {
     visible(null);
     el("ledger-list").replaceChildren();
     el("rows").replaceChildren();
-    el("receipt-new").hidden = el("choose").hidden = true;
+    el("receipt-new").hidden = el("transfer-new").hidden = el("choose").hidden = true;
     el("ledger-name").value = "";
     el("resend").hidden = el("sign-in").hidden = el("retry").hidden = true;
     el("ledger-name").disabled = el("create-ledger").disabled = verifying = false;
@@ -73,13 +73,15 @@ async function readPost(path, signal) {
 async function initialize(signal) {
     const params = new URLSearchParams(location.search);
     const selected = params.get("ledgerId");
+    transfers = params.get("view") === "transfers";
     const wantsList = location.pathname === "/records/ledgers";
     const wantsCreate = location.pathname === "/records/ledgers/new";
     const now = new Date();
     month = params.get("month") ?? String(now.getFullYear()).padStart(4, "0") + "-" + String(now.getMonth() + 1).padStart(2, "0");
     opened = null;
-    if (!monthPattern.test(month) || params.getAll("month").length > 1 || params.getAll("ledgerId").length > 1 || selected !== null && !http.isId(selected)) {
-        notice("家計簿または表示月を確認できません。");
+    if (params.getAll("view").length > 1 || params.has("view") && !transfers ||
+        !monthPattern.test(month) || params.getAll("month").length > 1 || params.getAll("ledgerId").length > 1 || selected !== null && !http.isId(selected)) {
+        notice("家計簿・表示月・記録の種類を確認できません。");
         el("choose").hidden = false;
         return;
     }
@@ -93,7 +95,7 @@ async function initialize(signal) {
         signal.throwIfAborted();
         if (last.ledger === null) return choose(signal);
         opened = ledger(last.ledger);
-        history.replaceState(null, "", recordsUrl(opened.ledgerId, month));
+        history.replaceState(null, "", recordsUrl(opened.ledgerId, month, transfers));
     } else {
         const current = ledger(await http.get("/ledgers/" + selected, signal));
         signal.throwIfAborted();
@@ -101,10 +103,21 @@ async function initialize(signal) {
         opened = current;
     }
     el("heading").textContent = "記録ホーム";
-    el("ledger-title").textContent = opened.name + "のレシート";
+    const kind = transfers ? "振替" : "レシート";
+    el("ledger-title").textContent = opened.name + "の" + kind;
+    el("list-caption").textContent = "この月の" + kind;
+    el("receipt-list-link").href = recordsUrl(opened.ledgerId, month);
+    el("transfer-list-link").href = recordsUrl(opened.ledgerId, month, true);
+    el("receipt-list-link").ariaCurrent = transfers ? null : "page";
+    el("transfer-list-link").ariaCurrent = transfers ? "page" : null;
+    el("receipt-columns").hidden = transfers;
+    el("transfer-columns").hidden = !transfers;
     el("month").value = month;
     el("choose").hidden = false;
-    el("receipt-new").hidden = !(opened.role === "Admin" || opened.role === "Editor" && opened.myPersonId);
+    const canCreate = opened.role === "Admin" || opened.role === "Editor" && opened.myPersonId;
+    el("receipt-new").hidden = transfers || !canCreate;
+    el("transfer-new").hidden = !transfers || !canCreate;
+    el("transfer-new").href = "/transfers/new?" + new URLSearchParams({ledgerId: opened.ledgerId, month});
     el("receipt-new").href = "/receipts/new?" + new URLSearchParams({ledgerId: opened.ledgerId});
     visible("records");
     await showMonth(signal);
@@ -126,7 +139,7 @@ async function choose(signal) {
             const active = ledger(await readPost("/ledgers/" + row.ledgerId + "/open", scope));
             scope.throwIfAborted();
             if (!http.sameId(active.ledgerId, row.ledgerId)) throw Error();
-            location.assign(recordsUrl(row.ledgerId, month));
+            location.assign(recordsUrl(row.ledgerId, month, transfers));
         }));
         item.append(button);
         el("ledger-list").append(item);
@@ -136,26 +149,33 @@ async function choose(signal) {
 async function showMonth(signal) {
     el("rows").replaceChildren();
     el("rows-container").hidden = true;
-    const data = await http.get("/ledgers/" + opened.ledgerId + "/receipts?month=" + month, signal);
+    const kind = transfers ? "transfers" : "receipts";
+    const ledgerPath = "/ledgers/" + opened.ledgerId;
+    const data = await http.get(ledgerPath + "/" + kind + "?month=" + month, signal);
     signal.throwIfAborted();
-    if (!Array.isArray(data.receipts) || data.nextCursor !== null) throw Error();
+    const rows = data?.[kind];
+    if (!Array.isArray(rows) || data.nextCursor !== null) throw Error();
+    let masters;
+    if (transfers && rows.length) {
+        const [people, methods] = await Promise.all(["/people", "/payment-methods"].map(path => http.get(ledgerPath + path, signal)));
+        signal.throwIfAborted();
+        masters = window.TransferFormFields.masters(opened, people, methods);
+    }
     const nodes = document.createDocumentFragment();
     const ids = new Set();
-    for (const row of data.receipts) {
-        if (!http.isId(row?.receiptId) || ids.has(http.canonicalUuid(row.receiptId)) || !http.isId(row.paymentMethodId) ||
-            typeof row.transactionAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(row.transactionAt) ||
-            !row.transactionAt.startsWith(month + "-") || typeof row.shopName !== "string" || !row.shopName.trim() ||
-            typeof row.isProvisional !== "boolean" || !Number.isInteger(row.totalAmount) || row.totalAmount < -2147483648 || row.totalAmount > 2147483647 ||
-            ![row.shopLocation, row.memo].every(v => v === null || typeof v === "string")) throw Error();
-        ids.add(http.canonicalUuid(row.receiptId));
+    for (const row of rows) {
+        const id = transfers ? row?.transferId : row?.receiptId;
+        const values = transfers ? transferCells(row, masters) : receiptCells(row);
+        if (!row.transactionAt.startsWith(month + "-") || ids.has(http.canonicalUuid(id))) throw Error();
+        ids.add(http.canonicalUuid(id));
         const tr = document.createElement("tr");
-        for (const [index, value] of [row.transactionAt.replace("T", " "), row.shopName, row.shopLocation,
-            row.totalAmount.toLocaleString("ja-JP") + "円", row.memo, row.isProvisional ? "仮登録" : ""].entries()) {
+        for (const [index, value] of values.entries()) {
             const td = document.createElement("td");
-            if (index === 3) td.className = "amount";
+            if (index === (transfers ? 4 : 3)) td.className = "amount";
             if (index === 0) {
                 const link = document.createElement("a");
-                link.href = "/receipts/detail?" + new URLSearchParams({ledgerId: opened.ledgerId, receiptId: row.receiptId, month});
+                const params = {ledgerId: opened.ledgerId, [transfers ? "transferId" : "receiptId"]: id, month};
+                link.href = "/" + kind + "/detail?" + new URLSearchParams(params);
                 link.textContent = value;
                 td.append(link);
             } else td.textContent = value ?? "";
@@ -164,8 +184,25 @@ async function showMonth(signal) {
         nodes.append(tr);
     }
     el("rows").replaceChildren(nodes);
-    el("rows-container").hidden = !data.receipts.length;
-    notice(data.receipts.length ? "" : "この月のレシートはありません。");
+    el("rows-container").hidden = !rows.length;
+    notice(rows.length ? "" : (transfers ? "この月の振替はありません。" : "この月のレシートはありません。"));
+}
+function receiptCells(row) {
+    if (!http.isId(row?.receiptId) || !http.isId(row.paymentMethodId) ||
+        typeof row.transactionAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(row.transactionAt) ||
+        typeof row.shopName !== "string" || !row.shopName.trim() || typeof row.isProvisional !== "boolean" ||
+        !Number.isInteger(row.totalAmount) || row.totalAmount < -2147483648 || row.totalAmount > 2147483647 ||
+        ![row.shopLocation, row.memo].every(v => v === null || typeof v === "string")) throw Error();
+    return [row.transactionAt.replace("T", " "), row.shopName, row.shopLocation, row.totalAmount.toLocaleString("ja-JP") + "円",
+        row.memo, row.isProvisional ? "仮登録" : ""];
+}
+function transferCells(row, masters) {
+    const fields = window.TransferFormFields;
+    if (!fields.validRow(row)) throw Error();
+    const from = fields.methodLabel(masters, row.fromPaymentMethodId);
+    const to = fields.methodLabel(masters, row.toPaymentMethodId);
+    if (from === null || to === null) throw Error();
+    return [row.transactionAt.replace("T", " "), row.name, from, to, row.amount.toLocaleString("ja-JP") + "円", row.memo];
 }
 async function create(signal, resend) {
     const name = window.AuthPasskeys.normalizeSavedText(el("ledger-name").value);
@@ -270,7 +307,7 @@ el("sign-in").addEventListener("click", () => { if (verifying) void run(s => rec
 el("month-form").addEventListener("submit", e => {
     e.preventDefault();
     if (!busy && opened && monthPattern.test(el("month").value))
-        location.assign(recordsUrl(opened.ledgerId, el("month").value));
+        location.assign(recordsUrl(opened.ledgerId, el("month").value, transfers));
 });
 el("create-form").addEventListener("submit", e => { e.preventDefault(); if (!pending && !verifying && !endNotice) void run(s => create(s, false)); });
 el("resend").addEventListener("click", () => { if (pending && !verifying) void run(s => create(s, true)); });

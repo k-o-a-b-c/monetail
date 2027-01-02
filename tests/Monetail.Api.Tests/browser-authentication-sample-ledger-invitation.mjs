@@ -14,7 +14,13 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
     const stored = "sessionStorage.getItem('monetail.ledgerInvitation')";
     const enabled = id => `document.getElementById('${id}')?.hidden === false && !document.getElementById('${id}').disabled`;
     const requests = [];
-    let stallAuthPath = null, stalledRequests = 0;
+    const stalledAuth = [];
+    function intercept(stallPath) {
+        // 製品ページ・業務固定応答と、期限確認中の1経路だけを止める。通常の認証は実HTTPSへ直接流す。
+        const paths = ["/business-http.js", "/ledger-invitation", "/ledger-invitation.js", "/ledger-invitations/*", "/ledgers/*"];
+        if (stallPath) paths.push(stallPath);
+        return command("Fetch.enable", { patterns: paths.map(path => ({ urlPattern: origin + path })) });
+    }
     async function serve(id, contentType, body) {
         await command("Fetch.fulfillRequest", { requestId: id, responseCode: 200, responseHeaders: [
             { name: "Content-Type", value: contentType + "; charset=utf-8" },
@@ -30,12 +36,8 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         if (path === "/business-http.js") return serve(requestId, "text/javascript", transport);
         if (path === "/ledger-invitation.js") return serve(requestId, "text/javascript", script);
         if (path === "/auth/me" || path === "/auth/csrf") {
-            if (stallAuthPath === path) {
-                stallAuthPath = null;
-                stalledRequests++;
-                return; // 1要求だけヘッダー前に停止。通常の認証通信は実HTTPSへ通す。
-            }
-            return command("Fetch.continueRequest", { requestId });
+            stalledAuth.push(path);
+            return; // 対象の要求はヘッダー前で止め、本物のブラウザータイマーで期限切れにする。
         }
         requests.push({ id: requestId, path, method: request.method, body: request.postData });
     };
@@ -74,8 +76,7 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         assert.equal(await evaluate("location.pathname"), "/ledger-invitation");
     };
     try {
-        await command("Fetch.enable", { patterns: ["/business-http.js", "/ledger-invitation", "/ledger-invitation.js", "/auth/me", "/auth/csrf", "/ledger-invitations/*", "/ledgers/*"]
-            .map(path => ({ urlPattern: origin + path })) });
+        await intercept();
         await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
         await preview();
         const text = await evaluate("document.body.innerText");
@@ -85,12 +86,14 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         await checkColorSchemes("#message", "#accept");
         // 実ブラウザーの10秒の期限後、本人確認はプレビュー、CSRFは参加から手動で再開する。
         for (const [path, retry] of [["/auth/me", "preview"], ["/auth/csrf", "accept"]]) {
-            const before = stalledRequests;
-            stallAuthPath = path;
+            const before = stalledAuth.length;
+            await intercept(path);
             await click("accept");
-            await until("paused " + path, () => stalledRequests === before + 1);
+            await until("paused " + path, () => stalledAuth.length > before);
             assert.ok(await evaluate("document.getElementById('accept').disabled"));
             await until("retry available after " + path + " timeout", () => evaluate(enabled(retry)), 20_000);
+            await intercept();
+            assert.deepEqual(stalledAuth.slice(before), [path], "Exactly one request must time out before manual retry.");
             assert.deepEqual(await evaluate("JSON.parse(" + stored + ")"), { token });
             assert.deepEqual(requests.map(r => r.path), expected, "No join request may be sent before authentication succeeds.");
             if (retry === "preview") {

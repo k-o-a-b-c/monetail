@@ -58,8 +58,9 @@ const target = await until(() => startupStage, async () => {
         if (!response.ok) return null;
         const tabs = await response.json();
         if (!Array.isArray(tabs)) return null;
-        startupStage = "Chromium page target";
-        return tabs.find(tab => tab?.type === "page")?.webSocketDebuggerUrl;
+        // 起動スクリプトで指定した空タブだけを使用し、Edge等の別の起動時ページを選ばない。
+        startupStage = "Chromium initial blank page target";
+        return tabs.find(tab => tab?.type === "page" && tab.url === "about:blank")?.webSocketDebuggerUrl;
     } catch {
         return null;
     }
@@ -109,7 +110,15 @@ try {
 
     async function openPage(url, pathname, ready) {
         const navigation = await command("Page.navigate", { url });
-        assert.ok(!navigation.errorText, "Could not navigate to the sample page.");
+        if (navigation.errorText) {
+            // 招待URLやブラウザーの任意文言は出力せず、既知のネットワークエラーだけを報告する。
+            const known = ["net::ERR_ABORTED", "net::ERR_FAILED", "net::ERR_TIMED_OUT",
+                "net::ERR_CONNECTION_REFUSED", "net::ERR_CONNECTION_RESET", "net::ERR_CONNECTION_CLOSED",
+                "net::ERR_NAME_NOT_RESOLVED", "net::ERR_CERT_AUTHORITY_INVALID", "net::ERR_CERT_COMMON_NAME_INVALID",
+                "net::ERR_CERT_DATE_INVALID", "net::ERR_SSL_PROTOCOL_ERROR"];
+            const code = known.includes(navigation.errorText) ? navigation.errorText : "unclassified";
+            throw new Error("Could not navigate to the sample page: " + code);
+        }
         await command("Page.bringToFront");
         await until(pathname + " loaded", () => evaluate(
             "location.pathname === " + JSON.stringify(pathname) +

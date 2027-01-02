@@ -50,7 +50,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 
 - 認証は招待制を既定とし、設定で有効にする自己登録もAPIとWeb画面に対応済み。認証ライブラリの独立化は工程1-Aで実装した。認証契約への未対応差分は[認証の実装台帳](specs/api/implementation/auth.md)、構成の後続工程は[API構成](architecture/api.md#apiの責務と依存)を参照する。 次の認証改善案と検証待ちは[Authentication改善バックログ](architecture/authentication-backlog.md)を参照する。
 - WinUIは接続・ログイン・家計簿選択／作成／切替と、人物・科目・支払方法・参加者・招待の管理画面を実装している。記録ホームではレシート・振替・残高の一覧、各専用画面での入力・保存・削除に対応する。4画面共通の支払メモパネルで確認日・メモを保存できる。年次科目別・収支・残高集計と、科目別・収支の集計内訳を参照できる。確定契約への差分と進捗は[画面台帳](specs/winui/screen-inventory.md)・[API実装台帳](specs/api/README.md#3-機能別の実装状況契約参照先)・[DB実装台帳](specs/db/README.md)を参照する。
-- Webは登録・ログイン・アカウント管理と家計簿招待の受領・参加確認を提供する。通常ログインから家計簿選択・初回作成・月のレシート一覧・[新規登録](specs/web/features/receipt-entry.md)へ進める。既存レシートの編集や他の業務入力は後続。
+- Webは登録・ログイン・アカウント管理と家計簿招待の受領・参加確認を提供する。通常ログインから家計簿選択・初回作成・記録ホームへ進み、[レシート](specs/web/features/receipt-entry.md)と[振替](specs/web/features/transfers.md)の月一覧・閲覧・新規登録・編集・削除を利用できる。
 
 ### 今後の整備工程
 
@@ -63,7 +63,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 | A | 業務API・DBの確定仕様への適合と内部構造整理 | A-1〜A-13の各機能に続き、A-14で[HTTP・機能台帳](specs/api/README.md#3-機能別の実装状況契約参照先)と[DB](specs/db/implementation/business.md#更新版順序版の生成と照合)を横断照合。行属性と並び順のDB更新条件を分離した。Windows側の受信・送信前検証はW-1、実際の画面への接続は各W工程 |
 | W | Windows Client・Presentation・WinUIの確定仕様への適合 | 後続（同時変更が必要なAPI契約はAで同期） |
 | F | 集計・分析、データ点検、未決定機能 | F-1・[F-2](https://github.com/k-o-a-b-c/monetail/pull/590)の確定範囲を実装。F-3のポイント専用機能は保留 |
-| B | Web業務画面 | [レシートの閲覧・入力](specs/web/features/receipt-entry.md)を先行。マスタ整備はWindowsを使用 |
+| B | Web業務画面 | [レシート](specs/web/features/receipt-entry.md)・[振替](specs/web/features/transfers.md)の閲覧・入力を先行。マスタ整備はWindowsを使用 |
 | R | 横断品質確認・データ引継ぎ・配備・リリース準備 | 後続 |
 
 #### D：Domain
@@ -142,8 +142,8 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 | F-2 | [データ点検](specs/winui/features/record-home.md#データ点検r10)：レシート（仮登録・対象人物0人）と残高差異を[点検API](specs/api/features/inspections.md)で取得し、既存編集へ接続 |
 | F-3 | **保留**：ポイント専用の設定・取引を今回は実装せずB-1へ進む。旧DBの記録は[移行時の事前検査](migration/data-calculation-audit.md#3-新たに見つかった移行時の重要差異と事前検査)で確認する |
 | B-1 | Web認証・管理・家計簿招待を維持し、通常ログイン後の[家計簿選択・月一覧・レシート新規登録](specs/web/features/receipt-entry.md)の画面契約を確定 |
-| B-2 | [新規登録](https://github.com/k-o-a-b-c/monetail/pull/591)に続いて、月一覧からの閲覧・編集・削除を実装。流用・履歴候補は後続 |
-| B-3 | Webの振替入力、その他の業務画面は範囲確定後に整備 |
+| B-2 | [新規登録](https://github.com/k-o-a-b-c/monetail/pull/591)に続いて、月一覧からの[閲覧・編集・削除](https://github.com/k-o-a-b-c/monetail/pull/592)を実装。流用・履歴候補は後続 |
+| B-3 | [Webの振替月一覧・閲覧・新規登録・編集・削除](specs/web/features/transfers.md)を既存APIに接続。その他の業務画面は範囲確定後に整備 |
 | R-1 | 全体の仕様適合・認証認可・データ整合性・依存・性能・テスト・ドキュメントの最終確認 |
 | R-2 | 旧版データ引継ぎの設計・リハーサル、実データ照合 |
 | R-3 | API/Windows/Webの配備・配布、バックアップ復旧・切替・ロールバックの検証、リリース判断 |
@@ -154,6 +154,6 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 
 - 実Windowsでの操作、実レシート・実DBとの照合、実配備の切替・ロールバックとバックアップ復旧の確認。自動検証の範囲は[テスト・CI](../tests/README.md)を参照する。
 - 旧Windows版DBからの一度きりの[データ引継ぎ](migration/legacy-database.md)と、そのリハーサル。
-- レシート流用・履歴候補、振替など残りのPC／スマートフォンのWeb業務入力。ポイント専用機能は必要になった段階で採用範囲を相談する。
+- レシート・振替の流用、履歴候補・自動補完など、残るPC／スマートフォンのWeb業務入力。ポイント専用機能は必要になった段階で採用範囲を相談する。
 
 完了済みの作業や過去の候補は[履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/history.md#note-07)へ保存した。履歴に残る未実施確認を完了済みとみなさない。検証方法・方針は[tests/README.md](../tests/README.md)、実行結果は対象PR・CIで管理する。
