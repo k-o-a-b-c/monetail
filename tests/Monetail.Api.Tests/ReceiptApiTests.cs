@@ -16,8 +16,9 @@ public sealed partial class ReceiptWriteApiTests
         await using var f = await RecordApiFixture.Create();
         var input = f.Input(); var id = await f.CreateReceipt(input); var before = f.Snapshot();
         var detail = await f.Get(id);
-        Keys(detail, "receiptId", "transactionAt", "shopName", "isProvisional", "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "revision", "groups");
+        Keys(detail, "receiptId", "transactionAt", "shopName", "isProvisional", "totalAmount", "shopLocation", "paymentMethodId", "taxInclusionMode", "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "revision", "groups");
         Assert.Equal("2026-11-10T12:34:56", detail["transactionAt"]!.GetValue<string>());
+        Assert.Equal(110, detail["totalAmount"]!.GetValue<int>());
         foreach (var name in new[] { "shopLocation", "recurrenceInterval", "recurrenceUnit", "memo" }) Assert.Null(detail[name]);
         AssertD(detail["receiptId"]!, '7'); AssertD(detail["revision"]!, '4'); AssertD(detail["paymentMethodId"]!);
         var group = Group(detail); Keys(group, "groupId", "categoryId", "memo", "details"); AssertD(group["groupId"]!, '7');
@@ -26,6 +27,25 @@ public sealed partial class ReceiptWriteApiTests
         Assert.Equal(new[] { D(f.Owner), D(f.Other) }, line["personIds"]!.AsArray().Select(p => p!.GetValue<string>()));
         Assert.Equal(before, f.Snapshot());
         Assert.Equal(110L, f.App.Database.Scalar("SELECT total_amount FROM ledger_receipts"));
+    }
+
+    [Fact]
+    public async Task ViewerReadsTheSameStoredTotalFromTheDetailAndListWithoutRecalculation()
+    {
+        await using var f = await RecordApiFixture.Create();
+        var id = await f.CreateReceipt(f.Input());
+        // 明細の計算結果（110）とは異なる保存値で、取得時に再計算・書き戻ししないことを確認する。
+        f.App.Database.Execute("UPDATE ledger_receipts SET total_amount = -42");
+        f.Role("Viewer");
+        var before = f.Snapshot();
+
+        var detail = await f.Get(id);
+        var list = await f.Call("GET", null, 200, "?month=2026-11");
+        var summary = Assert.Single(list!["receipts"]!.AsArray());
+
+        Assert.Equal(-42, detail["totalAmount"]!.GetValue<int>());
+        Assert.Equal(-42, summary!["totalAmount"]!.GetValue<int>());
+        Assert.Equal(before, f.Snapshot());
     }
 
     [Theory]

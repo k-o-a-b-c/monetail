@@ -189,7 +189,7 @@ public sealed partial class LedgerManagementService
             receiptId = D(r.Id), transactionAt = r.TransactionAt.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
             shopName = r.ShopName, shopLocation = ReceiptPayload.EmptyAsNull(r.ShopLocation), paymentMethodId = D(r.PaymentMethodId), taxInclusionMode = r.TaxInclusionMode.ToString(),
             taxRoundingMode = r.TaxRoundingMode.ToString(), recurrenceInterval = r.RecurrenceInterval, recurrenceUnit = r.RecurrenceUnit?.ToString(),
-            isProvisional = r.IsProvisional, memo = ReceiptPayload.EmptyAsNull(r.Memo), revision = D(r.Revision), groups = graph.Groups.OrderBy(g => categories[g.CategoryId].DisplayOrder).ThenBy(g => g.CategoryId).Select(g => new
+            isProvisional = r.IsProvisional, totalAmount = r.TotalAmount, memo = ReceiptPayload.EmptyAsNull(r.Memo), revision = D(r.Revision), groups = graph.Groups.OrderBy(g => categories[g.CategoryId].DisplayOrder).ThenBy(g => g.CategoryId).Select(g => new
             {
                 groupId = D(g.Id), categoryId = D(g.CategoryId), memo = ReceiptPayload.EmptyAsNull(g.Memo),
                 details = graph.Details.Where(d => d.GroupId == g.Id).OrderBy(d => d.DisplayOrder).ThenBy(d => d.Id).Select(d => new

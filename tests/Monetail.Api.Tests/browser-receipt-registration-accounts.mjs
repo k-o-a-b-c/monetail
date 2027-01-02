@@ -136,6 +136,21 @@ export async function verifyAccountBoundForms({ browser, page, origin, ledgerId,
         await accept.click();
         await guest.locator("#message").filter({hasText:"家計簿に参加しました"}).waitFor();
         assert.ok((await read(guest, "/ledgers")).ledgers.some(row => row.ledgerId === ledgerId && row.role === "Viewer"));
+        // 正規の参加によってViewerとなった本人は月一覧から詳細を読めるが、計算・更新・削除は不要。
+        const guestWrites = [];
+        guest.on("request", req => {
+            if (new URL(req.url()).pathname.startsWith(collection) && req.method() !== "GET") guestWrites.push(req.method());
+        });
+        await guest.goto(origin + "/records?" + new URLSearchParams({ ledgerId, month }));
+        await guest.locator("#rows tr").first().getByRole("link").click();
+        await guest.locator("#message").filter({ hasText: "閲覧のみ可能です" }).waitFor();
+        assert.match(await guest.locator("#storedTotal").innerText(), /240\s*円/);
+        assert.equal(await guest.locator("#entry").evaluate(fieldset => fieldset.disabled), true);
+        assert.equal(await guest.locator("#shopName").isDisabled(), true);
+        assert.equal(await guest.locator("#addGroup").isDisabled(), true);
+        assert.equal(await guest.locator("#editReceipt").isVisible(), false);
+        assert.equal(await guest.locator("#deleteReceipt").isVisible(), false);
+        assert.deepEqual(guestWrites, []);
     } finally { await guest.close(); }
     console.log("本人固定：家計簿の選択・最終選択・作成・レシート計算/登録・招待参加の未送信とデータ維持、同一アカウントの招待参加を確認");
 }

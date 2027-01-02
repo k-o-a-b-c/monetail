@@ -14,6 +14,7 @@ internal static class BusinessPages
         Map("/records/ledgers", "RecordHome.html", "text/html");
         Map("/records/ledgers/new", "RecordHome.html", "text/html");
         Map("/records/home.js", "RecordHome.js", "text/javascript");
+        Map("/receipts/detail", "ReceiptNew.html", "text/html");
         Map("/receipts/new", "ReceiptNew.html", "text/html");
         Map("/business-http.js", "BusinessHttp.js", "text/javascript");
         Map("/receipt-new.js", "ReceiptNew.js", "text/javascript");

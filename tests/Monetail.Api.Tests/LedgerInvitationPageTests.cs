@@ -10,6 +10,7 @@ public sealed class LedgerInvitationPageTests
     [InlineData("/records/ledgers", "text/html")]
     [InlineData("/records/ledgers/new", "text/html")]
     [InlineData("/receipts/new", "text/html")]
+    [InlineData("/receipts/detail", "text/html")]
     [InlineData("/business-http.js", "text/javascript")]
     [InlineData("/records/home.js", "text/javascript")]
     [InlineData("/receipt-new.js", "text/javascript")]

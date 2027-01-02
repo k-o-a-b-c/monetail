@@ -173,6 +173,7 @@ HTTP 200の成功応答のトップレベル項目は次のとおり。
 | `recurrenceInterval` | Int32整数または`null` | 周期の間隔。設定なしは`null` |
 | `recurrenceUnit` | 文字列または`null` | 周期の単位。設定なしは`null` |
 | `memo` | 文字列または`null` | メモ。未入力は`null` |
+| `totalAmount` | Int32整数 | 一覧と同じ保存済みのレシート合計額。取得時に再計算しない |
 | `revision` | UUID文字列 | レシートの更新版 |
 | `groups` | オブジェクト配列 | 科目グループ |
 
