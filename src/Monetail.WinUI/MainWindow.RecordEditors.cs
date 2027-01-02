@@ -8,6 +8,7 @@ using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Client.Transfers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Receipts;
+using Monetail.Windows.Presentation.Inspections;
 using Monetail.Windows.Presentation.Records;
 using Monetail.Windows.Presentation.Transfers;
 using System.Net;
@@ -83,32 +84,39 @@ public sealed partial class MainWindow
     // 一要求だけを受理。取消後に通信が完了しても同一要求・本人・家計簿・画面を照合して適用しない。
     internal async Task OpenReceiptEditorAsync(Guid? receiptId)
     {
-        if (busy || closed || ManagementDialogOpen || balanceOpening is not null || receiptOpening is not null || transferOpening is not null || RecordEditorActive || account is null || currentLedger is null || !IsRecordPageVisible)
+        if (busy || closed || ManagementDialogOpen || balanceOpening is not null || receiptOpening is not null || transferOpening is not null || RecordEditorActive || account is null || currentLedger is null || !IsRecordListPageVisible)
             return;
+        var inspection = InspectionPage;
+        var source = WorkspaceHost.Content;
         var ledger = currentLedger.Value.LedgerId;
         var person = account.AuthUserId;
         var api = connection.Api;
+        HttpStatusCode? deniedDetail = null;
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         receiptOpening = pending;
         receiptOpenRetryId = receiptId;
 
         UpdateReceiptActions();
-        if (recordHome is not null)
+        if (inspection is not null)
+            inspection.SetOpening(true);
+        else if (recordHome is not null)
             recordHome.ReceiptOpening = new("レシートを読み込み中…", true, false);
         bool Current() => !closed && ReferenceEquals(receiptOpening, pending) && !pending.IsCancellationRequested &&
-            ReferenceEquals(api, connection.Api) && currentLedger?.LedgerId == ledger && account?.AuthUserId == person && IsRecordPageVisible;
+            ReferenceEquals(api, connection.Api) && currentLedger?.LedgerId == ledger && account?.AuthUserId == person && IsRecordListPageVisible && ReferenceEquals(source, WorkspaceHost.Content);
         try
         {
             if (api.LedgerPermissions(ledger) is null)
                 await api.GetLedgerAsync(ledger, pending.Token);
             if (!Current())
                 return;
-            var model = await ReceiptEditorViewModel.OpenAsync(CreateRecordEditorContext(), receiptId, pending.Token);
+            var model = await ReceiptEditorViewModel.OpenAsync(CreateRecordEditorContext(), receiptId, pending.Token,
+                inspection is null ? null : status => deniedDetail = status);
             if (!Current())
             {
                 model.Discard();
                 return;
             }
+            inspectionReturnKind = inspection?.ViewModel?.Kind;
             NavigateReceiptEditor(model);
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
@@ -127,10 +135,22 @@ public sealed partial class MainWindow
         {
             if (Current())
             {
-                if (recordHome is not null)
-                    recordHome.ReceiptOpening = new(error is ReceiptRequestException { StatusCode: HttpStatusCode.NotFound }
-                ? "このレシートは開けません。参加状態と対象を確認してください。"
-                : "レシートまたは税率履歴を取得できませんでした。再試行してください。", false, true);
+                var missing = error is ReceiptRequestException { StatusCode: HttpStatusCode.NotFound };
+                var message = missing ? "このレシートは開けません。参加状態と対象を確認してください。"
+                    : "レシートまたは税率履歴を取得できませんでした。再試行してください。";
+                if (inspection is not null)
+                {
+                    var confirmedMissing = missing && deniedDetail == HttpStatusCode.NotFound && api.LedgerPermissions(ledger)?.CurrentRole is not null;
+                    if (confirmedMissing && inspection.ViewModel is { } inspectionModel)
+                    {
+                        recordHome?.InvalidateAfterInspection(InspectionKind.Receipts);
+                        await inspectionModel.RefreshAsync(pending.Token);
+                    }
+                    if (Current())
+                        inspection.SetOpening(false, message, !confirmedMissing);
+                }
+                else if (recordHome is not null)
+                    recordHome.ReceiptOpening = new(message, false, true);
             }
         }
         finally
@@ -138,6 +158,7 @@ public sealed partial class MainWindow
             if (ReferenceEquals(receiptOpening, pending))
             {
                 receiptOpening = null;
+                inspection?.FinishOpening();
                 if (recordHome is not null && ReceiptPage?.ViewModel is not null)
                     recordHome.ReceiptOpening = null;
                 UpdateReceiptActions();
@@ -184,6 +205,15 @@ public sealed partial class MainWindow
         var methods = context.Api.CachedPayments(context.LedgerId);
         var affected = completion.AffectedEstimates(ReceiptPage.ViewModel!.Editor, DateOnly.FromDateTime(DateTime.Today)).ToArray();
         ResetReceiptEditor();
+        if (inspectionReturnKind is { } kind)
+        {
+            recordHome?.InvalidateAfterInspection(kind);
+            var refresh = ShowInspectionAsync(kind);
+            var inspectionPage = InspectionPage;
+            var memoRefresh = InvalidateMemoEstimateAsync(affected);
+            await Task.WhenAll(refresh, memoRefresh);
+            return !closed && inspectionPage is not null && ReferenceEquals(inspectionPage, InspectionPage) && IsInspectionVisible && EditorContextMatches(context);
+        }
         ReturnFromReleasedEditor();
         var page = RecordPage;
         var estimates = InvalidateMemoEstimateAsync(affected);
@@ -207,8 +237,15 @@ public sealed partial class MainWindow
     private async Task BackFromReceiptEditorAsync(bool discardedOnReload)
     {
         var missing = ReceiptPage?.ViewModel?.IsMissing == true;
-        if (!await LeaveReceiptEditorAsync(discardedOnReload && missing) || IsRecordPageVisible)
+        if (!await LeaveReceiptEditorAsync(discardedOnReload && missing) || IsRecordListPageVisible)
             return;
+        if (inspectionReturnKind is { } kind)
+        {
+            if (missing)
+                recordHome?.InvalidateAfterInspection(kind);
+            await ShowInspectionAsync(kind);
+            return;
+        }
         NavigateWorkspace(WorkspaceScreen.HomePage);
         if (missing && recordHome is { } home)
         {

@@ -152,18 +152,7 @@ public sealed partial class LedgerManagementService
         if (ids.Length == 0 || count == 0)
             return series;
         // 基準残高以降の取引を一度だけ流す。年内に新たに実残高を登録した日は、日末で起点をリセット。
-        const string sql = ReportTargets + "\n" + EstimateEntries + """
-
-            UNION ALL
-            SELECT b.payment_method_id, b.date || ' 23:59:59.9999999', 3, b.id, b.balance, NULL
-            FROM ledger_balances b JOIN targets p ON p.id=b.payment_method_id
-            WHERE b.ledger_id=@ledger AND b.date BETWEEN @day AND @last AND b.balance IS NOT NULL
-            )
-            SELECT payment AS PaymentMethodId, at AS At, amount AS Amount, subtract AS Subtract
-            """ + "\n" + OrderedEstimateEntries;
-        var entries = context.Database.SqlQueryRaw<ReportEstimateEntry>(sql,
-            new SqliteParameter("@ledger", ledger), ReportIds(ids), new SqliteParameter("@day", start),
-            new SqliteParameter("@last", ends[count - 1]), new SqliteParameter("@end", ends[count - 1].ToDateTime(TimeOnly.MaxValue)));
+        var entries = ReportEstimateEntries(ledger, start, ends[count - 1], ids);
         var values = new Dictionary<Guid, BalanceEstimateCalculator>();
         var month = 0;
         void FinishMonth()
@@ -187,10 +176,27 @@ public sealed partial class LedgerManagementService
         return series;
     }
 
+    private IQueryable<ReportEstimateEntry> ReportEstimateEntries(Guid ledger, DateOnly start, DateOnly end, IEnumerable<Guid> ids)
+    {
+        const string sql = ReportTargets + "\n" + EstimateEntries + """
+
+            UNION ALL
+            SELECT b.payment_method_id, b.date || ' 23:59:59.9999999', 3, b.id, b.balance, NULL
+            FROM ledger_balances b JOIN targets p ON p.id=b.payment_method_id
+            WHERE b.ledger_id=@ledger AND b.date BETWEEN @day AND @last AND b.balance IS NOT NULL
+            )
+            SELECT payment AS PaymentMethodId, at AS At, id AS Id, amount AS Amount, subtract AS Subtract
+            """ + "\n" + OrderedEstimateEntries;
+        return context.Database.SqlQueryRaw<ReportEstimateEntry>(sql,
+            new SqliteParameter("@ledger", ledger), ReportIds(ids), new SqliteParameter("@day", start),
+            new SqliteParameter("@last", end), new SqliteParameter("@end", end.ToDateTime(TimeOnly.MaxValue)));
+    }
+
     private sealed class ReportEstimateEntry
     {
         public Guid PaymentMethodId { get; set; }
         public DateTime? At { get; set; }
+        public Guid? Id { get; set; }
         public long? Amount { get; set; }
         public bool? Subtract { get; set; }
     }

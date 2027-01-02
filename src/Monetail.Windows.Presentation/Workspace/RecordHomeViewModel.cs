@@ -6,6 +6,7 @@ using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Receipts;
 using Monetail.Windows.Presentation.Balances;
 using Monetail.Windows.Presentation.Lists;
+using Monetail.Windows.Presentation.Inspections;
 using Monetail.Windows.Presentation.Receipts;
 using Monetail.Windows.Presentation.Transfers;
 
@@ -228,6 +229,14 @@ public sealed partial class RecordHomeViewModel : ObservableObject, IDisposable
         if (disposed || token.IsCancellationRequested) return Task.CompletedTask;
         Search.ApplySavedReceipt(saved, methods);
         return RefreshAfterWriteAsync(RecordKind.Receipt, savedId, null, token);
+    }
+
+    public void InvalidateAfterInspection(InspectionKind kind)
+    {
+        if (kind == InspectionKind.Receipts)
+            Receipts.InvalidateForReturn();
+        else
+            Balances.InvalidateForReturn();
     }
 
     public Task ShowDeletedReceiptAsync(CancellationToken token = default) =>

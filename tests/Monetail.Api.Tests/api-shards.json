@@ -35,6 +35,7 @@
     "Monetail.Api.Tests.AccountIdentityTests",
     "Monetail.Api.Tests.AdminAccountCreationTests",
     "Monetail.Api.Tests.BalanceEstimateApiTests",
+    "Monetail.Api.Tests.InspectionApiTests",
     "Monetail.Api.Tests.CashFlowApiTests",
     "Monetail.Api.Tests.CategoryReportApiTests",
     "Monetail.Api.Tests.CategoryBreakdownApiTests",

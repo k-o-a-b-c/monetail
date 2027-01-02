@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Monetail.Windows.Presentation.Workspace;
 using Monetail.WinUI.Views;
 using Monetail.WinUI.Views.Workspace;
+using Monetail.WinUI.Views.Inspections;
 
 namespace Monetail.WinUI;
 
@@ -13,6 +14,7 @@ public sealed partial class MainWindow
         ReceiptEditor,
         TransferEditor,
         BalanceEditor,
+        InspectionPage,
         AnalyticsPage,
         ManagementPage,
         LedgerChoicePage
@@ -35,20 +37,27 @@ public sealed partial class MainWindow
         EndLedgerCreation();
         WorkspaceHost.Visibility = Visibility.Visible;
         WorkspaceHeader.Visibility = screen == WorkspaceScreen.LedgerChoicePage || currentLedger is null ? Visibility.Collapsed : Visibility.Visible;
-        RecordSelectionIndicator.Visibility = screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? Visibility.Visible : Visibility.Collapsed;
+        RecordSelectionIndicator.Visibility = screen is WorkspaceScreen.HomePage or WorkspaceScreen.InspectionPage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? Visibility.Visible : Visibility.Collapsed;
         RecordButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
-            screen is WorkspaceScreen.HomePage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? "選択中" : "");
+            screen is WorkspaceScreen.HomePage or WorkspaceScreen.InspectionPage or WorkspaceScreen.ReceiptEditor or WorkspaceScreen.TransferEditor or WorkspaceScreen.BalanceEditor ? "選択中" : "");
         AnalyticsIndicator.Visibility = screen == WorkspaceScreen.AnalyticsPage ? Visibility.Visible : Visibility.Collapsed;
         AnalyticsButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
             screen == WorkspaceScreen.AnalyticsPage ? "選択中" : "");
         SettingsButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty,
             screen == WorkspaceScreen.ManagementPage ? "選択中" : "");
+        if (screen is not (WorkspaceScreen.ReceiptEditor or WorkspaceScreen.BalanceEditor))
+            inspectionReturnKind = null;
         ErrorNotice.IsOpen = false;
         ErrorNotice.Visibility = Visibility.Collapsed;
         if (screen is WorkspaceScreen.AnalyticsPage or WorkspaceScreen.ManagementPage or WorkspaceScreen.LedgerChoicePage)
             ResetMemoPanel();
         if (screen == WorkspaceScreen.HomePage)
             recordHome?.SetReportActive(false);
+        if (screen == WorkspaceScreen.InspectionPage)
+        {
+            MemoPanel.Visibility = Visibility.Collapsed;
+            recordHome?.SetReportActive(true);
+        }
         if (screen == WorkspaceScreen.HomePage && RecordPage is { } current)
         {
             if (!RecordEditorActive)
@@ -72,6 +81,7 @@ public sealed partial class MainWindow
                 WorkspaceHost.Navigate(typeof(RecordHomePage), recordHome);
                 var home = (RecordHomePage)WorkspaceHost.Content;
                 home.Failed += WorkspaceFailed;
+                home.InspectionRequested += OpenInspectionFromHome;
                 home.ConfigureLayout(layoutSettings);
                 break;
             case WorkspaceScreen.ReceiptEditor:
@@ -97,6 +107,12 @@ public sealed partial class MainWindow
                 BalancePage.Saved += FinishBalanceAsync;
                 BalancePage.AuthenticationRequired += StopEditorAuthentication;
                 BalancePage.ParticipationEnded += () => ShowMembershipAfterRemovalAsync(connection.Api, lifetime.Token);
+                break;
+            case WorkspaceScreen.InspectionPage:
+                WorkspaceHost.Navigate(typeof(InspectionPage));
+                InspectionPage!.ReturnRequested += BackFromInspection;
+                InspectionPage.OpenRequested += OpenInspectionRowAsync;
+                InspectionPage.ReadFailed += InspectionReadFailed;
                 break;
             case WorkspaceScreen.AnalyticsPage:
                 EnsureRecordHome();
@@ -148,6 +164,7 @@ public sealed partial class MainWindow
             report.Release();
             retainedReport = null;
         }
+        InspectionPage?.Release();
         (WorkspaceHost.Content as LedgerChoiceView)?.Release();
         ReceiptPage?.Release();
         TransferPage?.Release();

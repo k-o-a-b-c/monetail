@@ -64,6 +64,9 @@
     <Page Include="../../src/Monetail.WinUI/Views/Balances/BalanceEditorPage.xaml" Link="Views/Balances/BalanceEditorPage.xaml" />
     <Compile Include="../../src/Monetail.WinUI/Views/Balances/BalanceEditorPage.xaml.cs" Link="Views/Balances/BalanceEditorPage.xaml.cs" />
 
+    <Compile Include="../../src/Monetail.WinUI/MainWindow.Inspections.cs" Link="MainWindow.Inspections.cs" />
+    <Page Include="../../src/Monetail.WinUI/Views/Inspections/*.xaml" Link="Views/Inspections/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Monetail.WinUI/Views/Inspections/*.cs" Link="Views/Inspections/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/MainWindow.Reports.cs" Link="MainWindow.Reports.cs" />
     <Page Include="../../src/Monetail.WinUI/Views/Reports/*.xaml" Link="Views/Reports/%(Filename)%(Extension)" />
     <Compile Include="../../src/Monetail.WinUI/Views/Reports/*.cs" Link="Views/Reports/%(Filename)%(Extension)" />

@@ -21,7 +21,7 @@
 
 
 
-- DEC-371・374の仮登録はA-7-2で実装。[レシートAPI](../features/receipts.md)・[DB](../../db/features/receipts.md)・[画面](../../winui/features/receipts.md)に従い、POST・PUTの必須真偽値と一覧・詳細、画面の編集・表示を接続した。falseは既存の成功記録と同じ正規形、trueは独立した入力で照合する。絞り込み、データ点検は後続。
+- DEC-371・374の仮登録はA-7-2で実装。[レシートAPI](../features/receipts.md)・[DB](../../db/features/receipts.md)・[画面](../../winui/features/receipts.md)に従い、POST・PUTの必須真偽値と一覧・詳細、画面の編集・表示を接続した。falseは既存の成功記録と同じ正規形、trueは独立した入力で照合する。全期間の仮登録点検は[データ点検API](../features/inspections.md)を参照。
 
 - レシート・履歴の家計簿／対象パス、検索・候補のクエリ、親・グループ・明細・対象人物を含むJSONを[共通UUID契約](../common/validation.md#uuid)に合わせた。不正なパスはルーティング404、ゼロのパスは通常の認可・存在確認、本文／クエリの不正・ゼロは該当項目の400。成功応答と作成Locationは小文字D形式で、本体・子行のv7生成と行更新版のv4生成を維持する。A-7-5でWindows Clientも201・空本文と作成先のLocationを照合し、同じ接続先・家計簿のレシートIDを返す。不正な成功応答は結果不明とし、自動GET・自動再送は行わない。
 - レシートのPOST／PUTの入力参照先不存在（他家計簿も同じ応答）は400 `invalid_input` と入力パス。対象レシート・既存子IDの不存在は[共通の標準404](contracts.md#problem-detailsdec-444)を返す。振替を含め、業務404の本文は権限確認の根拠にしない。PUTでは保存済みの日付部分・該当参照／設定が変わらず、現マスタとの不整合を確認できたときだけ400 `master_changed` と `field` を返す。Windows Clientは送信済み入力の対象fieldを検証する。旧 `reason` 形式は受理しない。

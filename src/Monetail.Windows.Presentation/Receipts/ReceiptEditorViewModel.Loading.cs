@@ -16,11 +16,9 @@ public sealed partial class ReceiptEditorViewModel
     }
     // 認証待ち等による一時的な入力禁止とは区別し、閲覧として開いた保存値は再検証しない。
     private bool viewingSavedReceipt;
-    public static Task<ReceiptEditorViewModel> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token) =>
-        OpenAsync(context, id, token, null);
-
-    private static async Task<ReceiptEditorViewModel> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token,
-        Action<System.Net.HttpStatusCode>? onDenial)
+    // 点検・競合復旧では詳細の拒否を識別し、参加資格を確認してから不足した対象を扱う。
+    public static async Task<ReceiptEditorViewModel> OpenAsync(RecordEditorContext context, Guid? id, CancellationToken token,
+        Action<System.Net.HttpStatusCode>? onDenial = null)
     {
         var initial = new ReceiptHeaderDraft
         {

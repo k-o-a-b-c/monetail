@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         var fromEditor = RecordEditorActive;
         if (!await ConfirmOrderLeaveAsync() || ManagementPage is { } settings && !await settings.ConfirmInvitationLeaveAsync() ||
             !await ConfirmRecordDepartureAsync() || closed || authentication is not null ||
-            !ReferenceEquals(source, WorkspaceHost.Content) && !(fromEditor && IsRecordPageVisible) ||
+            !ReferenceEquals(source, WorkspaceHost.Content) && !(fromEditor && IsRecordListPageVisible) ||
             !ReferenceEquals(owner, account) || ledger.LedgerId != currentLedger?.LedgerId)
             return;
         ResetRecordEditorsForDeparture();

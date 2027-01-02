@@ -58,6 +58,8 @@ public partial class App
         new("cash-flow-report", "record-lists", CheckCashFlowReport),
         new("category-breakdown", "record-lists", CheckCategoryBreakdown),
         new("balance-report", "record-lists", CheckBalanceReport),
+        new("data-inspection", "record-lists", CheckDataInspection),
+        new("data-inspection-saves", "record-lists", CheckDataInspectionSaves),
         new("balance-list", "record-lists", CheckBalanceList),
         new("balance-editor", "record-lists", CheckBalanceEditor),
         new("balance-editor-recovery", "record-lists", CheckBalanceEditorRecovery),

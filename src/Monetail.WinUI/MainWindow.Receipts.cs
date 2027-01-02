@@ -91,6 +91,7 @@ public sealed partial class MainWindow
         UpdateReceiptActions();
         UpdateTransferActions();
         UpdateBalanceActions();
+        InspectionPage?.ViewModel?.MastersChanged();
         if (ReportsPage?.ViewModel is { } report) await report.MastersChangedAsync();
         if (paymentMemos is { AwaitingLogin: false } panel)
             await panel.MastersChangedAsync();

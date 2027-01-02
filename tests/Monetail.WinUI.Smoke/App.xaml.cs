@@ -25,6 +25,13 @@ public partial class App : Application
         Directory.CreateDirectory(output);
         invokeTracePath = Path.Combine(output, "ui-invoke.txt");
         uiThreadId = Environment.CurrentManagedThreadId;
+        // XAMLイベントやasync voidの例外はシナリオのtry/catch外に伝播する。
+        // 診断だけを保存し、Handledは変更しない。異常終了を成功に置き換えない。
+        var unhandledPath = Path.Combine(output, "unhandled-error.txt");
+        UnhandledException += (_, error) =>
+            File.AppendAllText(unhandledPath, "WinUI: " + error.Message + Environment.NewLine + error.Exception + Environment.NewLine);
+        AppDomain.CurrentDomain.UnhandledException += (_, error) =>
+            File.AppendAllText(unhandledPath, "CLR: " + error.ExceptionObject + Environment.NewLine);
         var results = new List<SmokeScenarioResult>();
         void SaveResult(bool passed) => File.WriteAllText(Path.Combine(output, "smoke-result.json"),
             JsonSerializer.Serialize(new { passed, data = "synthetic", screenshots = capture,

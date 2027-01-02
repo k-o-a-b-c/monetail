@@ -52,7 +52,7 @@ foreach ($suite in $suites) {
     if ($Capture) { $arguments += '--capture' }
     if ($RepeatParticipantRecovery -and $suite -in @('selected', 'existing')) { $arguments += '--repeat-participant-recovery' }
     $resultPath = Join-Path $suiteOutput 'smoke-result.json'
-    Remove-Item $resultPath, "$suiteOutput/smoke-error.txt" -ErrorAction SilentlyContinue
+    Remove-Item $resultPath, "$suiteOutput/smoke-error.txt", "$suiteOutput/unhandled-error.txt" -ErrorAction SilentlyContinue
     $smoke = Start-Process -FilePath $SmokePath -ArgumentList $arguments -PassThru -RedirectStandardError "$suiteOutput/runtime-error.txt"
     if (-not $smoke.WaitForExit(120000)) {
         $smoke.Kill()
@@ -67,6 +67,7 @@ foreach ($suite in $suites) {
     }
     if ($smoke.ExitCode -ne 0) {
         if (Test-Path "$suiteOutput/smoke-error.txt") { Get-Content "$suiteOutput/smoke-error.txt" }
+        if (Test-Path "$suiteOutput/unhandled-error.txt") { Get-Content "$suiteOutput/unhandled-error.txt" }
         Get-ChildItem -LiteralPath $suiteOutput -Filter '*-401.txt' | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding utf8 }
         if (Test-Path "$suiteOutput/runtime-error.txt") { Get-Content "$suiteOutput/runtime-error.txt" }
         throw "WinUIスモークテストに失敗しました: $suite / $($smoke.ExitCode)"

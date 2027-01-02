@@ -53,6 +53,7 @@ docs/specs/api/
     balance-report.md          # 年次残高集計API（正本）
     category-report.md         # 年次科目別集計API（正本）
     cash-flow.md               # 年次収支集計API（正本）
+    inspections.md             # データ点検API（正本）
     ...                        # 機能の移行時だけ追加
 ```
 
@@ -97,6 +98,7 @@ docs/specs/api/
 | 残高 | 月・日付・全期間GET、変更行の一括PATCH、再送を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [残高API](features/balances.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 推算残高 | 日付指定の一括GETを実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [推算残高API](features/balance-estimates.md)、[残高DB](../db/features/balances.md)、[残高画面](../winui/features/balances.md) |
 | 支払メモ | 全件GET・変更分一括PATCH・現在一覧の再送応答を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
+| データ点検 | 実装済み | レシート2理由・登録残高と推算の差異を全期間から抽出。DB表追加・書込なし | [データ点検API](features/inspections.md) |
 | 集計・分析 | 年次科目別・収支・残高集計、科目別・収支のグループ／購入明細内訳を実装 | [後続の設計事項](#集計分析の未決定事項) | [科目別集計API](features/category-report.md)、[収支集計API](features/cash-flow.md)、[残高集計API](features/balance-report.md)、[業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |
 | ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../INDEX.md#ロードマップ) |
 

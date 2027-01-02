@@ -107,6 +107,13 @@ public abstract partial class CursorListViewModel<TItem, TKey> : ObservableObjec
         rows.Clear();
         SelectedItem = default;
     }
+    // 別画面で変更された一覧は、元の検索条件のまま再表示時に一度だけ先頭から取得する。
+    internal void InvalidateForReturn()
+    {
+        ResetPages(SelectedItem is { } selected ? RowId(selected) : SelectionAfterLoad);
+        Suspend();
+    }
+
     public void Suspend() => Stop(true, true);
     private void Stop(bool remember, bool notify)
     {
