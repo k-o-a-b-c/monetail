@@ -25,11 +25,11 @@ button, .people label { display: inline-block; margin: .3rem .5rem .3rem 0; padd
 <body>
 <main>
 <p><a id="back" href="/records">記録一覧に戻る</a></p>
-<h1>レシートの登録</h1>
+<h1 id="receiptTitle">レシートの登録</h1>
 <p id="message" role="status">家計簿を確認しています…</p>
 <button type="button" id="reload" hidden>再確認</button>
 <button type="button" id="login" hidden>同じアカウントでログイン</button>
-<noscript>レシートの登録にはJavaScriptが必要です。</noscript>
+<noscript>レシートを表示・操作するにはJavaScriptが必要です。</noscript>
 <form id="receiptForm" method="post" autocomplete="off" hidden>
 <fieldset id="entry" disabled>
 <legend>レシート</legend>
@@ -48,12 +48,24 @@ button, .people label { display: inline-block; margin: .3rem .5rem .3rem 0; padd
 <section aria-label="科目と明細" id="groups"></section>
 <button type="button" id="addGroup">科目を追加</button>
 </fieldset>
-<p>会計合計：<output id="previewTotal" aria-live="polite">未計算</output></p>
+<p id="storedTotal" hidden></p>
+<p id="previewLabel">会計合計：<output id="previewTotal" aria-live="polite">未計算</output></p>
 <button type="button" id="retryPreview" hidden>再計算</button>
 <button type="button" id="checkFields" hidden>入力内容を確認</button>
+<button type="button" id="editReceipt" hidden>編集</button>
+<button type="button" id="deleteReceipt" hidden>削除</button>
+<button type="button" id="reloadConflict" hidden>入力を破棄して再読込</button>
 <button type="submit" id="saveReceipt" disabled>登録</button>
 <button type="button" id="retrySave" hidden>同じ内容で再送</button>
 </form>
+<dialog id="deleteDialog" aria-labelledby="deleteTitle">
+<h2 id="deleteTitle">このレシートを削除しますか？</h2>
+<p id="deleteSummary"></p>
+<form method="dialog">
+<button value="cancel" autofocus>キャンセル</button>
+<button id="confirmDelete" value="delete">削除する</button>
+</form>
+</dialog>
 <template id="groupTemplate">
 <fieldset class="group">
 <legend>科目</legend>

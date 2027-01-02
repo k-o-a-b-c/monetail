@@ -6,11 +6,53 @@ const all = (root, selector) => [...root.querySelectorAll(selector)];
 const normalized = value => window.AuthPasskeys.normalizeSavedText(value);
 const money = new Intl.NumberFormat("ja-JP");
 const validOn = (item, day) => !!day && (!item.validFrom || item.validFrom <= day) && (!item.validTo || day <= item.validTo);
-const taxValue = rate => rate === null ? "exempt" : rate;
 const withinDay = value => typeof value === "string" && /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value) &&
     !Number.isNaN(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
 const decimal = value => typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value);
 const kinds = ["Standard", "ReducedFood", "ReducedNewspaper", "Exempt"];
+
+const int32 = n => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647;
+const normalizedRate = value => value.replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1");
+const taxValue = rate => rate === null ? "exempt" : normalizedRate(rate);
+
+// Decimalの応答をNumberへ丸めず、.NETで表現可能な係数・小数桁を確認する。
+function storedRate(value, discount) {
+    if (typeof value !== "string" || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return false;
+    const [whole, fraction = ""] = normalizedRate(value).replace(/^-/, "").split(".");
+    const digits = (whole + fraction).replace(/^0+/, "");
+    if (fraction.length > 28 || digits.length > 29 || (digits.length === 29 && digits > "79228162514264337593543950335")) return false;
+    return !discount || (!value.startsWith("-") || !digits) &&
+        (whole.length < 3 || whole === "100" && !fraction);
+}
+
+function detail(value, receiptId) {
+    const { isId, sameId, canonicalUuid } = window.BusinessHttp;
+    const text = v => typeof v === "string" && v.length > 0 && v.length <= 100;
+    const optional = v => v === null || text(v);
+    const ids = (rows, key) => rows.every(r => isId(r?.[key])) &&
+        new Set(rows.map(r => canonicalUuid(r[key]))).size === rows.length;
+    const check = ok => { if (!ok) throw new Error("レシート詳細の応答を確認できません。"); };
+    check(sameId(value?.receiptId, receiptId) && isId(value.revision) && isId(value.paymentMethodId) && int32(value.totalAmount) &&
+        typeof value.transactionAt === "string" && /^.{10}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(value.transactionAt) &&
+        withinDay(value.transactionAt.slice(0, 10)) && text(value.shopName) && optional(value.shopLocation) && optional(value.memo) &&
+        ["Inclusive", "Exclusive"].includes(value.taxInclusionMode) && ["Floor", "HalfUp"].includes(value.taxRoundingMode) &&
+        typeof value.isProvisional === "boolean" && (value.recurrenceInterval === null && value.recurrenceUnit === null ||
+            int32(value.recurrenceInterval) && value.recurrenceInterval > 0 && ["Week", "Month", "Year"].includes(value.recurrenceUnit)) &&
+        Array.isArray(value.groups) && value.groups.length > 0 && ids(value.groups, "groupId") && ids(value.groups, "categoryId"));
+    const seen = new Set();
+    for (const g of value.groups) {
+        check(optional(g.memo) && Array.isArray(g.details) && g.details.length > 0);
+        for (const d of g.details) {
+            check(isId(d?.detailId) && !seen.has(canonicalUuid(d.detailId)) && int32(d.displayOrder) && d.displayOrder >= 0 &&
+                text(d.name) && optional(d.memo) && int32(d.unitPrice) && int32(d.quantity) && d.quantity > 0 && int32(d.discountAmount) &&
+                storedRate(d.discountRate, true) && (d.taxRate === null || storedRate(d.taxRate, false)) &&
+                ["Fixed", "Variable", "Excluded"].includes(d.expenseType) && ["Regular", "Irregular", "Temporary"].includes(d.occurrenceType) &&
+                Array.isArray(d.personIds) && d.personIds.every(isId) && new Set(d.personIds.map(canonicalUuid)).size === d.personIds.length);
+            seen.add(canonicalUuid(d.detailId));
+        }
+    }
+    return value;
+}
 
 function masters(ledger, persons, methods, cats, tax) {
     const { isId } = window.BusinessHttp;
@@ -31,19 +73,20 @@ function masters(ledger, persons, methods, cats, tax) {
 function buildFields(changed) {
     const groups = id("groups");
     const form = id("receiptForm");
-    let data, baseline;
+    let data, baseline, savedPaymentId;
+    const savedGroups = new Map();
     function inputValues() {
         return JSON.stringify(all(form, "input,select").filter(el => el.type !== "checkbox" || el.checked)
-            .map(el => [el.name || el.id, el.validity.badInput ? null : el.value]));
+            .map(el => [el.name || el.id, el.closest(".detail")?.dataset.detailId ?? null, el.validity.badInput ? null : el.value]));
     }
     const date = () => id("transactionAt").value.slice(0, 10);
     const person = personId => data.people.find(p => window.BusinessHttp.sameId(p.personId, personId));
     const category = group => data.categories.find(c => c.categoryId === field(group, "categoryId").value);
 
     // 取引日・マスタ更新で候補外になった選択も表示し、本人が修正するまで送らない。
-    function options(select, items, initial) {
+    function options(select, items, initial, missingLabel) {
         const old = initial ?? select.value;
-        const label = select.selectedOptions[0]?.textContent ?? old;
+        const label = missingLabel ?? (old === select.value ? select.selectedOptions[0]?.textContent : undefined) ?? old;
         select.replaceChildren(new Option("選択してください", ""));
         for (const [value, text] of items) select.add(new Option(text, value));
         const missing = !!old && !items.some(([value]) => value === old);
@@ -52,19 +95,20 @@ function buildFields(changed) {
         select.value = old;
         select.setCustomValidity(missing ? "現在有効な候補を選び直してください。" : "");
     }
-    function refreshDetail(row, cat, defaults) {
+    function refreshDetail(row, cat, defaults, saved) {
         const day = date();
         const history = data.rates.filter(r => validOn(r, day));
-        const rates = [...new Set(history.map(r => r.rate).filter(r => r !== null))].sort((a, b) => Number(a) - Number(b));
+        const rates = [...new Set(history.map(r => r.rate).filter(r => r !== null).map(normalizedRate))].sort((a, b) => Number(a) - Number(b));
         const initial = history.find(r => r.taxCategoryCode === cat?.taxCategoryCode);
         const initialRate = cat?.taxCategoryCode === "Exempt" ? "exempt" : initial ? taxValue(initial.rate) : "";
         options(field(row, "taxRate"), [["exempt", "非課税"], ...rates.map(r => [r, r + "%"])],
-            defaults ? initialRate : undefined);
+            saved ? taxValue(saved.taxRate) : defaults ? initialRate : undefined);
         const income = cat?.incomeExpense === "Income";
         options(field(row, "expenseType"), income ? [["Excluded", "対象外"]] :
-            [["Variable", "変動費"], ["Fixed", "固定費"], ["Excluded", "対象外"]], defaults ? (income ? "Excluded" : "Variable") : undefined);
+            [["Variable", "変動費"], ["Fixed", "固定費"], ["Excluded", "対象外"]], saved?.expenseType ?? (defaults ? (income ? "Excluded" : "Variable") : undefined));
         const box = row.querySelector(".people");
-        const selected = new Map(all(box, "input:checked").map(c => [c.value, c.parentElement.textContent]));
+        const selected = saved ? new Map(saved.personIds.map(key => [key, person(key)?.name ?? key])) :
+            new Map(all(box, "input:checked").map(c => [c.value, c.parentElement.textContent]));
         box.replaceChildren();
         const eligible = data.people.filter(p => validOn(p, day));
         const people = eligible.map(p => [p.personId, p.name, false]);
@@ -77,37 +121,57 @@ function buildFields(changed) {
             check.type = "checkbox";
             check.value = key;
             check.checked = selected.has(key);
-            check.setCustomValidity(missing && check.checked ? "対象外の人物を外してください。" : "");
+            check.toggleAttribute("data-unavailable", missing);
+            checkPerson(check);
             label.append(check, document.createTextNode(name));
             box.append(label);
         }
     }
-    function refreshGroup(group, defaults = false) {
-        options(field(group, "categoryId"), data.categories.filter(c => validOn(c, date())).map(c => [c.categoryId, c.name]));
+    function checkPerson(check) {
+        check.setCustomValidity(check.checked && check.hasAttribute("data-unavailable") ? "対象外の人物を外してください。" : "");
+    }
+    function refreshGroup(group, defaults = false, saved) {
+        const selected = saved?.categoryId ?? field(group, "categoryId").value;
+        options(field(group, "categoryId"), data.categories.filter(c => validOn(c, date())).map(c => [c.categoryId, c.name]),
+            selected, data.categories.find(c => c.categoryId === selected)?.name);
         for (const row of all(group, ".detail")) refreshDetail(row, category(group), defaults);
     }
-    function refresh() {
+    function refresh(paymentId = id("paymentMethodId").value) {
         const { ledger } = data;
         const available = data.methods.filter(m => {
             const owner = person(m.ownerPersonId);
+            // 他人所有の既存レシートを閲覧する場合にも、該当する支払方法名を表示する。
             return owner && validOn(owner, date()) && validOn(m, date()) &&
-                (ledger.role === "Admin" || window.BusinessHttp.sameId(ledger.myPersonId, owner.personId));
+                (ledger.role === "Admin" || window.BusinessHttp.sameId(ledger.myPersonId, owner.personId) ||
+                    window.BusinessHttp.sameId(savedPaymentId, m.paymentMethodId));
         });
-        options(id("paymentMethodId"), available.map(m => [m.paymentMethodId,
-            (window.BusinessHttp.sameId(ledger.myPersonId, m.ownerPersonId) ? "" : "（" + person(m.ownerPersonId).name + "）") + m.name]));
+        const label = m => (window.BusinessHttp.sameId(ledger.myPersonId, m.ownerPersonId) ? "" : "（" +
+            (person(m.ownerPersonId)?.name ?? m.ownerPersonId) + "）") + m.name;
+        const current = data.methods.find(m => m.paymentMethodId === paymentId);
+        options(id("paymentMethodId"), available.map(m => [m.paymentMethodId, label(m)]), paymentId, current && label(current));
         for (const group of all(groups, ".group")) refreshGroup(group);
     }
-    function appendDetail(group) {
+    function appendDetail(group, saved) {
         const row = id("detailTemplate").content.firstElementChild.cloneNode(true);
         group.querySelector(".details").append(row);
-        refreshDetail(row, category(group), true);
+        if (saved) {
+            row.dataset.detailId = saved.detailId;
+            for (const name of ["unitPrice", "quantity", "discountAmount", "discountRate", "occurrenceType"])
+                field(row, name).value = saved[name];
+            field(row, "detailName").value = saved.name;
+            field(row, "detailMemo").value = saved.memo ?? "";
+        }
+        refreshDetail(row, category(group), !saved, saved);
         return row;
     }
-    function appendGroup() {
+    function appendGroup(saved) {
         const group = id("groupTemplate").content.firstElementChild.cloneNode(true);
         groups.append(group);
-        refreshGroup(group);
-        appendDetail(group);
+        refreshGroup(group, false, saved);
+        if (saved) {
+            field(group, "groupMemo").value = saved.memo ?? "";
+            for (const line of saved.details) appendDetail(group, line);
+        } else appendDetail(group);
         return group;
     }
     const remove = (node, fallback) => {
@@ -134,7 +198,7 @@ function buildFields(changed) {
         else if (event.target.name === "categoryId") refreshGroup(event.target.closest(".group"), true);
         else if (event.target.name === "taxRate" || event.target.name === "expenseType")
             refreshDetail(event.target.closest(".detail"), category(event.target.closest(".group")), false);
-        else if (event.target.closest(".people")) event.target.setCustomValidity("");
+        else if (event.target.closest(".people")) checkPerson(event.target);
         changed();
     }
     form.addEventListener("input", input);
@@ -170,16 +234,25 @@ function buildFields(changed) {
             taxInclusionMode: id("inclusion").value, taxRoundingMode: id("rounding").value,
             recurrenceInterval: interval.value ? interval.valueAsNumber : null, recurrenceUnit: interval.value ? id("unit").value : null,
             memo: text(id("receiptMemo")), isProvisional: id("provisional").checked,
-            groups: allGroups.map(group => ({
-                categoryId: field(group, "categoryId").value, memo: text(field(group, "groupMemo")),
-                details: all(group, ".detail").map((r, index) => ({
-                    displayOrder: index, name: text(field(r, "detailName")), unitPrice: field(r, "unitPrice").valueAsNumber,
-                    quantity: field(r, "quantity").valueAsNumber, discountAmount: field(r, "discountAmount").valueAsNumber,
-                    discountRate: field(r, "discountRate").value, taxRate: field(r, "taxRate").value === "exempt" ? null : field(r, "taxRate").value,
-                    expenseType: field(r, "expenseType").value, occurrenceType: field(r, "occurrenceType").value,
-                    memo: text(field(r, "detailMemo")), personIds: all(r, ".people input:checked").map(c => c.value)
-                }))
-            }))
+            groups: allGroups.map(group => {
+                const categoryId = field(group, "categoryId").value;
+                const saved = savedGroups.get(categoryId);
+                const rows = all(group, ".detail");
+                const originalOrder = rows.length === saved?.details.length &&
+                    rows.every((r, index) => r.dataset.detailId === saved.details[index].detailId);
+                return {
+                    ...(saved && { groupId: saved.groupId }), categoryId, memo: text(field(group, "groupMemo")),
+                    details: rows.map((r, index) => ({
+                        ...(r.dataset.detailId && { detailId: r.dataset.detailId }),
+                        displayOrder: originalOrder ? saved.details[index].displayOrder : index,
+                        name: text(field(r, "detailName")), unitPrice: field(r, "unitPrice").valueAsNumber,
+                        quantity: field(r, "quantity").valueAsNumber, discountAmount: field(r, "discountAmount").valueAsNumber,
+                        discountRate: field(r, "discountRate").value, taxRate: field(r, "taxRate").value === "exempt" ? null : field(r, "taxRate").value,
+                        expenseType: field(r, "expenseType").value, occurrenceType: field(r, "occurrenceType").value,
+                        memo: text(field(r, "detailMemo")), personIds: all(r, ".people input:checked").map(c => c.value)
+                    }))
+                };
+            })
         };
     }
     // APIの項目パスは既知の項目だけに対応付け、未知のパスをDOMや文言に流用しない。
@@ -238,27 +311,46 @@ function buildFields(changed) {
         return summary.length ? summary.join("\n") : error.detail || "入力内容を修正してください。";
     }
     return {
-        load(next) {
+        load(next, saved) {
             const first = !data;
             data = next;
-            if (first) {
+            if (saved) {
+                groups.replaceChildren();
+                savedGroups.clear();
+                savedPaymentId = saved.paymentMethodId;
+                id("transactionAt").value = saved.transactionAt;
+                id("shopName").value = saved.shopName;
+                id("shopLocation").value = saved.shopLocation ?? "";
+                id("inclusion").value = saved.taxInclusionMode;
+                id("rounding").value = saved.taxRoundingMode;
+                id("receiptMemo").value = saved.memo ?? "";
+                id("provisional").checked = saved.isProvisional;
+                id("interval").value = saved.recurrenceInterval ?? "";
+                id("unit").value = saved.recurrenceUnit ?? "Month";
+                for (const g of saved.groups) {
+                    savedGroups.set(g.categoryId, g);
+                    appendGroup(g);
+                }
+            } else if (first) {
                 const now = new Date();
                 id("transactionAt").value = String(now.getFullYear()).padStart(4, "0") + "-" +
                     String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0") + "T00:00";
                 appendGroup();
             }
-            refresh();
-            if (first) baseline = inputValues();
+            refresh(saved?.paymentMethodId);
+            if (first || saved) baseline = inputValues();
         },
         modified: () => inputValues() !== baseline,
         clear() {
             form.reset();
             groups.replaceChildren();
             id("paymentMethodId").replaceChildren();
+            savedGroups.clear();
+            savedPaymentId = null;
             data = null;
         },
         clearErrors, showErrors, snapshot
     };
 }
-window.ReceiptFormFields = Object.freeze({ masters, buildFields, amount: value => money.format(value) + " 円" });
+window.ReceiptFormFields = Object.freeze({ detail, masters, buildFields, amount: value => money.format(value) + " 円" });
 })();

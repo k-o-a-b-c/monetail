@@ -183,7 +183,7 @@ Domain・API・Windows Client・Windows Presentation・Windows Storageのテス�
 
 API・Windows Client・Windows Presentationでは、既存テストの取消条件を維持するため、テストランナーのトークンへの置換を求める `xUnit1051` をプロジェクト単位で無効にする。
 
-Webレシート登録の画面間試験は [Web Receipt Browser](../.github/workflows/web-receipt-browser.yml) で実行する。専用の一時DB・認証器で実ホストにログインし、通常計算と計算通信失敗時の明示登録、保存月一覧の取得再試行で登録を再送しないことを確認する。[試験スクリプト](Monetail.Api.Tests/browser-receipt-registration.sh)はReleaseビルドと開発時のみのPlaywright・Chromiumを使用し、製品依存には追加しない。実機のOS認証器・日本語IME・Safari/Androidとの独立確認は別に扱う。
+Webレシート登録の画面間試験は [Web Receipt Browser](../.github/workflows/web-receipt-browser.yml) で実行する。専用の一時DB・認証器で実ホストにログインし、通常計算と計算通信失敗時の明示登録、保存月一覧の取得再試行で登録を再送しないことを確認する。月一覧の取引日時から既存レシートを開き、閲覧・訂正、2画面間の版競合・明示再読込、削除の取消・確定、書込後の一覧取得だけの再試行を実際のAPIで検証する。[試験スクリプト](Monetail.Api.Tests/browser-receipt-registration.sh)はReleaseビルドと開発時のみのPlaywright・Chromiumを使用し、製品依存には追加しない。実機のOS認証器・日本語IME・Safari/Androidとの独立確認は別に扱う。
 
 ブラウザーのスクリプト検証はNode.jsで`node --test tests/Monetail.Api.Tests/registration-ui.test.js`を実行する。DOM・WebAuthn・通信だけを合成し、製品のスクリプト本体を実行する。CIではAPIテストと同じ検証入力に含める。API全件・Node検証・旧VB実計算照合と、同じAPI検証ジョブで必要になったDocker/Compose検証の成功後にだけ、api成功記録を保存する。旧VB実計算照合の入力もapiの指紋に含める。
 

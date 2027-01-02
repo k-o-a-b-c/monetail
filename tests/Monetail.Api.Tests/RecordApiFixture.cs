@@ -43,7 +43,11 @@ internal sealed class RecordApiFixture : IAsyncDisposable
     })!.AsObject();
     public JsonObject Update(JsonObject detail)
     {
-        var result = detail.DeepClone().AsObject(); result.Remove("receiptId"); result["requestId"] = Guid.NewGuid().ToString("D"); return result;
+        var result = detail.DeepClone().AsObject();
+        result.Remove("receiptId");
+        result.Remove("totalAmount");
+        result["requestId"] = Guid.NewGuid().ToString("D");
+        return result;
     }
     public async Task<string> CreateReceipt(JsonObject input)
     {

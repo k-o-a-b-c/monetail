@@ -78,12 +78,27 @@ async function readJson(response, mediaType, problemStatus) {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
     return value;
 }
-async function readProblem(response, status) {
+// 現在のフォームでなく固定済みPUT本文の、実在する項目だけを受理する。
+function hasReceiptMasterField(groups, field) {
+    if (!Array.isArray(groups) || typeof field !== "string") return false;
+    if (field === "paymentMethodId") return true;
+    const path = /^groups\[(0|[1-9]\d*)\]\.(?:categoryId|details\[(0|[1-9]\d*)\]\.(?:expenseType|taxRate|personIds\[(0|[1-9]\d*)\]))$/.exec(field);
+    if (!path) return false;
+    const [, groupIndex, detailIndex, personIndex] = path;
+    const group = groups[groupIndex];
+    if (!group || detailIndex === undefined) return Boolean(group);
+    const detail = group.details[detailIndex];
+    return Boolean(detail) && (personIndex === undefined || Object.hasOwn(detail.personIds, personIndex));
+}
+async function readProblem(response, status, receiptGroups = null) {
     if (response.status !== status) throw new Error();
     const result = await readJson(response, "application/problem+json", status);
     if (typeof result.type !== "string" || result.status !== status ||
         typeof result.title !== "string" || typeof result.detail !== "string" ||
-        ["latest", "permissions", "field"].some(key => Object.hasOwn(result, key))) throw new Error();
+        ["latest", "permissions"].some(key => Object.hasOwn(result, key))) throw new Error();
+    if (status === 400 && result.type === problemBase + "master_changed") {
+        if (!hasReceiptMasterField(receiptGroups, result.field)) throw new Error();
+    } else if (Object.hasOwn(result, "field")) throw new Error();
     if (Object.hasOwn(result, "errors") && !(status === 400 && result.type === problemBase + "invalid_input" &&
         result.errors && typeof result.errors === "object" && !Array.isArray(result.errors) &&
         Object.entries(result.errors).length > 0 && Object.values(result.errors).every(items =>
@@ -97,7 +112,7 @@ const account = signal => window.AuthPasskeys.readCurrentAccount(signal, json, r
 const send = (path, body, { signal, key, beforeSend, expectedAuthUserId, method = "POST" }) =>
     window.AuthPasskeys.sendWithCsrf(path, body, method, key, { signal, beforeSend, expectedAuthUserId, readSuccess: json, sendRequest: request });
 
-async function failure(response, acceptsRequestConflict = false) {
+async function failure(response, acceptsRequestConflict = false, acceptsRevisionConflict = false, receiptGroups = null) {
     const { status } = response;
     const unknown = () => Object.assign(new Error("応答を確認できませんでした。"), { responseStatus: status, outcomeUnknown: true });
     const media = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
@@ -108,10 +123,12 @@ async function failure(response, acceptsRequestConflict = false) {
         429: "時間をおいて再試行してください。", 503: "一時的に利用できません。" };
     const expected = { invalid_input: 400, forbidden: 403, not_found: 404, store_unavailable: 503 };
     if (acceptsRequestConflict) expected.request_conflict = 422;
+    if (acceptsRevisionConflict) expected.revision_conflict = 409;
+    if (Array.isArray(receiptGroups)) expected.master_changed = 400;
     let code, problem;
     try {
         if (media === "application/problem+json") {
-            problem = await readProblem(response, status);
+            problem = await readProblem(response, status, receiptGroups);
             const { type } = problem;
             code = type.startsWith(problemBase) ? type.slice(problemBase.length) : undefined;
             if (!code || expected[code] !== status) return unknown();
@@ -129,7 +146,7 @@ async function failure(response, acceptsRequestConflict = false) {
     const seconds = status === 429 && /^\d+$/.test(header ?? "") ? Number(header) : NaN;
     const retryAfter = Number.isSafeInteger(seconds) ? seconds : null;
     return Object.assign(new Error(retryAfter === null ? problem?.detail || messages[status] : retryAfter + "秒以上おいて再試行してください。"),
-        { status, responseStatus: status, code, detail: problem?.detail, errors: problem?.errors, retryAfter, outcomeUnknown: false });
+        { status, responseStatus: status, code, field: problem?.field, detail: problem?.detail, errors: problem?.errors, retryAfter, outcomeUnknown: false });
 }
 async function get(path, signal) {
     const response = await request(path, { credentials: "same-origin", cache: "no-store", signal });

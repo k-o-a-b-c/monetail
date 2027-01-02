@@ -153,7 +153,12 @@ async function showMonth(signal) {
             row.totalAmount.toLocaleString("ja-JP") + "円", row.memo, row.isProvisional ? "仮登録" : ""].entries()) {
             const td = document.createElement("td");
             if (index === 3) td.className = "amount";
-            td.textContent = value ?? "";
+            if (index === 0) {
+                const link = document.createElement("a");
+                link.href = "/receipts/detail?" + new URLSearchParams({ledgerId: opened.ledgerId, receiptId: row.receiptId, month});
+                link.textContent = value;
+                td.append(link);
+            } else td.textContent = value ?? "";
             tr.append(td);
         }
         nodes.append(tr);

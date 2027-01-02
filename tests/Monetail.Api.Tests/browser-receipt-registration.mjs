@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { verifyAccountBoundForms } from "./browser-receipt-registration-accounts.mjs";
+import { verifyReceiptCorrections } from "./browser-receipt-registration-edit.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
@@ -133,6 +134,7 @@ try {
     }
     assert.equal(await page.locator("#rows tr").count(), 2);
     await verifyAccountBoundForms({ browser, page, origin, ledgerId, month, paymentId, categoryId, attachAuthenticator });
+    await verifyReceiptCorrections({ page, origin, ledgerId, month });
     console.log("実Chromium・実API：ログイン、上限超過理由の表示と訂正、保存前合計、計算通信失敗後の明示登録、保存月一覧のGET再試行が成功");
 } finally {
     await browser.close();

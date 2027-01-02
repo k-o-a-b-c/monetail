@@ -110,7 +110,10 @@ test("保存後の月一覧失敗はGETだけを再試行。0円を欠測とせ�
     await flush();
     assert.deepEqual(p.calls.slice(before), ["GET /ledgers/" + ledgerId + "/receipts?month=2027-01"]);
     const cells = p.el("rows").children[0].children[0].children;
-    assert.deepEqual(cells.map(c => c.textContent), ["2027-01-02 12:00:00", "<店>", "", "0円", "", "仮登録"]);
+    const link = cells[0].children[0];
+    assert.equal(link.textContent, "2027-01-02 12:00:00");
+    assert.equal(link.href, "/receipts/detail?" + new URLSearchParams({ledgerId, receiptId: self, month: "2027-01"}));
+    assert.deepEqual(cells.slice(1).map(c => c.textContent), ["<店>", "", "0円", "", "仮登録"]);
 });
 
 
