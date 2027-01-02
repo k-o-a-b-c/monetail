@@ -162,8 +162,18 @@ public partial class App
         await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Receipts, IsLoading: false } && List().Items.Count == 100);
         var oldPage = Page()!;
         fixture.RejectSession = true;
-        await oldPage.ViewModel!.RefreshAsync();
+        var expiredSelector = Find<SelectorBar>(root, "InspectionSelector");
+        expiredSelector.SelectedItem = expiredSelector.Items[1];
         await Wait(() => Visible(root, "LoginPage") && oldPage.ViewModel is null);
         Check(oldPage.ViewModel is null, "点検の認証失効で古い行を退避せずページを解放");
+        var beforeLogin = reads.Count;
+        fixture.RejectSession = false;
+        fixture.CompleteLogin = true;
+        await InvokeAsync(() => Find<Button>(root, "LoginButton"));
+        await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Balances, IsLoading: false } &&
+            List().Items.Count == 1 && List().Items[0] is BalanceInspectionItem);
+        Check(!ReferenceEquals(Page(), oldPage) && reads.Skip(beforeLogin).SequenceEqual(new[] { (false, (string?)null) }) &&
+            Find<SelectorBar>(root, "InspectionSelector").SelectedItem == Find<SelectorBar>(root, "InspectionSelector").Items[1],
+            "同じ本人の再ログイン後はレシートへ戻らず、元の残高差異だけを先頭からGETして表示する");
     }
 }

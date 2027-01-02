@@ -607,15 +607,18 @@ public partial class App
                 if (request.Method != HttpMethod.Get) { Writes++; throw new InvalidOperationException("保存は未接続"); }
                 if (request.RequestUri!.AbsolutePath.EndsWith("/receipts")) return Task.FromResult(PaymentServer.Json(new { receipts = Array.Empty<object>(), nextCursor = (string?)null }));
                 Details++;
-                return Task.FromResult(PaymentServer.Json(new {
-                    receiptId = Id, revision = Revision, transactionAt = DateTime.Today.ToString("yyyy-MM-dd") + "T00:00:00", shopName = "既存", isProvisional = false, shopLocation = (string?)null,
-                    paymentMethodId = Payments.ActiveId, taxInclusionMode = "Inclusive", taxRoundingMode = "Floor", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null,
-                    groups = new[] { new { groupId = Guid.NewGuid(), categoryId = Categories.Rows[0].CategoryId, memo = (string?)null, details = new[] {
-                        new { detailId = Guid.NewGuid(), displayOrder = 0, name = "保存済み明細", unitPrice = 100, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = "10",
-                            expenseType = "Variable", occurrenceType = "Irregular", memo = (string?)null, personIds = new[] { Payments.Mine } }
-                    } } }
-                }));
+                return Task.FromResult(PaymentServer.Json(Detail()));
             };
         }
+
+        internal object Detail(bool provisional = false) => new
+        {
+            receiptId = Id, revision = Revision, transactionAt = DateTime.Today.ToString("yyyy-MM-dd") + "T00:00:00", shopName = "既存", isProvisional = provisional, shopLocation = (string?)null,
+            paymentMethodId = Payments.ActiveId, taxInclusionMode = "Inclusive", taxRoundingMode = "Floor", recurrenceInterval = (int?)null, recurrenceUnit = (string?)null, memo = (string?)null,
+            groups = new[] { new { groupId = Guid.NewGuid(), categoryId = Categories.Rows[0].CategoryId, memo = (string?)null, details = new[] {
+                new { detailId = Guid.NewGuid(), displayOrder = 0, name = "保存済み明細", unitPrice = 100, quantity = 1, discountAmount = 0, discountRate = "0", taxRate = "10",
+                    expenseType = "Variable", occurrenceType = "Irregular", memo = (string?)null, personIds = new[] { Payments.Mine } }
+            } } }
+        };
     }
 }
