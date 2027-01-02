@@ -55,9 +55,18 @@ button, .people label { display: inline-block; margin: .3rem .5rem .3rem 0; padd
 <button type="button" id="editReceipt" hidden>編集</button>
 <button type="button" id="deleteReceipt" hidden>削除</button>
 <button type="button" id="reloadConflict" hidden>入力を破棄して再読込</button>
+<button type="button" id="duplicateReceipt" hidden disabled>流用登録</button>
 <button type="submit" id="saveReceipt" disabled>登録</button>
 <button type="button" id="retrySave" hidden>同じ内容で再送</button>
 </form>
+<dialog id="duplicateDialog" aria-labelledby="duplicateTitle">
+<h2 id="duplicateTitle">別のレシートとして登録しますか？</h2>
+<p id="duplicateSummary"></p>
+<form method="dialog">
+<button value="cancel" autofocus>キャンセル</button>
+<button id="confirmDuplicate" value="duplicate">流用登録する</button>
+</form>
+</dialog>
 <dialog id="deleteDialog" aria-labelledby="deleteTitle">
 <h2 id="deleteTitle">このレシートを削除しますか？</h2>
 <p id="deleteSummary"></p>

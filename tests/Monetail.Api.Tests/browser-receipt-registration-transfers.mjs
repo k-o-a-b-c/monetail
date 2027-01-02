@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyDuplicate } from "./browser-receipt-registration-duplicates.mjs";
 
 // レシートで使った現金と同じ所有人物にもう一つ支払方法を作る。業務データは一時DB内だけ。
 async function addDestination(page, ledgerId, sourceId) {
@@ -124,6 +125,7 @@ export async function verifyTransfers({ page, origin, ledgerId, month, paymentId
         assert.equal(rejected.request().postDataJSON().revision, revision);
         await stale.locator("#reloadConflict").waitFor();
         assert.equal(await stale.locator("#saveTransfer").isDisabled(), true);
+        assert.equal(await stale.locator("#duplicateTransfer:visible:enabled").count(), 0);
         assert.equal(await stale.locator("#memo").inputValue(), "競合側の入力");
         assert.equal(staleReads, 1, "競合時には自動再読込しない");
         const reloaded = reply(stale, api, "GET");
@@ -136,6 +138,8 @@ export async function verifyTransfers({ page, origin, ledgerId, month, paymentId
         assert.equal(await stale.locator("#amount").inputValue(), "4321");
         assert.equal(await stale.locator("#memo").inputValue(), "店頭入金");
         assert.equal(staleReads, 2);
+
+        await verifyDuplicate({ page, origin, ledgerId, month, transfer: true });
 
         const dialog = stale.locator("dialog[open]");
         await stale.locator("#deleteTransfer").click();

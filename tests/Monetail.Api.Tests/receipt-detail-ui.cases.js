@@ -326,3 +326,67 @@ test("既存レシート：不明だった同一要求の再送が403となり�
     assert.equal(f.item("retrySave").hidden, false);
     assert.equal(f.sends.length, 2);
 });
+
+const copiedId = "01958598-708d-71cc-b736-aa616ad664bc";
+const collection = "/ledgers/" + ledgerId + "/receipts";
+const created = (id = copiedId) => new Response(null, {status:201, headers:{Location:collection + "/" + id}});
+async function duplicate(f, choice = "duplicate") {
+    f.item("duplicateReceipt").click();
+    if (f.item("duplicateDialog").open) f.item("duplicateDialog").close(choice);
+    await flush();
+}
+test("レシート全体の流用：変更なしでも可。取消では送らず、現在の全業務値だけを別件作成する", async () => {
+    const f = await fixture();
+    assert.equal(f.item("duplicateReceipt").hidden,true);
+    f.edit();
+    assert.equal(f.item("duplicateReceipt").disabled,false);
+    await duplicate(f,"cancel");
+    assert.equal(f.sends.length,0);
+    const original = structuredClone(f.data);
+    const input = f.snapshot();
+    input.transactionAt = "2027-02-01T10:11:12"; input.isProvisional = true;
+    input.memo = "新規のメモ"; input.groups[0].memo = "科目";
+    f.change("現在入力中の店");
+    f.responses.push(created());
+    await duplicate(f);
+    assert.equal(f.sends.length,1);
+    const sent = f.sends[0];
+    assert.equal(sent.url,collection); assert.equal(sent.method,"POST");
+    assert.equal(sent.actor,"original"); assert.match(sent.key,/^[0-9a-f-]{36}$/);
+    assert.deepEqual(JSON.parse(JSON.stringify(sent.body)), {shopName:"現在入力中の店", transactionAt:"2027-02-01T10:11:12",
+        paymentMethodId:"old", isProvisional:true, memo:"新規のメモ",
+        groups:[{categoryId:"cat",memo:"科目",details:[{displayOrder:10,personIds:[second]}]}]});
+    assert.deepEqual(f.data,original);
+    assert.match(f.moves[0],/month=2027-02/);
+});
+test("レシート全体の流用：元IDを指す201は確定しない。未編集でも別件POSTは同一要求だけを再送する", async () => {
+    const f = await fixture(); f.edit();
+    f.responses.push(created(receiptId)); await duplicate(f);
+    const frozen=JSON.stringify(f.sends[0].body), key=f.sends[0].key;
+    assert.equal(f.moves.length,0); assert.equal(f.item("retrySave").hidden,false);
+    assert.equal(f.item("duplicateReceipt").hidden,true);
+    await f.restore(); await duplicate(f); await f.submit();
+    assert.equal(f.sends.length,1);
+    f.responses.push(problem(403,"forbidden")); await f.retry();
+    assert.equal(f.moves.length,0); assert.equal(f.item("retrySave").hidden,false);
+    f.responses.push(created()); await f.retry();
+    assert.deepEqual(f.sends.map(x=>[x.url,x.method,x.key,JSON.stringify(x.body)]),
+        Array(3).fill([collection,"POST",key,frozen]));
+    assert.equal(f.moves.length,1);
+});
+test("レシート全体の流用：競合・権限喪失・送信前の別本人では複製せず、POSTの404は元レシートの消失にしない", async () => {
+    for (const state of ["Viewer","失権","競合","別本人"]) {
+        const f = await fixture(state === "Viewer" ? state : "Editor"); f.edit();
+        if (state === "失権") { f.owned=false; await f.restore(); }
+        if (state === "競合") { f.responses.push(problem(409,"revision_conflict")); await f.submit(); }
+        if (state === "別本人") f.account="changed";
+        await duplicate(f);
+        assert.equal(f.sends.filter(x=>x.method==="POST").length,0);
+    }
+    const f = await fixture(); f.edit();
+    f.responses.push(problem(404,"not_found")); await duplicate(f);
+    assert.equal(f.item("duplicateReceipt").hidden,false); assert.equal(f.item("duplicateReceipt").disabled,false);
+    assert.equal(f.item("reloadConflict").hidden,true); assert.equal(f.moves.length,0);
+    f.responses.push(created()); await duplicate(f);
+    assert.notEqual(f.sends[0].key,f.sends[1].key); assert.equal(f.moves.length,1);
+});

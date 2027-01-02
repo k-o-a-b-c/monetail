@@ -99,6 +99,7 @@ export async function verifyReceiptCorrections({ page, origin, ledgerId, month }
         await stale.locator("#reloadConflict").waitFor();
         assert.equal(await stale.locator("#shopName").inputValue(), "競合側の入力");
         assert.equal(await stale.locator("#saveReceipt").isDisabled(), true);
+        assert.equal(await stale.locator("#duplicateReceipt:visible:enabled").count(), 0);
         assert.equal(staleReads.length, 1, "競合時は詳細を自動取得しない");
         const reloaded = response(stale, "GET");
         await stale.locator("#reloadConflict").click();

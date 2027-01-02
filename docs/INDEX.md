@@ -142,8 +142,9 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 | F-2 | [データ点検](specs/winui/features/record-home.md#データ点検r10)：レシート（仮登録・対象人物0人）と残高差異を[点検API](specs/api/features/inspections.md)で取得し、既存編集へ接続 |
 | F-3 | **保留**：ポイント専用の設定・取引を今回は実装せずB-1へ進む。旧DBの記録は[移行時の事前検査](migration/data-calculation-audit.md#3-新たに見つかった移行時の重要差異と事前検査)で確認する |
 | B-1 | Web認証・管理・家計簿招待を維持し、通常ログイン後の[家計簿選択・月一覧・レシート新規登録](specs/web/features/receipt-entry.md)の画面契約を確定 |
-| B-2 | [新規登録](https://github.com/k-o-a-b-c/monetail/pull/591)に続いて、月一覧からの[閲覧・編集・削除](https://github.com/k-o-a-b-c/monetail/pull/592)を実装。流用・履歴候補は後続 |
-| B-3 | [Webの振替月一覧・閲覧・新規登録・編集・削除](specs/web/features/transfers.md)を既存APIに接続。その他の業務画面は範囲確定後に整備 |
+| B-2 | [新規登録](https://github.com/k-o-a-b-c/monetail/pull/591)に続いて、月一覧からの[閲覧・編集・削除](https://github.com/k-o-a-b-c/monetail/pull/592)を実装。取引全体の流用登録はB-4、明細単位の流用・履歴候補は後続 |
+| B-3 | [Webの振替月一覧・閲覧・新規登録・編集・削除](https://github.com/k-o-a-b-c/monetail/pull/593)を既存APIに接続 |
+| B-4 | [レシート](specs/web/features/receipt-entry.md#取引全体の流用登録)・[振替](specs/web/features/transfers.md#取引全体の流用登録)の編集画面から取引全体を流用登録。その他の業務画面は範囲確定後に整備 |
 | R-1 | 全体の仕様適合・認証認可・データ整合性・依存・性能・テスト・ドキュメントの最終確認 |
 | R-2 | 旧版データ引継ぎの設計・リハーサル、実データ照合 |
 | R-3 | API/Windows/Webの配備・配布、バックアップ復旧・切替・ロールバックの検証、リリース判断 |
@@ -154,6 +155,6 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 
 - 実Windowsでの操作、実レシート・実DBとの照合、実配備の切替・ロールバックとバックアップ復旧の確認。自動検証の範囲は[テスト・CI](../tests/README.md)を参照する。
 - 旧Windows版DBからの一度きりの[データ引継ぎ](migration/legacy-database.md)と、そのリハーサル。
-- レシート・振替の流用、履歴候補・自動補完など、残るPC／スマートフォンのWeb業務入力。ポイント専用機能は必要になった段階で採用範囲を相談する。
+- レシート明細1行の流用、レシート・振替の履歴候補・自動補完など、残るPC／スマートフォンのWeb業務入力。ポイント専用機能は必要になった段階で採用範囲を相談する。
 
 完了済みの作業や過去の候補は[履歴](https://github.com/k-o-a-b-c/monetail/blob/c820ac4fd13c2f76318b88108e8fe68c4f300ef6/docs/history.md#note-07)へ保存した。履歴に残る未実施確認を完了済みとみなさない。検証方法・方針は[tests/README.md](../tests/README.md)、実行結果は対象PR・CIで管理する。
