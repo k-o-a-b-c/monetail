@@ -35,7 +35,7 @@ Windows 11／WinUI 3版の表示と利用者操作を定める。旧Windows版�
 | --- | --- |
 | [起動・接続・認証復帰](features/connection.md) | A01〜A05、M14〜M15 |
 | [家計簿一覧・管理・切替](features/ledger-onboarding.md) | A06〜A09 |
-| [記録ホームと共通フィルター](features/record-home.md)・[データ点検への入口](features/record-home.md#データ点検への入口dec-524) | R01、R10（入口・遷移のみ確定） |
+| [記録ホームと共通フィルター](features/record-home.md)・[データ点検への入口](features/record-home.md#データ点検への入口dec-524) | R01、R10 |
 | [レシート一覧・編集](features/receipts.md)・[履歴候補・自動補完](features/receipt-history.md) | R02〜R03 |
 | [振替一覧・編集](features/transfers.md) | R04〜R05 |
 | [残高一覧・編集](features/balances.md) | R06〜R07 |
