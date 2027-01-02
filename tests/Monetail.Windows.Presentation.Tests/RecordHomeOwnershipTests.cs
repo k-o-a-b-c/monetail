@@ -6,6 +6,7 @@ using Monetail.Windows.Client;
 using Monetail.Windows.Client.Ledgers;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Lists;
+using Monetail.Windows.Presentation.Inspections;
 using Monetail.Windows.Presentation.Workspace;
 using Xunit;
 
@@ -598,6 +599,30 @@ public sealed class RecordHomeOwnershipTests
         Assert.Contains($"paymentMethodId={method:D}", query);
         Assert.DoesNotContain("ownerPersonId", query);
         Assert.Null(home.Balances.SelectedDate);
+    }
+
+    [Theory]
+    [InlineData(InspectionKind.Receipts)]
+    [InlineData(InspectionKind.Balances)]
+    public async Task InspectionWriteReloadsOnlyAffectedHomeListWhenItBecomesVisible(InspectionKind kind)
+    {
+        using var fixture = new Fixture();
+        using var home = fixture.Create();
+        await home.StartAsync();
+        home.Receipts.SelectedItem = Assert.Single(home.Receipts.Rows);
+        var selected = home.Receipts.SelectedReceiptId;
+        var period = home.AppliedMonth;
+        var before = fixture.Paths.Count;
+        home.Suspend();
+        home.InvalidateAfterInspection(kind);
+        Assert.Equal(before, fixture.Paths.Count);
+        await home.ResumeAsync();
+        Assert.Equal(before + 1, fixture.Paths.Count);
+        Assert.EndsWith(kind == InspectionKind.Receipts ? "/receipts" : "/balances", fixture.Paths[^1]);
+        Assert.Equal(selected, home.Receipts.SelectedReceiptId);
+        Assert.Equal(period, home.AppliedMonth);
+        await home.ResumeAsync();
+        Assert.Equal(before + 1, fixture.Paths.Count);
     }
 
     private sealed class Fixture : IDisposable
