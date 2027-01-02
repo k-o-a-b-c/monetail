@@ -91,6 +91,7 @@ public sealed partial class MainWindow
         var ledger = currentLedger.Value.LedgerId;
         var person = account.AuthUserId;
         var api = connection.Api;
+        HttpStatusCode? deniedDetail = null;
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         receiptOpening = pending;
         receiptOpenRetryId = receiptId;
@@ -108,7 +109,8 @@ public sealed partial class MainWindow
                 await api.GetLedgerAsync(ledger, pending.Token);
             if (!Current())
                 return;
-            var model = await ReceiptEditorViewModel.OpenAsync(CreateRecordEditorContext(), receiptId, pending.Token);
+            var model = await ReceiptEditorViewModel.OpenAsync(CreateRecordEditorContext(), receiptId, pending.Token,
+                inspection is null ? null : status => deniedDetail = status);
             if (!Current())
             {
                 model.Discard();
@@ -138,7 +140,7 @@ public sealed partial class MainWindow
                     : "レシートまたは税率履歴を取得できませんでした。再試行してください。";
                 if (inspection is not null)
                 {
-                    var confirmedMissing = missing && api.LedgerPermissions(ledger)?.CurrentRole is not null;
+                    var confirmedMissing = missing && deniedDetail == HttpStatusCode.NotFound && api.LedgerPermissions(ledger)?.CurrentRole is not null;
                     if (confirmedMissing && inspection.ViewModel is { } inspectionModel)
                     {
                         recordHome?.InvalidateAfterInspection(InspectionKind.Receipts);

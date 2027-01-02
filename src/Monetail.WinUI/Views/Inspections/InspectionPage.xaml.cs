@@ -18,10 +18,10 @@ public sealed partial class InspectionPage : Page
 {
     public InspectionViewModel? ViewModel { get; private set; }
     public event Action? ReturnRequested;
-    public event Func<InspectionItem, Task>? OpenRequested;
+    public event Func<Guid?, DateOnly?, Task>? OpenRequested;
     public event Action<Exception>? ReadFailed;
     private UISettings? uiSettings;
-    private InspectionItem? retryTarget;
+    private (Guid? ReceiptId, DateOnly? Date)? retryTarget;
     private bool opening;
 
     public InspectionPage()
@@ -184,14 +184,22 @@ public sealed partial class InspectionPage : Page
     {
         if (opening || ViewModel?.Rows.Contains(item) != true || OpenRequested is not { } request)
             return;
-        retryTarget = item;
-        await request(item);
+        retryTarget = item switch
+        {
+            ReceiptInspectionItem receipt => (receipt.ReceiptId, null),
+            BalanceInspectionItem balance => (null, balance.Date),
+            _ => null
+        };
+        if (retryTarget is { } target)
+            await request(target.ReceiptId, target.Date);
     }
 
     private async void RetryOpen(object sender, RoutedEventArgs args)
     {
-        if (retryTarget is { } item)
-            await OpenRowAsync(item);
+        // 参加確認の失敗で一覧が消去されても、明示再試行は対象の識別子だけで行う。
+        // 既存の編集取得経路が本人・家計簿・画面寿命を照合し、参加確認と詳細取得を行い直す。
+        if (!opening && ViewModel is not null && retryTarget is { } target && OpenRequested is { } request)
+            await request(target.ReceiptId, target.Date);
     }
 
     public void FinishOpening()

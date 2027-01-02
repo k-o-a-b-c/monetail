@@ -39,12 +39,8 @@ public sealed partial class MainWindow
             NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 
-    private Task OpenInspectionRowAsync(InspectionItem row) => row switch
-    {
-        ReceiptInspectionItem receipt => OpenReceiptEditorAsync(receipt.ReceiptId),
-        BalanceInspectionItem balance => OpenBalanceEditorAsync(balance.Date),
-        _ => Task.CompletedTask
-    };
+    private Task OpenInspectionRowAsync(Guid? receiptId, DateOnly? date) => receiptId.HasValue
+        ? OpenReceiptEditorAsync(receiptId) : date.HasValue ? OpenBalanceEditorAsync(date) : Task.CompletedTask;
 
     private async void InspectionReadFailed(Exception error)
     {

@@ -16,6 +16,18 @@ public partial class App
         var master = new ReceiptRecoveryServer(fixture);
         var masters = master.Payments;
         var today = masters.Today;
+        var failReceiptDetail = false;
+        var receiptDetailFailures = 0;
+        var receiptHandler = fixture.ReceiptsHandler!;
+        fixture.ReceiptsHandler = (request, token) =>
+        {
+            if (failReceiptDetail && !request.RequestUri!.AbsolutePath.EndsWith("/receipts", StringComparison.Ordinal))
+            {
+                receiptDetailFailures++;
+                return Task.FromResult(NotFoundProblem());
+            }
+            return receiptHandler(request, token);
+        };
         var reads = new List<(bool Receipt, string? Cursor)>();
         var failNext = true;
         fixture.InspectionsHandler = (request, _) =>
@@ -46,12 +58,23 @@ public partial class App
                 nextCursor = (string?)null
             }));
         };
-        fixture.BalancesHandler = (request, _) => Task.FromResult(
+        var failBalanceDetail = false;
+        var balanceDetailReads = 0;
+        fixture.BalancesHandler = (request, _) =>
+        {
+            if (TransferQueryValues(request.RequestUri!).ContainsKey("date") && request.RequestUri!.AbsolutePath.EndsWith("/balances", StringComparison.Ordinal))
+            {
+                balanceDetailReads++;
+                if (failBalanceDetail)
+                    return Task.FromResult(NotFoundProblem());
+            }
+            return Task.FromResult(
             request.RequestUri!.AbsolutePath.EndsWith("/estimates", StringComparison.Ordinal)
                 ? PaymentServer.Json(new { date = today, estimates = new[] {
                     new { paymentMethodId = masters.ActiveId, status = "calculated", amount = (string?)"0" },
                     new { paymentMethodId = masters.OtherActiveId, status = "no_data", amount = (string?)null } } })
                 : PaymentServer.Json(new { balances = new[] { BalanceSmokeRow(today, masters.ActiveId) }, nextCursor = (string?)null }));
+        };
         var root = await OpenSyntheticWindow(fixture);
         await StartSyntheticAsync();
         var home = Find<RadioButton>(root, "ReceiptAllPeriods");
@@ -77,11 +100,24 @@ public partial class App
         List().SelectedIndex = 0;
         await ActivateReceiptInputWindowAsync();
         await FocusTransferControl((ListViewItem)List().ContainerFromIndex(0));
+        failReceiptDetail = true;
+        fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+        var receiptPermissionReads = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
         await PressReceiptKey(0x0D);
+        await Wait(() => Page()?.ViewModel is not null && List().Items.Count == 0 &&
+            Find<InfoBar>(root, "InspectionOpenError").IsOpen &&
+            Find<Button>(root, "InspectionOpenRetry").Visibility == Visibility.Visible);
+        Check(receiptDetailFailures == 1 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == receiptPermissionReads + 1,
+            "レシート詳細404の参加再確認失敗では古い一覧を消去して対象取得の再試行を残す");
+        failReceiptDetail = false;
+        fixture.LedgerPermissionFailure = null;
+        await InvokeAsync(() => Find<Button>(root, "InspectionOpenRetry"));
         await Wait(() => ReceiptEditing?.ReceiptId == master.Id && Find<Button>(root, "ReceiptBack").IsLoaded);
+        Check(fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == receiptPermissionReads + 2,
+            "レシートの明示再試行で参加確認と詳細取得を行い直す");
         await InvokeAsync(() => Find<Button>(root, "ReceiptBack"));
         await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Receipts, IsLoading: false } && List().Items.Count == 100);
-        Check(master.Details == 1 && reads.Count == 4 && reads[^1] == (true, (string?)null), "レシートの既存編集をEnterで開き、戻ると点検を先頭から再取得");
+        Check(master.Details == 1 && reads.Count == 4 && reads[^1] == (true, (string?)null), "レシートの既存編集から戻ると点検を先頭から再取得");
         var selector = Find<SelectorBar>(root, "InspectionSelector");
         selector.SelectedItem = selector.Items[1];
         await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Balances, IsLoading: false } && List().Items.Count == 1 && List().ContainerFromIndex(0) is ListViewItem);
@@ -89,9 +125,23 @@ public partial class App
             ((Int128)long.MaxValue - long.MinValue).ToString("+#,0;-#,0;0", CultureInfo.CurrentCulture) &&
             Find<Button>(root, "InspectionMore").Visibility == Visibility.Collapsed,
             "残高差異への切替とInt64を超える正確な差額表示");
+        // 参加再確認の失敗で保護対象の行が消去されても、編集対象の再試行は可能。
+        failBalanceDetail = true;
+        fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
+        var permissionReads = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
         List().SelectedIndex = 0;
         await DoubleClickRecordRow(root, "InspectionList");
+        await Wait(() => Page()?.ViewModel is not null && List().Items.Count == 0 &&
+            Find<InfoBar>(root, "InspectionOpenError").IsOpen &&
+            Find<Button>(root, "InspectionOpenRetry").Visibility == Visibility.Visible);
+        Check(balanceDetailReads == 1 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissionReads + 1,
+            "残高詳細404に伴う参加再確認失敗では旧一覧を消去して対象取得の再試行を残す");
+        failBalanceDetail = false;
+        fixture.LedgerPermissionFailure = null;
+        await InvokeAsync(() => Find<Button>(root, "InspectionOpenRetry"));
         await Wait(() => (root.FindName("WorkspaceHost") as Frame)?.Content is BalanceEditorPage { ViewModel.OriginalDate: not null });
+        Check(balanceDetailReads == 2 && fixture.Requests.Count(p => p == fixture.LedgerDetailsPath) == permissionReads + 2,
+            "明示再試行は参加確認と対象取得を行い直し、旧行の金額を採用しない");
         await InvokeAsync(() => Find<Button>(root, "BalanceBack"));
         await Wait(() => Page()?.ViewModel is { Kind: InspectionKind.Balances, IsLoading: false } && List().Items.Count == 1);
         Check(reads[^1] == (false, (string?)null) && reads.Count == 6, "残高差異行から既存登録日編集を開き、戻ると残高差異を再取得");
