@@ -1,10 +1,10 @@
 # レシートAPI
 
-**レシートの一覧・詳細取得・保存・削除APIの外部契約の正本。**
+**レシートの一覧・詳細取得・保存前合計・保存・削除APIの外部契約の正本。**
 
 ## 1. 対象・関連契約
 
-- 対象：レシート全体の参照・作成・更新・削除の5操作。全パスは `/ledgers/{ledgerId}` の下。
+- 対象：一覧・詳細・保存前合計・作成・更新・削除。全パスは `/ledgers/{ledgerId}` の下。
 - 対象外：履歴候補・基本情報自動補完（[履歴API](receipt-history.md)）、個別の科目グループ・明細の書込、マスタの管理、画面操作。
 - 関連契約：[レシートの業務仕様](../../business/features/receipts.md)、[家計簿API](ledgers.md)、[人物API](persons.md)、[科目API](categories.md)、[支払方法API](payment-methods.md)、[共通税区分・税率履歴API](tax-rates.md)、[レシートDB](../../db/features/receipts.md)、[レシート画面](../../winui/features/receipts.md)。
 - 共通契約：[認証API](../README.md#auth-api)、[セッション保護](../auth/security.md)、[Windows認証](../../../architecture/windows-authentication.md)、[共通HTTP境界・回数制限](../common/http.md)、[共通再送](../common/retries.md)。
@@ -15,11 +15,16 @@
 | --- | --- | --- | --- |
 | `GET /ledgers/{ledgerId}/receipts` | 一覧取得 | Admin・Editor・Viewer | 200 |
 | `GET /ledgers/{ledgerId}/receipts/{receiptId}` | 詳細取得 | Admin・Editor・Viewer | 200 |
+| `POST /ledgers/{ledgerId}/receipts/preview` | 保存前の会計合計（書込なし） | 新規作成時と同じ | 200 |
 | `POST /ledgers/{ledgerId}/receipts` | 全体作成 | Admin・Editor（下記） | 201 |
 | `PUT /ledgers/{ledgerId}/receipts/{receiptId}` | 全体更新 | Admin・Editor（下記） | 204 |
 | `DELETE /ledgers/{ledgerId}/receipts/{receiptId}` | 全体削除 | Admin・Editor（下記） | 204 |
 
 APIは各要求で認証・対象家計簿への現在の参加と操作権限を検証する。全体管理者の権限は家計簿Adminの権限を代替しない。家計簿に参加しない全体管理者にもアクセスを認めない。新規書込要求の所有者権限は[業務仕様](../../business/features/receipts.md#3-権限)に従う。成功済み要求の再送は第7節に従う。
+
+### 保存前の合計
+
+`POST /ledgers/{ledgerId}/receipts/preview` に新規作成と同じ完全なJSONを送り、成功時は `{"totalAmount":123}`（符号付きInt32）を返す。要求IDは不要。入力不備・所有者権限・マスタとの整合・税率別の丸めを含め、新規保存と同じ正式な計算を行う。参加資格・支払方法・マスタは同じ読取スナップショットで確認する。DBの変更、書込の要求IDの消費・成功記録、レシートIDの払い出しはない。Cookie CSRF・JSON上限などのHTTP境界は共通仕様に従い、レート制限は参照枠。応答は保存予約ではなく、後続の登録時はその時点のデータで再検証・再計算する。
 
 ## 3. レシートの値・業務制約
 

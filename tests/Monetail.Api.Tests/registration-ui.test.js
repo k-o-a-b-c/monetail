@@ -342,6 +342,8 @@ test("管理リンクのない標準ログイン画面でも全体管理者が�
 });
 
 require("./ledger-invitation-ui.cases.js");
+require("./record-home-ui.cases.js");
+require("./receipt-new-ui.cases.js");
 
 require("./passkey-management-ui.cases.js");
 

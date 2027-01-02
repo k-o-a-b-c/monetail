@@ -91,7 +91,7 @@ docs/specs/api/
 | 科目 | 一部実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [科目API](features/categories.md)、[DB](../db/features/categories.md)、[管理画面](../winui/features/categories.md) |
 | 支払方法 | CRUD・所有者別順序・評価額属性を実装。残高・評価額記録との整合を同一トランザクションで検証 | [人物・科目・支払方法・共通税率](implementation/masters.md) | [支払方法API](features/payment-methods.md)、[DB](../db/features/payment-methods.md)、[管理画面](../winui/features/payment-methods.md)、[共通再送](common/retries.md) |
 | 共通税区分・税率履歴 | 全履歴GET実装済み | [人物・科目・支払方法・共通税率](implementation/masters.md) | [共通税区分・税率履歴API](features/tax-rates.md)、[DB](../db/features/tax-rates.md)、[同期CLI](../../deployment/api-operations.md#税率履歴の全履歴同期cli)、[Clientキャッシュ](../../architecture/winui.md#共通税率履歴キャッシュ) |
-| レシート | 月指定全件・全期間100件単位で一覧を取得。詳細・書込は一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) |
+| レシート | 月指定全件・全期間100件単位の一覧、詳細・書込・保存前合計を実装 | [レシート・振替・履歴候補](implementation/transactions.md) | [レシートAPI](features/receipts.md)、[DB](../db/features/receipts.md)、[画面](../winui/features/receipts.md) |
 | レシート履歴候補・自動補完 | 一部実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [履歴API](features/receipt-history.md)、[候補画面](../winui/features/receipt-history.md) |
 | 振替 | 一覧・詳細・書込の5操作を実装。Windowsの応答受信・展開上限を適用 | [レシート・振替・履歴候補](implementation/transactions.md) | [振替API](features/transfers.md)、[DB](../db/features/transfers.md) |
 | 振替履歴 | 候補・自動補完の2 GETとWindowsの共通受信を実装済み | [レシート・振替・履歴候補](implementation/transactions.md) | [振替履歴API](features/transfer-history.md) |
@@ -100,7 +100,7 @@ docs/specs/api/
 | 支払メモ | 全件GET・変更分一括PATCH・現在一覧の再送応答を実装 | [残高・推算残高・支払メモ](implementation/balances.md) | [支払メモAPI](features/payment-memos.md)、[支払メモDB](../db/features/payment-memos.md)、[支払メモ画面](../winui/features/payment-memos.md) |
 | データ点検 | 実装済み | レシート2理由・登録残高と推算の差異を全期間から抽出。DB表追加・書込なし | [データ点検API](features/inspections.md) |
 | 集計・分析 | 年次科目別・収支・残高集計、科目別・収支のグループ／購入明細内訳を実装 | [後続の設計事項](#集計分析の未決定事項) | [科目別集計API](features/category-report.md)、[収支集計API](features/cash-flow.md)、[残高集計API](features/balance-report.md)、[業務仕様](../business/features/analytics.md)、[画面](../winui/features/analytics.md#画面切替dec-285) |
-| ポイント | 未実装 | ポイント設定・取引。採用範囲・API詳細は後続設計 | [ロードマップ](../../INDEX.md#ロードマップ) |
+| ポイント | 未実装 | ポイント専用機能は保留。専用APIは追加しない | [ロードマップ](../../INDEX.md#ロードマップ) |
 
 **更新ルール**：API契約または実装の変更で状態／未対応差分が変わるとき、同じPRで該当する分割台帳と、状態等が変わる場合は本表の該当行だけを更新する。実装済みの判定はコードと必要なテストを確認し、未確認事項を完了扱いしない。検証件数・実行ログはテスト台帳で管理し、重複転記しない。
 

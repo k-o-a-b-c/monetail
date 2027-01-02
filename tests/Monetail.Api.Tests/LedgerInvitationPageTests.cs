@@ -6,6 +6,14 @@ public sealed class LedgerInvitationPageTests
     [Theory]
     [InlineData("/ledger-invitation", "text/html")]
     [InlineData("/ledger-invitation.js", "text/javascript")]
+    [InlineData("/records", "text/html")]
+    [InlineData("/records/ledgers", "text/html")]
+    [InlineData("/records/ledgers/new", "text/html")]
+    [InlineData("/receipts/new", "text/html")]
+    [InlineData("/business-http.js", "text/javascript")]
+    [InlineData("/records/home.js", "text/javascript")]
+    [InlineData("/receipt-new.js", "text/javascript")]
+    [InlineData("/receipt-form-fields.js", "text/javascript")]
     public async Task PageIsAnonymousButMaintainsFixedHttpsAndSecurityHeaders(string path, string mediaType)
     {
         await using var app = await LoginTestApp.CreateAsync();

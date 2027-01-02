@@ -11,8 +11,9 @@
 | パスキー管理・本人再確認 | [パスキー管理](features/passkeys.md)、[復帰](common/errors.md#cookie専用apiの403からの復帰) | Login、PasskeyClient | passkey-management-ui.cases.js、PasskeyManagementTests、PasskeyRenameTests、PasskeyReauthenticationTests |
 | 全体アカウント管理 | [全体アカウント管理](features/admin-accounts.md) | AdminAccounts | admin-accounts-ui.cases.js、WebAdminAccountTests、AdminAccountCreationTests |
 | 家計簿招待の受領・参加確認 | [参加確認](features/ledger-invitations.md#家計簿の参加確認結果) | LedgerInvitation | ledger-invitation-ui.cases.js、LedgerInvitationPageTests |
+| レシート登録・記録ホーム | [家計簿選択・月一覧・新規登録](features/receipt-entry.md) | RecordHome、ReceiptNew、ReceiptFormFields、BusinessHttp | ReceiptPreviewTests、receipt-new-ui.cases.js、record-home-ui.cases.js、browser-receipt-registration.mjs（家計簿選択・最終選択を含む本人照合） |
 
-認証画面のソースは [Monetail.Authentication/Pages](../../../src/Monetail.Authentication/Pages/)、家計簿招待は [Monetail.Api/Pages](../../../src/Monetail.Api/Pages/) に置く。上表は実装の存在を示すもので、確定仕様への全面適合を示さない。
+認証画面のソースは [Monetail.Authentication/Pages](../../../src/Monetail.Authentication/Pages/)、家計簿招待・通常の業務画面は [Monetail.Api/Pages](../../../src/Monetail.Api/Pages/) に置く。上表は実装の存在を示すもので、確定仕様への全面適合を示さない。
 
 ## 招待登録・自己登録・緊急復旧
 
@@ -28,7 +29,7 @@
 
 - 確認したログイン期限を本人名とともに表示し、一覧の失敗や鍵操作の結果通知で上書きしない。失効・本人確認失敗・履歴離脱時には本人表示と一緒に消去する。長い本人名・鍵名は折り返す。
 - 初回の本人情報確認、ログイン後の確認、確認失敗後の明示再試行から、許可済みのOAuth・家計簿招待の戻り先へ遷移する。
-- 本人確認前は初期HTMLでも登録入口を表示しない。ログイン・ログアウトなどの処理中は登録・管理リンクを隠し、処理後は現在の本人・権限に応じて表示する。429では登録・管理画面と同じ案内を使い、有効な `Retry-After` がある場合だけ待ち時間を示す。通常の家計簿画面への遷移は後続。
+- 本人確認前は初期HTMLでも登録入口を表示しない。ログイン・ログアウトなどの処理中は登録・管理リンクを隠し、処理後は現在の本人・権限に応じて表示する。429では登録・管理画面と同じ案内を使い、有効な `Retry-After` がある場合だけ待ち時間を示す。Monetailの通常ログインから最後の家計簿・所属一覧・家計簿作成へ進む。認証ライブラリ単独のサンプルは従来の認証済み表示を維持する。
 
 ## パスキー管理・本人再確認
 
@@ -72,9 +73,9 @@
 
 - [テーマ・文字サイズ（DEC-533）](common/layout.md#テーマ文字サイズdec-533)：標準認証3画面と家計簿招待はHTMLとCSSで `color-scheme: light dark` に対応し、ブラウザーの標準色を使用する。実際の文字サイズ変更・拡大の確認は未完了。
 
-- [レスポンシブレイアウト（DEC-534）](common/layout.md#レスポンシブレイアウトdec-534)：現行4画面は共通してviewportを指定し、ログイン・登録・招待受領に最大幅と中央配置、管理画面に幅の広い一覧・折り返し可能な操作行・一覧内横スクロールを持つ。狭い画面や拡大時の配置はブラウザー検証で確認し、必要な差分だけ修正する。
+- [レスポンシブレイアウト（DEC-534）](common/layout.md#レスポンシブレイアウトdec-534)：認証3画面・家計簿招待は共通してviewportを指定し、ログイン・登録・招待受領に最大幅と中央配置、管理画面に幅の広い一覧・折り返し可能な操作行・一覧内横スクロールを持つ。狭い画面や拡大時の配置はブラウザー検証で確認し、必要な差分だけ修正する。
 
-- [アクセシビリティ（DEC-535）](common/layout.md#アクセシビリティdec-535)：現行4画面は標準HTMLの見出し・操作要素・状態通知を使用し、登録・管理の入力欄にはラベルがある。標準認証画面はブラウザーのフォーカス表示を使用する。実装時にWCAG 2.2 AAの基準との差分を確認して修正する。
+- [アクセシビリティ（DEC-535）](common/layout.md#アクセシビリティdec-535)：認証3画面・家計簿招待は標準HTMLの見出し・操作要素・状態通知を使用し、登録・管理の入力欄にはラベルがある。標準認証画面はブラウザーのフォーカス表示を使用する。実装時にWCAG 2.2 AAの基準との差分を確認して修正する。
 
 - [ダイアログ（DEC-536）](common/layout.md#ダイアログdec-536)：パスキー名変更と全体アカウント管理は標準 `dialog` の `showModal()` を使用している。パスキー削除確認も同じ標準ダイアログを使う。新規作成結果不明時の閉鎖確認も標準HTMLダイアログを使う。取消時は入力と再試行情報を保持し、別に明示操作した場合だけ破棄する。NodeとChromiumの検証でEscの保護を確認する。
 

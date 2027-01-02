@@ -17,6 +17,13 @@ public static class ReceiptEndpoints
         routes.MapGet("/{receiptId:guid}", async (Guid ledgerId, Guid receiptId, HttpContext http, LedgerManagementService service) =>
             Results.Ok(await service.GetReceiptAsync(ledgerId, receiptId, http.Request.Query, http.GetCurrentSession(), http.RequestAborted)))
             .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
+        routes.MapPost("/preview", async (Guid ledgerId, HttpContext http, LedgerManagementService service) =>
+            Results.Ok(await service.PreviewReceiptAsync(ledgerId, async () =>
+            {
+                LedgerPayload.RequireEmptyQuery(http.Request.Query);
+                return ReceiptPayload.Decode(await LedgerPayload.ReadRootAsync(http), update: false);
+            }, http.GetCurrentSession(), http.RequestAborted)))
+            .RequireRateLimiting(LedgerRateLimits.ReadPolicy);
         var writes = routes.MapGroup("")
             .RequireRateLimiting(LedgerRateLimits.WritePolicy);
         writes.MapPost("", (Guid ledgerId, HttpContext http, LedgerManagementService service) =>

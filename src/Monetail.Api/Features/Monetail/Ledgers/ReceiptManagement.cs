@@ -24,16 +24,41 @@ public sealed partial class LedgerManagementService
             return await ReceiptInfoAsync(await ReceiptGraphAsync(await ReceiptRootAsync(ledger, id, token), token), token);
         }, token);
 
+    internal Task<object> PreviewReceiptAsync(Guid ledger, Func<Task<ReceiptPayload>> readInput, CurrentSession actor, CancellationToken token) =>
+        ReadInLedgerAsync(ledger, actor, member => LedgerWriteRules.CanStartPaymentRecord(member.Role, member.PersonId), async member =>
+        {
+            var input = await readInput();
+            var payments = await RecordPaymentsAsync(ledger, token, input.PaymentMethodId);
+            var payment = RequireRecordPayment(payments, input.PaymentMethodId, member, "paymentMethodId");
+            var parsed = ParseReceipt(input);
+            var amounts = await ValidateReceiptMastersAsync(ledger, input, null, parsed, payment, token);
+            return new { amounts.TotalAmount };
+        }, token);
+
+    private static ParsedReceipt ParseReceipt(ReceiptPayload input)
+    {
+        input.ValidateSavedText();
+        try
+        {
+            return SharedReceiptValidation.Parse(input.ToCalculationInput());
+        }
+        catch (ReceiptValidationException error)
+        {
+            throw LedgerPayload.Bad(error.Message, error.Field);
+        }
+    }
+
     internal Task<object> WriteReceiptAsync(Guid ledger, Guid? id, JsonElement json, BusinessRequestId requestKey, CurrentSession actor, CancellationToken token)
     {
         return InLedgerAsync(ledger, actor, CanWriteRecords, async member =>
         {
-            var input = ReceiptPayload.Decode(json, id is not null, requestKey);
+            var input = ReceiptPayload.Decode(json, id is not null);
+            var requestId = requestKey.Require();
             var operation = id is null ? "receipt.create" : "receipt.update";
             string?[] hashParts = [ledger.ToString("N"), id?.ToString("N"), input.Revision?.ToString("N"), input.Canonical()];
             // 通常登録は既存の成功記録と同じ入力で照合する。
             var hash = OperationRequest.Hash(input.IsProvisional ? [.. hashParts, "isProvisional:true"] : hashParts);
-            var replay = await PreviousAsync(input.RequestId, operation, hash, actor, token);
+            var replay = await PreviousAsync(requestId, operation, hash, actor, token);
             // 成功の再送は現在の認証・参加・書込ロールを確認し、業務処理/版照合を繰り返さない。
             if (replay is not null) return new ReceiptWriteResult(id is null ? 201 : 204, replay.ResultId);
             var root = id is null ? null : await ReceiptRootAsync(ledger, id.Value, token);
@@ -41,17 +66,7 @@ public sealed partial class LedgerManagementService
             if (root is not null)
                 RequireRecordPayment(payments, root.PaymentMethodId, member);
             var payment = RequireRecordPayment(payments, input.PaymentMethodId, member, "paymentMethodId");
-            input.ValidateSavedText();
-            var calculation = input.ToCalculationInput();
-            ParsedReceipt parsed;
-            try
-            {
-                parsed = SharedReceiptValidation.Parse(calculation);
-            }
-            catch (ReceiptValidationException error)
-            {
-                throw LedgerPayload.Bad(error.Message, error.Field);
-            }
+            var parsed = ParseReceipt(input);
             if (root is not null && root.Revision != input.Revision)
                 throw Conflict();
             var old = root is null ? null : await ReceiptGraphAsync(root, token);
@@ -59,7 +74,7 @@ public sealed partial class LedgerManagementService
             ValidateReceiptIds(input, old);
             var inclusion = parsed.TaxInclusionMode;
             var rounding = parsed.TaxRoundingMode;
-            var recurrence = calculation.RecurrenceUnit;
+            var recurrence = input.RecurrenceUnit;
             var key = id ?? ReceiptId();
             var changed = old is null || !ReceiptUnchanged(input, parsed, old, inclusion, rounding, recurrence);
             if (old is null)
@@ -99,7 +114,7 @@ public sealed partial class LedgerManagementService
                 // 親をUPDATEせず、版一致を条件に成功記録だけを原子的にINSERTする。
                 var count = await context.Database.ExecuteSqlAsync($"""
                     INSERT INTO operation_requests(request_id,operation_type,actor_auth_user_id,request_hash,result_id,created_at_utc)
-                    SELECT {input.RequestId},{operation},{actor.AuthUserId},{hash},{key},{Now}
+                    SELECT {requestId},{operation},{actor.AuthUserId},{hash},{key},{Now}
                     WHERE EXISTS(SELECT 1 FROM ledger_receipts WHERE ledger_id={ledger} AND id={key} AND revision={input.Revision})
                     """, token);
                 if (count != 1)
@@ -107,7 +122,7 @@ public sealed partial class LedgerManagementService
             }
             else
             {
-                Record(input.RequestId, operation, hash, key, actor);
+                Record(requestId, operation, hash, key, actor);
                 await context.SaveChangesAsync(token);
             }
             return new ReceiptWriteResult(id is null ? 201 : 204, key);

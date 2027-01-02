@@ -385,7 +385,7 @@ for (const [label, state, closes] of [
     assert.equal(page.el("operation").open, !closes);
     assert.equal(page.el("note").value, closes || state.account?.isGlobalAdmin === false ? "" : "未保存");
     assert.equal(page.el("login-again").hidden, state.status !== 401);
-    assert.deepEqual(page.navigations, state.account ? ["/auth/login"] : []);
+    assert.deepEqual(page.navigations, state.account ? ["/auth/login?settings"] : []);
     assert.equal(page.calls.filter(c => c.method === "PATCH").length, 1);
 });
 
@@ -399,7 +399,7 @@ test("書込の403で全体Admin権限を失った操作は権限が戻っても
     assert.equal(page.el("invite").disabled, true);
     assert.equal(page.el("operation").open, false);
     assert.equal(page.el("note").value, "");
-    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.deepEqual(page.navigations, ["/auth/login?settings"]);
 
     page.fail(0);
     page.setIdentity(200, { isGlobalAdmin: true });
@@ -422,7 +422,7 @@ for (const duringVerification of [false, true]) test(
     assert.ok(page.el("message").textContent.includes("全体管理者の権限"));
     assert.equal(page.el("operation").open, false);
     assert.equal(page.el("note").value, "");
-    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.deepEqual(page.navigations, ["/auth/login?settings"]);
 });
 
 for (const status of [401, 200]) test(
@@ -432,7 +432,7 @@ for (const status of [401, 200]) test(
     page.setIdentity(status, { isGlobalAdmin: false });
     await page.reload();
     assert.ok(page.el("message").textContent.includes(status === 401 ? "ログインが失効" : "全体管理者の権限"));
-    assert.deepEqual(page.navigations, status === 401 ? [] : ["/auth/login"]);
+    assert.deepEqual(page.navigations, status === 401 ? [] : ["/auth/login?settings"]);
     assert.equal(page.el("accounts").children.length, 0);
     assert.equal(page.el("invite").disabled, true);
     assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts").length, 1);
@@ -502,7 +502,7 @@ for (const account of [{ authUserId: "22222222-2222-4222-8222-222222222222" }, {
         assert.equal(page.el("login-again").hidden, true);
         assert.equal(page.el("accounts").children.length, 0);
         assert.equal(page.el("operation").open, false);
-        assert.deepEqual(page.navigations, ["/auth/login"]);
+        assert.deepEqual(page.navigations, ["/auth/login?settings"]);
         await page.submit();
         assert.equal(page.calls.filter(c => c.endpoint === "/admin/accounts" && c.method === "POST").length, 0);
     });
@@ -556,7 +556,7 @@ for (const [label, status, account] of [
     const paths = ["/auth/csrf", "/auth/login/options", "/auth/csrf", "/auth/login/verify", "/auth/me"];
     if (restored) paths.push("/admin/accounts");
     assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), paths);
-    assert.deepEqual(page.navigations, redirected ? ["/auth/login"] : []);
+    assert.deepEqual(page.navigations, redirected ? ["/auth/login?settings"] : []);
     assert.equal(page.el("note").value, redirected ? "" : "未保存");
     assert.equal(page.el("operation").open, !redirected);
     assert.equal(page.count(), 0);
@@ -640,7 +640,7 @@ for (const account of [{ authUserId: "22222222-2222-4222-8222-222222222222" }, {
         const before = page.calls.length;
         await page.loginAgain();
         assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
-        assert.deepEqual(page.navigations, ["/auth/login"]);
+        assert.deepEqual(page.navigations, ["/auth/login?settings"]);
         assert.equal(page.el("operation").open, false);
         assert.equal(page.el("note").value, "");
         assert.equal(page.count(), 0);
@@ -734,7 +734,7 @@ for (const [label, account] of [["権限喪失", { isGlobalAdmin: false }], ["�
         await page.reload();
         const same = label === "同じAdmin";
         assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), same ? ["/auth/me", "/admin/accounts"] : ["/auth/me"]);
-        assert.deepEqual(page.navigations, same ? [] : ["/auth/login"]);
+        assert.deepEqual(page.navigations, same ? [] : ["/auth/login?settings"]);
         assert.equal(page.el("invite").disabled, !same);
     });
 
@@ -748,7 +748,7 @@ test("本人情報の失敗を挟んでも旧本人を比較し、別Adminなら
     page.setIdentity(200, { authUserId: "22222222-2222-4222-8222-222222222222" });
     await page.reload();
     assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
-    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.deepEqual(page.navigations, ["/auth/login?settings"]);
 });
 
 test("一覧だけの再試行は書込前の本人確認を省略せず、別Adminへ旧操作を引き継がない", async () => {
@@ -763,7 +763,7 @@ test("一覧だけの再試行は書込前の本人確認を省略せず、別Ad
     const before = page.calls.length;
     await page.submit();
     assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
-    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.deepEqual(page.navigations, ["/auth/login?settings"]);
     assert.equal(page.el("note").value, "");
     assert.equal(page.el("operation").open, false);
     assert.equal(page.count(), 0);
@@ -793,7 +793,7 @@ test("別本人の確定は結果不明の招待の入力と離脱保護を破�
     const before = page.calls.length;
     await page.submit();
     assert.deepEqual(page.calls.slice(before).map(c => c.endpoint), ["/auth/me"]);
-    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.deepEqual(page.navigations, ["/auth/login?settings"]);
     assert.equal(page.departureWarning(), false);
     assert.equal(page.el("note").value, "");
     assert.equal(page.el("operation").open, false);
@@ -1000,7 +1000,7 @@ test("履歴復帰で表示済み招待URL・ダイアログ・一覧を破棄�
     const length = page.calls.length;
     await page.pageshow(true);
     assert.deepEqual(page.calls.slice(length).map(c => c.endpoint), ["/auth/me"]);
-    assert.deepEqual(page.navigations, ["/auth/login"]);
+    assert.deepEqual(page.navigations, ["/auth/login?settings"]);
     assert.equal(page.el("invite").disabled, true);
     assert.equal(page.count(), 1);
 });

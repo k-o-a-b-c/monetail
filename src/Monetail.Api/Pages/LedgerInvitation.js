@@ -1,14 +1,11 @@
 "use strict";
 (() => {
+const { request: fetchInvitation, canonicalUuid, readJson, problemType: readProblem, isId: validUuid, sameId: same } = window.BusinessHttp;
 const key = "monetail.ledgerInvitation";
 const el = id => document.getElementById(id);
 const actions = ["accept", "check", "preview", "back"];
 const loginUrl = "/auth/login?returnUrl=/ledger-invitation";
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
-const uuid = value => typeof value === "string" && /^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(value);
-const validUuid = value => uuid(value) && /[1-9a-f]/i.test(value);
-const canonicalUuid = value => value?.toLowerCase().replace(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/, "$1-$2-$3-$4-$5");
-const same = (a, b) => canonicalUuid(a) === canonicalUuid(b);
 let state, preview, viewer, visit, busy = false;
 const problemBase = "https://github.com/k-o-a-b-c/monetail/blob/main/docs/specs/api/common/errors.md#";
 const unavailableMessages = {
@@ -17,89 +14,6 @@ const unavailableMessages = {
     invitation_revoked: "無効な招待です。",
     invitation_expired: "招待の期限が切れています。"
 };
-// DEC-398・555。期限は実際の1要求ごとに設け、本文の読取完了まで維持する。
-async function fetchInvitation(path, options) {
-    const auth = path === "/auth/me" || path === "/auth/csrf";
-    const limit = auth ? Infinity : 16 * 1024 * 1024;
-    const signal = AbortSignal.any([options.signal, AbortSignal.timeout(10_000)]);
-    const response = await fetch(path, { ...options, signal });
-    const reader = response.body?.getReader();
-    const cancel = () => { void reader?.cancel().catch(() => {}); };
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-        signal.throwIfAborted();
-        // Cookie経路は非圧縮。Fetchが公開しない展開前のバイト数は推定しない。
-        const encoding = response.headers.get("Content-Encoding");
-        const length = response.headers.get("Content-Length");
-        if (!auth && ((encoding !== null && encoding.trim().toLowerCase() !== "identity") ||
-            (length !== null && /^\d+$/.test(length) && Number(length) > limit))) throw new Error();
-
-        let bytes = new Uint8Array(0), size = 0;
-        while (reader) {
-            const { done, value } = await reader.read();
-            signal.throwIfAborted();
-            if (done) break;
-            // 認証エラーは本文終端を確認してからHTTP状態を渡す。不要な本文は保持しない。
-            if (auth && response.status !== 200) continue;
-            if (value.byteLength > limit - size) throw new Error();
-            const end = size + value.byteLength;
-            if (end > bytes.length) {
-                const next = new Uint8Array(Math.min(limit, Math.max(end, bytes.length * 2)));
-                next.set(bytes);
-                bytes = next;
-            }
-            bytes.set(value, size);
-            size = end;
-        }
-        // 後続のJSON・境界エラー識別には読取が完了した応答だけを渡す。
-        return new Response(size ? bytes.subarray(0, size) : null, { status: response.status, headers: response.headers });
-    } catch (error) {
-        cancel();
-        throw error;
-    } finally {
-        signal.removeEventListener("abort", cancel);
-        reader?.releaseLock();
-    }
-}
-async function readJson(response, mediaType, problemStatus) {
-    const contentType = response.headers?.get("Content-Type")?.trim() ?? "";
-    const type = /^(application\/(?:problem\+)?json)(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.exec(contentType);
-    if (type?.[1].toLowerCase() !== mediaType) throw new Error();
-    // BOMを除去せず、文字コード不正も置換しない。構文解析は標準JSONに委ねる。
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await response.arrayBuffer());
-    const value = JSON.parse(text);
-    // JSON.parseが上書きする重複キーと単独サロゲートだけを、構文確認済み文字列から検出する。
-    const objects = [];
-    for (const match of text.matchAll(/("(?:[^"\\]|\\.)*")\s*(:)?|[{}]/g)) {
-        if (match[0] === "{") objects.push(new Set());
-        else if (match[0] === "}") objects.pop();
-        else {
-            const decoded = JSON.parse(match[1]);
-            if (!decoded.isWellFormed()) throw new Error();
-            if (match[2]) {
-                const keys = objects.at(-1);
-                if (keys.has(decoded)) throw new Error();
-                keys.add(decoded);
-                if (problemStatus !== undefined && objects.length === 1 && decoded === "status" &&
-                    /^\s*(\d+)\s*[,}]/.exec(text.slice(match.index + match[0].length))?.[1] !== String(problemStatus)) throw new Error();
-            }
-        }
-    }
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
-    return value;
-}
-async function readProblem(response, status) {
-    if (response.status !== status) throw new Error();
-    const result = await readJson(response, "application/problem+json", status);
-    if (typeof result.type !== "string" || result.status !== status ||
-        typeof result.title !== "string" || typeof result.detail !== "string" ||
-        ["field", "latest", "permissions"].some(key => Object.hasOwn(result, key))) throw new Error();
-    if (Object.hasOwn(result, "errors") && !(status === 400 && result.type === problemBase + "invalid_input" &&
-        result.errors && typeof result.errors === "object" && !Array.isArray(result.errors) &&
-        Object.entries(result.errors).length > 0 && Object.values(result.errors).every(items =>
-            Array.isArray(items) && items.length > 0 && items.every(item => typeof item === "string")))) throw new Error();
-    return result.type;
-}
 async function unavailable(response) {
     if (response.status === 409) {
         const type = await readProblem(response, 409);
@@ -198,7 +112,7 @@ async function identify(signal) {
 
 async function previewForViewer(signal) {
     const response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/preview",
-        { token: state.token }, "POST", undefined, { signal, readSuccess, sendRequest: fetchInvitation });
+        { token: state.token }, "POST", undefined, { signal, expectedAuthUserId: viewer.authUserId, readSuccess, sendRequest: fetchInvitation });
     signal.throwIfAborted();
     if (response.status === 401) { redirectLogin(); return; }
     const code = await unavailable(response);
@@ -265,7 +179,7 @@ async function acceptRequest(signal, recovering) {
     let response;
     try {
         response = await window.AuthPasskeys.sendWithCsrf("/ledger-invitations/accept", { token: state.token },
-            "POST", undefined, { signal, readSuccess, sendRequest: fetchInvitation, beforeSend() {
+            "POST", undefined, { signal, expectedAuthUserId: viewer.authUserId, readSuccess, sendRequest: fetchInvitation, beforeSend() {
                 signal.throwIfAborted();
                 if (!recovering) {
                     // CSRF取得後、実際のaccept送信直前にだけ記録する。記録不能なら送信しない。
@@ -279,6 +193,14 @@ async function acceptRequest(signal, recovering) {
     } catch (error) {
         signal.throwIfAborted();
         if (!state) return;
+        if (error.accountChanged) {
+            if (recovering) finish("元の操作と異なるアカウントです。元の操作を終了しました。");
+            else {
+                viewer = preview = null;
+                await initialRead(signal);
+            }
+            return;
+        }
         if (!sent && !recovering) {
             if (error.status === 401) redirectLogin();
             else confirm("参加要求を送信できませんでした。時間をおいてやり直してください。");
@@ -418,8 +340,9 @@ for (const [id, action, working] of [
 el("back").addEventListener("click", () => {
     if (busy || el("back").hidden) return;
     if (!clearStorage()) { stopStorage(); return; }
+    const back = viewer ? "/auth/login?settings" : "/auth/login";
     release();
-    location.assign("/auth/login");
+    location.assign(back);
 });
 const documentSignal = window.AuthPasskeys.pageLifetime(release, initialize);
 // 同じ文書で別の招待URLへ移動した場合も、古い通信は新しい状態を書き換えない。

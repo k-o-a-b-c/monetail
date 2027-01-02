@@ -8,13 +8,15 @@ namespace Monetail.Authentication;
 public static class PasskeyLoginPage
 {
     /// <summary>標準ログイン画面と画面専用スクリプトを登録する。</summary>
-    public static void MapDefaultPasskeyLoginPage(this WebApplication app)
+    public static void MapDefaultPasskeyLoginPage(this WebApplication app, string? signedInHome = null)
     {
         var group = app.MapGroup("/auth");
         group.MapGet("/login", (RegistrationSettings settings, AuthApplication application, LinkGenerator routes) =>
         {
             var adminPath = routes.GetPathByName(AdminAccountEndpoints.DefaultPageEndpointName, values: null);
             var html = PasskeyWeb.ReadPage("Login.html", application)
+                .Replace("<!--signed-in-home-->", signedInHome is null ? "" :
+                    $"<a id=\"signed-in-home\" hidden href=\"{HtmlEncoder.Default.Encode(signedInHome)}\">記録ホームへ</a>")
                 .Replace("{{MaximumPasskeys}}", PasskeyManagementService.MaximumPasskeys.ToString(CultureInfo.InvariantCulture))
                 .Replace("<!--registration-entry-->", settings.Mode == RegistrationMode.Public
                     ? "<p><a id=\"registration-link\" href=\"/auth/register\" hidden>新規登録</a></p>" : "")

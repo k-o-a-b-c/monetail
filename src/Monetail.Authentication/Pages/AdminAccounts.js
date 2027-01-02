@@ -205,7 +205,7 @@ function clearIssuedInvitation() {
 }
 function returnToAccountSettings(text) {
     stopOperation(text);
-    location.assign("/auth/login");
+    location.assign("/auth/login?settings");
 }
 function setRecoveryStep(step) {
     recoveryStep = step;

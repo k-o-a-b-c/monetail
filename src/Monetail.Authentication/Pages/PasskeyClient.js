@@ -38,15 +38,27 @@ function normalizeSavedText(value) {
 }
 
 // 匿名・ログイン後の本人に対応するCSRFトークンを、その操作直前に取得する。
-async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend, readSuccess, sendRequest = fetch } = {}) {
+async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signal, beforeSend, readSuccess, sendRequest = fetch, expectedAuthUserId } = {}) {
     signal?.throwIfAborted();
-    const csrfResponse = await sendRequest("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
-    const token = csrfResponse.status === 200
-        ? (await (readSuccess ? readSuccess(csrfResponse) : csrfResponse.json()).catch(() => null))?.token
-        : null;
-    if (typeof token !== "string" || !token)
-        throw Object.assign(new Error("認証処理を利用できません。時間をおいてやり直してください。"),
-            readSuccess && csrfResponse.status === 401 ? { status: 401 } : {});
+    let token;
+    try {
+        const response = await sendRequest("/auth/csrf", { credentials: "same-origin", cache: "no-store", signal });
+        const data = response.status === 200
+            ? await (readSuccess ? readSuccess(response) : response.json()).catch(() => null)
+            : null;
+        token = data?.token;
+        if (typeof token !== "string" || !token || expectedAuthUserId !== undefined && !isAuthUserId(data.authUserId))
+            throw Object.assign(new Error("認証処理を利用できません。時間をおいてやり直してください。"),
+                readSuccess && response.status === 401 ? { status: 401 } :
+                readSuccess && [403, 404].includes(response.status) ? { responseStatus: response.status } : {});
+        // このトークンを発行した本人だけを照合する。送信後の照合はサーバーの標準検証が担う。
+        if (expectedAuthUserId !== undefined && expectedAuthUserId !== data.authUserId)
+            throw Object.assign(new Error("ログイン中のアカウントが変わりました。"), { accountChanged: true });
+    } catch (error) {
+        signal?.throwIfAborted();
+        if (expectedAuthUserId !== undefined && !error.accountChanged) error.accountUnconfirmed = true;
+        throw error;
+    }
     const headers = { "X-CSRF-TOKEN": token };
     if (idempotencyKey !== undefined) headers["Idempotency-Key"] = `"${idempotencyKey}"`;
     const request = { method, credentials: "same-origin", cache: "no-store", headers, signal };
@@ -57,7 +69,9 @@ async function sendWithCsrf(path, body, method = "POST", idempotencyKey, { signa
     signal?.throwIfAborted();
     beforeSend?.();
     try { return await sendRequest(path, request); }
-    catch {
+    catch (error) {
+        // 業務応答の本文が壊れていても、受信した拒否状態を本人・権限の再確認に利用できるようにする。
+        if (readSuccess && error?.outcomeUnknown && [401, 403, 404].includes(error.responseStatus)) throw error;
         throw Object.assign(new Error("通信を完了できませんでした。"), { outcomeUnknown: true });
     }
 }

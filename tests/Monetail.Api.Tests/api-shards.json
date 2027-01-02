@@ -46,6 +46,7 @@
     "Monetail.Api.Tests.PasskeyManagementTests",
     "Monetail.Api.Tests.ReceiptListApiTests",
     "Monetail.Api.Tests.ReceiptParityTests",
+    "Monetail.Api.Tests.ReceiptPreviewTests",
     "Monetail.Api.Tests.ReceiptSchemaTests",
     "Monetail.Api.Tests.RecordListQueryNameTests",
     "Monetail.Api.Tests.RegistrationSettingsTests",
