@@ -12,8 +12,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Pages/LedgerInvitation.html" />
-    <EmbeddedResource Include="Pages/LedgerInvitation.js" />
+    <EmbeddedResource Include="Pages/*.html;Pages/*.js" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Monetail.Authentication/Monetail.Authentication.csproj" />

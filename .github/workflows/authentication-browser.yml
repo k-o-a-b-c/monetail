@@ -10,6 +10,7 @@ on:
       - 'src/Directory.Build.targets'
       - 'src/Monetail.Authentication/**'
       - 'src/Monetail.Api/Pages/LedgerInvitation*'
+      - 'src/Monetail.Api/Pages/BusinessHttp.js'
       - 'samples/Authentication.Browser/**'
       - '!samples/Authentication.Browser/README.md'
       - 'tests/Monetail.Api.Tests/browser-authentication-sample-*'

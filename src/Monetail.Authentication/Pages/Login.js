@@ -33,6 +33,8 @@ function setAccount(account) {
 
 function renderAccount() {
     const signedIn = currentAccount !== null;
+    const home = el("signed-in-home");
+    if (home) home.hidden = !signedIn;
     loginButton.hidden = signedIn || !ready;
     logoutButton.hidden = !signedIn;
     passkeysSection.hidden = !signedIn;
@@ -105,6 +107,14 @@ const refreshAndContinue = signal => refresh(signal, true);
 async function refresh(signal, followReturnUrl = false, notice = "") {
     if (!await checkIdentity(signal, undefined, followReturnUrl ? refreshAndContinue : undefined) || signal.aborted) return;
     if (followReturnUrl && continueAuthorization()) return;
+    const home = el("signed-in-home");
+    if (home?.href) {
+        if (followReturnUrl && !new URLSearchParams(location.search).has("settings")) {
+            location.replace(home.href);
+            return;
+        }
+        home.hidden = false;
+    }
     message.textContent = notice;
     await refreshPasskeys(signal);
 }

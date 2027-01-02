@@ -1,0 +1,47 @@
+name: Web Receipt Browser
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &receipt_paths
+      - '.github/workflows/web-receipt-browser.yml'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'src/Directory.Build.targets'
+      - 'src/Monetail.Api/**'
+      - 'src/Monetail.Authentication/**'
+      - 'src/Monetail.Domain/**'
+      - 'tests/Monetail.Api.Tests/browser-receipt-registration*'
+  push:
+    branches: [main]
+    paths: *receipt_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-receipt-browser-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  receipt-entry:
+    name: Web receipt registration (Chrome)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet build src/Monetail.Api/Monetail.Api.csproj --configuration Release
+      - name: Run production API and browser against a temporary database
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/receipt-test" --no-save --ignore-scripts playwright@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/receipt-test/node_modules"
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          "$CHROMIUM_PATH" --version
+          bash tests/Monetail.Api.Tests/browser-receipt-registration.sh

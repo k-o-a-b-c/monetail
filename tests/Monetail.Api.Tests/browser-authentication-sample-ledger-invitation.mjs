@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 export async function checkLedgerInvitation({ origin, displayName, command, socket, evaluate, until, openPage, click, checkColorSchemes }) {
     const resource = file => readFile(new URL("../../src/Monetail.Api/Pages/" + file, import.meta.url));
     const page = await resource("LedgerInvitation.html");
+    const transport = await resource("BusinessHttp.js");
     const script = await resource("LedgerInvitation.js");
     const ledgerId = "e01651c7-576f-40ca-a2da-63459aab8110";
     const name = "家計簿" + "B".repeat(90);
@@ -26,6 +27,7 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         const { requestId, request } = params;
         const path = new URL(request.url).pathname;
         if (path === "/ledger-invitation") return serve(requestId, "text/html", page);
+        if (path === "/business-http.js") return serve(requestId, "text/javascript", transport);
         if (path === "/ledger-invitation.js") return serve(requestId, "text/javascript", script);
         if (path === "/auth/me" || path === "/auth/csrf") {
             if (stallAuthPath === path) {
@@ -72,7 +74,7 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         assert.equal(await evaluate("location.pathname"), "/ledger-invitation");
     };
     try {
-        await command("Fetch.enable", { patterns: ["/ledger-invitation", "/ledger-invitation.js", "/auth/me", "/auth/csrf", "/ledger-invitations/*", "/ledgers/*"]
+        await command("Fetch.enable", { patterns: ["/business-http.js", "/ledger-invitation", "/ledger-invitation.js", "/auth/me", "/auth/csrf", "/ledger-invitations/*", "/ledgers/*"]
             .map(path => ({ urlPattern: origin + path })) });
         await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
         await preview();
@@ -102,7 +104,7 @@ export async function checkLedgerInvitation({ origin, displayName, command, sock
         await joined({ status: "joined", ledger });
         await completed();
         await click("back");
-        await until("returned to account settings", () => evaluate("location.pathname === '/auth/login' && !location.search && !location.hash"));
+        await until("returned to account settings", () => evaluate("location.pathname === '/auth/login' && location.search === '?settings' && !location.hash"));
 
         await preview();
         // 2回目はaccept応答を返さず、本物のブラウザー・タイマーで操作が復旧することを確認する。

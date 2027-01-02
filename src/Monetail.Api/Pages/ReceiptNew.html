@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>レシートの登録 | Monetail</title>
+<style>
+:root { color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif; }
+body { max-width: 62rem; margin: 1rem auto; padding: 0 1rem; overflow-wrap: anywhere; }
+fieldset { min-inline-size: 0; margin: .75rem 0; padding: .75rem; }
+.fields { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.fields label { display: grid; gap: .2rem; align-content: start; }
+input, select, button { font: inherit; box-sizing: border-box; min-width: 0; padding: .35rem; }
+button, .people label { display: inline-block; margin: .3rem .5rem .3rem 0; padding: .55rem; }
+#message, #previewTotal { white-space: pre-line; }
+[data-receipt-error] { display: block; font-weight: 600; }
+[hidden] { display: none !important; }
+</style>
+<script src="/auth/passkey-client.js" defer></script>
+<script src="/business-http.js" defer></script>
+<script src="/receipt-form-fields.js" defer></script>
+<script src="/receipt-new.js" defer></script>
+</head>
+<body>
+<main>
+<p><a id="back" href="/records">記録一覧に戻る</a></p>
+<h1>レシートの登録</h1>
+<p id="message" role="status">家計簿を確認しています…</p>
+<button type="button" id="reload" hidden>再確認</button>
+<button type="button" id="login" hidden>同じアカウントでログイン</button>
+<noscript>レシートの登録にはJavaScriptが必要です。</noscript>
+<form id="receiptForm" method="post" autocomplete="off" hidden>
+<fieldset id="entry" disabled>
+<legend>レシート</legend>
+<div class="fields">
+<label>取引日時<input id="transactionAt" type="datetime-local" step="1" required min="0001-01-01T00:00" max="9999-12-31T23:59:59"></label>
+<label>店名<input id="shopName" required></label>
+<label>所在地（任意）<input id="shopLocation"></label>
+<label>支払方法<select id="paymentMethodId" required></select></label>
+<label>税の扱い<select id="inclusion"><option value="Inclusive">税込</option><option value="Exclusive">税抜</option></select></label>
+<label>税の端数<select id="rounding"><option value="Floor">切り捨て</option><option value="HalfUp">四捨五入</option></select></label>
+<label>レシートメモ（任意）<input id="receiptMemo"></label>
+<label>周期（任意）<input id="interval" type="number" min="1" max="2147483647" step="1"></label>
+<label>周期の単位<select id="unit"><option value="Week">週</option><option value="Month" selected>月</option><option value="Year">年</option></select></label>
+</div>
+<label><input type="checkbox" id="provisional"> 仮登録</label>
+<section aria-label="科目と明細" id="groups"></section>
+<button type="button" id="addGroup">科目を追加</button>
+</fieldset>
+<p>会計合計：<output id="previewTotal" aria-live="polite">未計算</output></p>
+<button type="button" id="retryPreview" hidden>再計算</button>
+<button type="button" id="checkFields" hidden>入力内容を確認</button>
+<button type="submit" id="saveReceipt" disabled>登録</button>
+<button type="button" id="retrySave" hidden>同じ内容で再送</button>
+</form>
+<template id="groupTemplate">
+<fieldset class="group">
+<legend>科目</legend>
+<div class="fields">
+<label>科目名<select name="categoryId" required></select></label>
+<label>科目メモ（任意）<input name="groupMemo"></label>
+</div>
+<div class="details"></div>
+<button type="button" data-action="add-detail">明細を追加</button>
+<button type="button" data-action="remove-group">この科目を外す</button>
+</fieldset>
+</template>
+<template id="detailTemplate">
+<fieldset class="detail">
+<legend>明細</legend>
+<div class="fields">
+<label>品名<input name="detailName" required></label>
+<label>単価（円）<input name="unitPrice" type="number" min="-2147483648" max="2147483647" step="1" required></label>
+<label>数量<input name="quantity" type="number" min="1" max="2147483647" step="1" value="1" required></label>
+<label>金額値引（円）<input name="discountAmount" type="number" min="-2147483648" max="2147483647" step="1" value="0" required></label>
+<label>率値引（%）<input name="discountRate" type="text" inputmode="decimal" value="0" required></label>
+<label>税率<select name="taxRate" required></select></label>
+<label>費用区分<select name="expenseType" required></select></label>
+<label>発生区分<select name="occurrenceType"><option value="Irregular">不定期</option><option value="Regular">定期</option><option value="Temporary">臨時</option></select></label>
+<label>明細メモ（任意）<input name="detailMemo"></label>
+</div>
+<fieldset><legend>対象人物（任意）</legend><div class="people"></div></fieldset>
+<button type="button" data-action="remove-detail">この明細を外す</button>
+</fieldset>
+</template>
+</main>
+</body>
+</html>

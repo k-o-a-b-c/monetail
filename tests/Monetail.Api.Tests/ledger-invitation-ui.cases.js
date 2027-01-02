@@ -50,6 +50,7 @@ async function page({storage=new Map(),hash='#token='+token,pending=false,previe
  if(checkReplies.length)return checkReplies.shift()();
  return checkStatus===404?confirmed404():reply(checkStatus,ledgerResponse);}});
  vm.runInContext(passkeyClient,ctx);
+ vm.runInContext(fs.readFileSync(path.join(pages,"BusinessHttp.js"),"utf8"),ctx);
  vm.runInContext(fs.readFileSync(path.join(pages,'LedgerInvitation.js'),'utf8'),ctx);
  await flush();return {el,calls,moves,storage,
  async event(type,properties={}){await window[type](properties);await flush();},
@@ -95,13 +96,13 @@ for(const status of [401,503])test('確認失敗は結果不明のまま:'+statu
 test('別アカウントは元のGET・acceptを送らない',async()=>{const p=await page({pending:true,hash:''});p.account(ledger);await p.click('check');await p.click('accept');assert.ok(p.calls.every(c=>c.url==='/auth/me'));assert.equal(p.storage.size,0);});
 test('preview後の別アカウントにも参加操作を引き継がない',async()=>{const p=await page();p.account(ledger);await p.click('accept');assert.equal(p.calls.filter(c=>c.url.endsWith('/accept')).length,0);});
 test('保存不能ならAPIを呼ばずURLから秘密を除去',async()=>{const p=await page({broken:true});assert.equal(p.calls.length,0);assert.equal(p.el('accept').hidden,true);});
-test('戻るは一時情報を消す',async()=>{const p=await page();await p.click('back');assert.equal(p.storage.size,0);assert.deepEqual(p.moves,['/auth/login']);});
+test('戻るは一時情報を消す',async()=>{const p=await page();await p.click('back');assert.equal(p.storage.size,0);assert.deepEqual(p.moves,['/auth/login?settings']);});
 for(const target of ['/ledger-invitation','/ledger-invitation?token=secret','https://wrong.example/ledger-invitation','/ledger-invitation#token','https://username@monetail.example.test/ledger-invitation'])test('固定の招待戻り先だけを追加:'+target,async()=>{let assigned;const ctx=vm.createContext({window:{},location:{origin:'https://monetail.example.test',search:'?returnUrl='+encodeURIComponent(target),assign(v){assigned=v;}},URL,URLSearchParams,Uint8Array,atob,btoa});vm.runInContext(passkeyClient.replace('/* additional-return-path */ null',JSON.stringify('/ledger-invitation')),ctx);assert.equal(ctx.window.AuthPasskeys.continueAuthorization(),target==='/ledger-invitation');if(assigned)assert.equal(assigned,'https://monetail.example.test/ledger-invitation');});
 
 test('通常の戻るは本人確認済みを示し、一時情報を削除',async()=>{
  const p=await page();assert.equal(p.el('back').hidden,false);
  assert.equal(p.el('back').textContent,'アカウント設定に戻る');
- await p.click('back');assert.equal(p.storage.size,0);assert.deepEqual(p.moves,['/auth/login']);
+ await p.click('back');assert.equal(p.storage.size,0);assert.deepEqual(p.moves,['/auth/login?settings']);
 });
 for(const code of ['invitation_invalid','invitation_expired','invitation_used','invitation_revoked'])test('利用不可では戻るを含め操作を出さない:'+code,async()=>{
  const p=await page({preview:409,previewCode:code});
@@ -344,7 +345,7 @@ for(const [name,options,trigger,expected,allowBack] of terminalCases)for(const f
  await Promise.all([p.click('check'),p.click('check'),p.click('accept')]);await p.click('preview');
  assert.equal(p.calls.length,count);
  await p.click('back');
- assert.deepEqual(p.moves,failClearWrite||!allowBack?[]:['/auth/login']);
+ assert.deepEqual(p.moves,failClearWrite||!allowBack?[]:['/auth/login?settings']);
  if(failClearWrite)assert.ok(saved(p));
  else{
   assert.equal(saved(p),null);const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);
@@ -354,7 +355,7 @@ for(const failClearWrite of [false,true])test('戻る操作の旧記録無効化
  const p=await page({failRemove:true,failClearWrite});await p.click('back');
  if(failClearWrite){await assertStopped(p);assert.equal(saved(p).token,token);}
  else{
-  assert.deepEqual(p.moves,['/auth/login']);assert.equal(saved(p),null);
+  assert.deepEqual(p.moves,['/auth/login?settings']);assert.equal(saved(p),null);
   const q=await page({storage:p.storage,hash:''});assert.equal(q.calls.length,0);
  }
 });
@@ -430,7 +431,7 @@ test('初回acceptの送信境界でのみ結果不明記録が確定し、送�
  assert.equal(p.el('back').hidden,false);
  await p.click('back');
  assert.equal(p.storage.size,0);
- assert.deepEqual(p.moves,['/auth/login']);
+ assert.deepEqual(p.moves,['/auth/login?settings']);
 });
 
 // 受付時のHTTP拒否、認証フィルター、業務APIには異なる確定拒否形式がある。
@@ -617,7 +618,7 @@ test('結果不明復元後の戻るは本人・対象・トークンをすべ�
  await p.click('back');
  assert.deepEqual(requestUrls(p),[mePath]);
  assert.equal(p.storage.size,0);
- assert.deepEqual(p.moves,['/auth/login']);
+ assert.deepEqual(p.moves,['/auth/login?settings']);
 });
 for(const [name,response] of [
  ['401 廃止済みの業務エラー',()=>authJson(changedIdentity,401)],

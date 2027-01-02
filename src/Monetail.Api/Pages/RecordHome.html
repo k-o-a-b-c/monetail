@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>記録ホーム | Monetail</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 1rem/1.6 system-ui, sans-serif; max-width: 60rem; margin: 1rem auto; padding: 0 1rem; overflow-wrap: anywhere; }
+button, input { font: inherit; padding: .4rem; max-width: 100%; }
+nav, form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+[hidden] { display: none !important; }
+li { padding: .4rem 0; }
+td, th { padding: .35rem .6rem; text-align: start; vertical-align: top; }
+table { border-collapse: collapse; }
+tbody tr { border-block-start: 1px solid; }
+.amount { text-align: end; white-space: nowrap; }
+#rows-container { overflow-x: auto; }
+</style>
+<script src="/auth/passkey-client.js" defer></script>
+<script src="/business-http.js" defer></script>
+<script src="/records/home.js" defer></script>
+</head>
+<body><main>
+<h1 id="heading">記録ホーム</h1>
+<nav aria-label="メニュー"><a href="/auth/login?settings">アカウント設定</a><a id="choose" href="/records/ledgers" hidden>家計簿を選び直す</a></nav>
+<p id="notice" role="status">確認しています…</p><button id="retry" type="button" hidden>再試行</button>
+<button id="sign-in" type="button" hidden>同じアカウントでログイン</button>
+<section id="ledgers" hidden><h2>開く家計簿</h2><ul id="ledger-list"></ul></section>
+<section id="create" hidden><h2>最初の家計簿を作成</h2>
+<p>人物・科目・支払方法はWindows版で準備してください。</p>
+<form id="create-form"><label>家計簿名 <input id="ledger-name" required autocomplete="off"></label><button id="create-ledger">作成</button></form>
+<button id="resend" type="button" hidden>同じ内容で再試行</button></section>
+<section id="records" hidden><h2 id="ledger-title">レシート一覧</h2>
+<form id="month-form"><label>表示月 <input type="month" required min="0001-01" max="9999-12" id="month"></label><button>表示</button></form>
+<p><a id="receipt-new" hidden>レシートを登録</a></p>
+<div id="rows-container" hidden><table><caption>この月のレシート</caption><thead><tr><th>取引日時</th><th>店名</th><th>所在地</th><th>金額</th><th>メモ</th><th>仮登録</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section><noscript>この画面にはJavaScriptが必要です。</noscript>
+</main></body></html>
