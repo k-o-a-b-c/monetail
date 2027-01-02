@@ -7,11 +7,11 @@ using Monetail.Api.Features.Monetail.Ledgers;
 namespace Monetail.Api.Features.Monetail.Receipts;
 
 /// <summary>HTTPの型・省略・重複項目とD形式IDを検証する。業務値の検証は工程2へ渡す。</summary>
-internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid PaymentMethodId, string? Memo,
+internal sealed record ReceiptPayload(Guid? Revision, Guid PaymentMethodId, string? Memo,
     string TransactionAt, DateTime LocalTransactionAt, string ShopName, string? ShopLocation,
     TaxInclusionMode TaxInclusionMode, TaxRoundingMode TaxRoundingMode, long? RecurrenceInterval, RecurrenceUnit? RecurrenceUnit, bool IsProvisional, ReceiptPayloadGroup[] Groups)
 {
-    internal static ReceiptPayload Decode(JsonElement root, bool update, BusinessRequestId requestKey)
+    internal static ReceiptPayload Decode(JsonElement root, bool update)
     {
         var allowed = new[] { "transactionAt", "shopName", "shopLocation", "paymentMethodId", "taxInclusionMode",
             "taxRoundingMode", "recurrenceInterval", "recurrenceUnit", "memo", "isProvisional", "groups" }.Concat(update ? ["revision"] : System.Array.Empty<string>()).ToArray();
@@ -75,7 +75,7 @@ internal sealed record ReceiptPayload(Guid RequestId, Guid? Revision, Guid Payme
             }
             groups.Add(new(groupId, category, groupMemo, details.ToArray()));
         }
-        return new(requestKey.Require(), revision, payment, memo, at, transactionAt, shop!, location, inclusion, rounding, interval, unit, provisional, groups.ToArray());
+        return new(revision, payment, memo, at, transactionAt, shop!, location, inclusion, rounding, interval, unit, provisional, groups.ToArray());
     }
 
     internal ReceiptCalculationInput ToCalculationInput() => new(LocalTransactionAt, ShopName, ShopLocation,
