@@ -49,7 +49,7 @@ Windows版の操作とデータ保全を尊重し、Webでの業務入力より�
 ### 現在地と次の作業
 
 - 認証は招待制を既定とし、設定で有効にする自己登録もAPIとWeb画面に対応済み。認証ライブラリの独立化は工程1-Aで実装した。認証契約への未対応差分は[認証の実装台帳](specs/api/implementation/auth.md)、構成の後続工程は[API構成](architecture/api.md#apiの責務と依存)を参照する。 次の認証改善案と検証待ちは[Authentication改善バックログ](architecture/authentication-backlog.md)を参照する。
-- WinUIは接続・ログイン・家計簿選択／作成／切替と、人物・科目・支払方法・参加者・招待の管理画面を実装している。記録ホームではレシート・振替・残高の一覧、各専用画面での入力・保存・削除に対応する。4画面共通の支払メモパネルで確認日・メモを保存できる。年次科目別・収支・残高集計と、科目別の集計内訳を参照できる。確定契約への差分と進捗は[画面台帳](specs/winui/screen-inventory.md)・[API実装台帳](specs/api/README.md#3-機能別の実装状況契約参照先)・[DB実装台帳](specs/db/README.md)を参照する。
+- WinUIは接続・ログイン・家計簿選択／作成／切替と、人物・科目・支払方法・参加者・招待の管理画面を実装している。記録ホームではレシート・振替・残高の一覧、各専用画面での入力・保存・削除に対応する。4画面共通の支払メモパネルで確認日・メモを保存できる。年次科目別・収支・残高集計と、科目別・収支の集計内訳を参照できる。確定契約への差分と進捗は[画面台帳](specs/winui/screen-inventory.md)・[API実装台帳](specs/api/README.md#3-機能別の実装状況契約参照先)・[DB実装台帳](specs/db/README.md)を参照する。
 - Webは登録・ログイン・アカウント管理と家計簿招待の受領・参加確認を提供する。通常の家計簿作成・記録ホームや業務入力のWeb画面への接続は後続。
 
 ### 今後の整備工程
@@ -138,7 +138,7 @@ APIの変更に不可欠なWindows Client・既存画面・テストの同期は
 
 | 工程 | 作業範囲 |
 | --- | --- |
-| F-1 | 集計・分析（科目別・収支・残高・内訳）。確定済みの明細対象人物の一致・1人分の個別グループ表示額と期間参考額と残高集計の月末値・前年比の共通比較月・前年12月基準、行の差額と月別・前年比合計、収支の科目区分別税計算と期間合計、通常の科目別金額と全科目の計はDomainで先行実装。[年次科目別](specs/api/features/category-report.md)・[収支](specs/api/features/cash-flow.md)・[残高](specs/api/features/balance-report.md)は[Windowsの表](specs/winui/features/analytics.md#表示条件と年次集計表)まで接続。[科目別の集計内訳](specs/winui/features/analytics.md#科目別集計の内訳)に対応し、収支・残高の内訳は後続 |
+| F-1 | 集計・分析（科目別・収支・残高・内訳）。確定済みの明細対象人物の一致・1人分の個別グループ表示額と期間参考額と残高集計の月末値・前年比の共通比較月・前年12月基準、行の差額と月別・前年比合計、収支の科目区分別税計算と期間合計、通常の科目別金額と全科目の計はDomainで先行実装。[年次科目別](specs/api/features/category-report.md)・[収支](specs/api/features/cash-flow.md)・[残高](specs/api/features/balance-report.md)は[Windowsの表](specs/winui/features/analytics.md#表示条件と年次集計表)まで接続。[科目別・収支の集計内訳](specs/winui/features/analytics.md#科目別収支の内訳表示)に対応し、残高の内訳は後続 |
 | F-2 | データ点検画面。対象・条件・取得契約を確定後に実装 |
 | F-3 | ポイントの採用範囲・仕様を相談し、採用決定後に実装 |
 | B-1 | Web認証・管理・家計簿招待の確定画面仕様への適合と業務画面の設計 |

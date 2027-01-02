@@ -152,6 +152,48 @@ public sealed class CategoryBreakdownViewModelTests
         Assert.Equal(new[] { false, true, false, true }, queries.Select(q => q.Contains("cursor=next")));
     }
 
+    [Theory]
+    [InlineData(CashFlowBreakdownKind.Income, "income", 0)]
+    [InlineData(CashFlowBreakdownKind.Expense, "expense", 11)]
+    [InlineData(CashFlowBreakdownKind.Net, "net", 12)]
+    public async Task CashFlowCellKeepsAppliedScopeInBothModesAndReturnsWithoutARead(
+        CashFlowBreakdownKind kind, string queryKind, int column)
+    {
+        var owner = Guid.NewGuid();
+        var reads = new List<Uri>();
+        using var f = new ManagementTestContext(req =>
+        {
+            var uri = req.RequestUri!;
+            reads.Add(uri);
+            if (uri.AbsolutePath.EndsWith("/people"))
+                return ManagementTestContext.Json(new PeopleInfo([new(owner, "人物", null, null, Guid.NewGuid())], Guid.NewGuid()));
+            if (uri.AbsolutePath.EndsWith("/breakdown"))
+                return ManagementTestContext.Json(new { rows = Array.Empty<object>(), nextCursor = (string?)null });
+            Assert.EndsWith("/reports/cash-flow", uri.AbsolutePath);
+            var amounts = new { income = "0", expense = "0", net = (string?)null };
+            return ManagementTestContext.Json(new { months = Enumerable.Repeat(amounts, 12), annual = amounts });
+        }, "Viewer");
+        var shared = new ReceiptSearchState(new(2026, 2, 1)) { OwnerPersonId = owner };
+        using var vm = new ReportsViewModel(f.Context.LedgerId, f.Context.Api, shared)
+            { Filters = new(ReportKind.CashFlow, new HashSet<Guid> { owner }, false, true) };
+        await vm.LoadAsync();
+        var parent = vm.Report;
+        Assert.NotNull(parent);
+        vm.YearText = "203";
+        await vm.OpenCashFlowBreakdownAsync(kind, column);
+        Assert.True(vm.Breakdown!.IsEmpty);
+        var expected = $"?year=2026&ownerPersonId={owner:D}&kind={queryKind}" + (column == 12 ? "" : $"&month={column + 1}");
+        Assert.Equal(expected, reads[^1].Query);
+        Assert.EndsWith("/reports/cash-flow/breakdown", reads[^1].AbsolutePath);
+        await vm.Breakdown.SetModeAsync(true);
+        Assert.Equal(expected + "&details=true", reads[^1].Query);
+        var count = reads.Count;
+        vm.CloseBreakdown();
+        Assert.Same(parent, vm.Report);
+        Assert.Equal("203", vm.YearText);
+        Assert.Equal(count, reads.Count);
+    }
+
     [Fact]
     public async Task TotalRowAndDraftYearUseAppliedScopeWithoutRequeryOnBack()
     {

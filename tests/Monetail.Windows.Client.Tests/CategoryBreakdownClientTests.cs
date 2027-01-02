@@ -83,6 +83,28 @@ public sealed class CategoryBreakdownClientTests
         Assert.Single(f.Requests);
     }
 
+    [Theory]
+    [InlineData(CashFlowBreakdownKind.Income, "income", false)]
+    [InlineData(CashFlowBreakdownKind.Expense, "expense", true)]
+    [InlineData(CashFlowBreakdownKind.Net, "net", true)]
+    public async Task CashFlowCellUsesItsOwnScopeAndTheSharedPageContract(
+        CashFlowBreakdownKind kind, string queryKind, bool details)
+    {
+        var row = Row(details);
+        using var f = new Fixture(r =>
+        {
+            Assert.Equal(HttpMethod.Get, r.Method);
+            Assert.Equal($"/ledgers/{Ledger:D}/reports/cash-flow/breakdown?year=2026&ownerPersonId={Owner:D}&kind={queryKind}" +
+                (details ? "&month=12&details=true&cursor=%2B%2F" : ""), r.RequestUri!.PathAndQuery);
+            return Page([row]);
+        });
+        var result = await f.Api.GetCashFlowBreakdownAsync(Ledger, 2026, Owner, kind, details ? 12 : null, details, details ? "+/" : null);
+        Assert.Equal(long.MinValue, Assert.Single(result.Rows).ReferenceAmount);
+        row["ownerPersonId"] = Guid.NewGuid().ToString("D");
+        await Assert.ThrowsAsync<ApiConnectionException>(() =>
+            f.Api.GetCashFlowBreakdownAsync(Ledger, 2026, Owner, kind, details ? 12 : null, details, details ? "+/" : null));
+    }
+
     [Fact]
     public async Task AllCategoriesAnnualAndZeroPersonExactMatchHaveNoRowIdOrMonth()
     {

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Data;
+using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Reports;
 using VirtualKey = Windows.System.VirtualKey;
 
@@ -12,61 +13,76 @@ namespace Monetail.WinUI.Views.Reports;
 
 public sealed partial class ReportsPage
 {
-    private sealed record CellOrigin(ReportTableRow Row, int Column, double X, double Y);
+    private sealed record CellOrigin(ReportTableRow? Row, CashFlowBreakdownKind? CashFlow, int Column, double X, double Y);
     private CellOrigin? origin;
     // 認証退避には集計額・行・カーソルを含めない。画面の条件が補正された場合は元表に戻す。
-    private sealed record BreakdownPosition(Guid? CategoryId, int Column, bool Details, int Year, Guid? Owner,
+    private sealed record BreakdownPosition(Guid? CategoryId, CashFlowBreakdownKind? CashFlow, int Column, bool Details, int Year, Guid? Owner,
         bool FocusMode, double X, double Y);
     private BreakdownPosition? CaptureBreakdown(ReportsViewModel model, Control? focus) =>
         origin is { } cell && model.Breakdown is { } detail
-            ? new(cell.Row.CategoryId, cell.Column, detail.Details, model.AppliedYear, model.OwnerPersonId,
+            ? new(cell.Row?.CategoryId, cell.CashFlow, cell.Column, detail.Details, model.AppliedYear, model.OwnerPersonId,
                 ReferenceEquals(focus, BreakdownDetails), cell.X, cell.Y) : null;
 
     private async Task RestoreBreakdownAsync(ReportsViewModel model, ReportFilters filters, BreakdownPosition saved)
     {
-        if (model.AppliedYear != saved.Year || model.OwnerPersonId != saved.Owner ||
-            model.Filters.Kind != ReportKind.Categories || model.Filters.OnePerson != filters.OnePerson ||
-            model.Filters.ExactMatch != filters.ExactMatch || !model.Filters.People.SetEquals(filters.People) ||
-            model.Table?.Rows.SingleOrDefault(item => item.CategoryId == saved.CategoryId) is not { } row)
+        if (model.AppliedYear != saved.Year || model.OwnerPersonId != saved.Owner || model.Filters.Kind != filters.Kind)
             return;
-        origin = new(row, saved.Column, saved.X, saved.Y);
-        var load = model.OpenBreakdownAsync(row, saved.Column, saved.Details);
+        ReportTableRow? row = null;
+        if (saved.CashFlow is not null)
+        {
+            if (filters.Kind != ReportKind.CashFlow || model.Report is null)
+                return;
+        }
+        else
+        {
+            if (filters.Kind != ReportKind.Categories || model.Filters.OnePerson != filters.OnePerson ||
+                model.Filters.ExactMatch != filters.ExactMatch || !model.Filters.People.SetEquals(filters.People))
+                return;
+            row = model.Table?.Rows.SingleOrDefault(item => item.CategoryId == saved.CategoryId);
+            if (row is null)
+                return;
+        }
+        var load = OpenBreakdownAsync(model, new(row, saved.CashFlow, saved.Column, saved.X, saved.Y), saved.Details);
         BreakdownAmountLabel.Text = saved.Details ? "明細参考額" : "科目参考額";
         if (saved.FocusMode)
             BreakdownDetails.Focus(FocusState.Programmatic);
         await load;
     }
 
-    private ContentControl BreakdownCell(TextBlock text, ReportTableRow row, int column, string name)
+    private static ContentControl BreakdownCell(TextBlock text, Func<Task> open)
     {
         var cell = new ContentControl
         {
             Content = text, Width = text.Width, Height = text.Height,
             IsTabStop = true, UseSystemFocusVisuals = true, HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
-        AutomationProperties.SetName(cell, name);
         AutomationProperties.SetHelpText(cell, "ダブルクリックまたはEnterで内訳を表示します。");
         cell.DoubleTapped += async (_, args) =>
         {
             args.Handled = true;
-            await ShowBreakdownAsync(row, column);
+            await open();
         };
         cell.KeyDown += async (_, args) =>
         {
             if (args.Key != VirtualKey.Enter || Down(VirtualKey.Control) || Down(VirtualKey.Menu) || Down(VirtualKey.Shift))
                 return;
             args.Handled = true;
-            await ShowBreakdownAsync(row, column);
+            await open();
         };
         return cell;
     }
 
-    private async Task ShowBreakdownAsync(ReportTableRow row, int column)
+    private Task ShowBreakdownAsync(ReportTableRow? row, CashFlowBreakdownKind? kind, int column) =>
+        ViewModel is { Breakdown: null } model
+            ? OpenBreakdownAsync(model, new(row, kind, column, TableScroll.HorizontalOffset, TableScroll.VerticalOffset), false)
+            : Task.CompletedTask;
+
+    private Task OpenBreakdownAsync(ReportsViewModel model, CellOrigin cell, bool details)
     {
-        if (ViewModel is not { Breakdown: null } model)
-            return;
-        origin = new(row, column, AmountScroll.HorizontalOffset, AmountScroll.VerticalOffset);
-        await model.OpenBreakdownAsync(row, column);
+        origin = cell;
+        return cell.CashFlow is { } kind
+            ? model.OpenCashFlowBreakdownAsync(kind, cell.Column, details)
+            : model.OpenBreakdownAsync(cell.Row!, cell.Column, details);
     }
 
     private void BindBreakdownColumnWidths(object sender, RoutedEventArgs args)
@@ -104,6 +120,8 @@ public sealed partial class ReportsPage
             HideBreakdown();
             return;
         }
+        if (IsLoaded)
+            AttachTableScale();
         ReportPane.Visibility = Visibility.Collapsed;
         BreakdownPane.Visibility = Visibility.Visible;
         BreakdownAmountLabel.Text = model.Breakdown.Details ? "明細参考額" : "科目参考額";
@@ -115,6 +133,8 @@ public sealed partial class ReportsPage
         BreakdownPane.Visibility = Visibility.Collapsed;
         ReportPane.Visibility = Visibility.Visible;
         origin = null;
+        if (ViewModel?.Filters.Kind == ReportKind.CashFlow)
+            DetachTableScale();
     }
 
     private async void BreakdownModeChanged(object sender, RoutedEventArgs args)
@@ -132,7 +152,9 @@ public sealed partial class ReportsPage
         if (ViewModel is not { Breakdown: not null } model)
             return;
         model.CloseBreakdown();
-        if (model.Table is not { } table)
+        var table = model.Table;
+        var report = model.Report;
+        if (table is null && report is null)
         {
             // 確認中に元表を破棄した場合だけ、権限を確認して確定条件から取り直す。
             await model.LoadAsync();
@@ -140,21 +162,29 @@ public sealed partial class ReportsPage
         }
         if (saved is null)
             return;
-        var index = Array.IndexOf(table.Rows, saved.Row);
-        if (index < 0)
-            return;
+        var scroll = TableScroll;
         // 親表のVMと表示内容を保ったまま、クリックまたはEnterで開いたセルに戻す。
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            if (!IsLoaded || ViewModel != model || !ReferenceEquals(model.Table, table) || model.Breakdown is not null)
+            if (!IsLoaded || ViewModel != model || !ReferenceEquals(model.Table, table) ||
+                !ReferenceEquals(model.Report, report) || model.Breakdown is not null)
                 return;
-            AmountScroll.UpdateLayout();
-            AmountScroll.ChangeView(saved.X, saved.Y, null, true);
-            AmountScroll.UpdateLayout();
-            if (AmountTable.GetOrCreateElement(index) is StackPanel line && line.Children[saved.Column] is Control cell)
+            scroll.UpdateLayout();
+            scroll.ChangeView(saved.X, saved.Y, null, true);
+            scroll.UpdateLayout();
+            Control? cell = null;
+            if (saved.CashFlow is { } kind && report is not null)
+                cell = amounts[(int)kind, saved.Column];
+            else if (saved.Row is { } row && table is not null)
+            {
+                var index = Array.IndexOf(table.Rows, row);
+                if (index >= 0 && AmountTable.GetOrCreateElement(index) is StackPanel line)
+                    cell = line.Children[saved.Column] as Control;
+            }
+            if (cell is not null)
             {
                 cell.Focus(FocusState.Programmatic);
-                AmountScroll.ChangeView(saved.X, saved.Y, null, true);
+                scroll.ChangeView(saved.X, saved.Y, null, true);
             }
         });
     }

@@ -6,17 +6,22 @@ using Microsoft.EntityFrameworkCore;
 using Monetail.Api.Features.Monetail.Receipts;
 using Monetail.Authentication;
 using Monetail.Domain.Analytics;
+using Monetail.Domain.Masters;
 using Monetail.Domain.Receipts;
 
 namespace Monetail.Api.Features.Monetail.Ledgers;
 
 public sealed partial class LedgerManagementService
 {
-    public Task<object> CategoryBreakdownAsync(Guid ledger, IQueryCollection query, IDataProtectionProvider protection,
-        CurrentSession actor, CancellationToken token) => ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
+    public Task<object> ReportBreakdownAsync(Guid ledger, IQueryCollection query, IDataProtectionProvider protection,
+        CurrentSession actor, CancellationToken token, bool cashFlow) => ReadInLedgerAsync(ledger, actor, _ => true, async _ =>
     {
-        var (year, owner) = ReportConditions(query, "year", "ownerPersonId", "personIds", "exactMatch", "onePerson",
-            "month", "categoryId", "details", "cursor");
+        var (year, owner) = ReportConditions(query, cashFlow
+            ? ["year", "ownerPersonId", "kind", "month", "details", "cursor"]
+            : ["year", "ownerPersonId", "personIds", "exactMatch", "onePerson", "month", "categoryId", "details", "cursor"]);
+        var kind = cashFlow ? query["kind"].ToString() : null;
+        if (cashFlow && kind is not ("income" or "expense" or "net"))
+            throw LedgerPayload.Bad("収入・支出・差引のいずれかを指定してください。", "kind");
         var (people, exact, onePerson) = CategoryPeopleConditions(query);
         int? month = null;
         if (query.TryGetValue("month", out var text))
@@ -28,10 +33,12 @@ public sealed partial class LedgerManagementService
         var category = query.TryGetValue("categoryId", out var id) ? LedgerPayload.QueryUuid(id.ToString(), "categoryId") : (Guid?)null;
         var details = ReportFlag(query, "details");
         // 条件は解析済みの値と人物集合で照合する。クエリの表記や列挙順には結び付けない。
-        var protector = protection.CreateProtector("Monetail.CategoryBreakdown.Cursor.v1", JsonSerializer.Serialize(new
-        {
-            ledger, year, month, category, owner, people = people.Order().ToArray(), exact, onePerson, details
-        }));
+        var protector = cashFlow
+            ? protection.CreateProtector("Monetail.CashFlowBreakdown.Cursor.v1", JsonSerializer.Serialize(new { ledger, year, month, owner, kind, details }))
+            : protection.CreateProtector("Monetail.CategoryBreakdown.Cursor.v1", JsonSerializer.Serialize(new
+            {
+                ledger, year, month, category, owner, people = people.Order().ToArray(), exact, onePerson, details
+            }));
         var after = query.TryGetValue("cursor", out var cursor) ? ReadBreakdownPosition(protector, cursor.ToString()) : null;
         var yearStart = new DateOnly(year, 1, 1);
         var yearEnd = new DateOnly(year, 12, 31);
@@ -45,9 +52,16 @@ public sealed partial class LedgerManagementService
                      join d in context.Set<LedgerReceiptDetail>() on new { g.LedgerId, GroupId = g.Id } equals new { d.LedgerId, d.GroupId }
                      join pm in context.Set<LedgerPaymentMethod>() on new { r.LedgerId, r.PaymentMethodId } equals new { pm.LedgerId, PaymentMethodId = pm.Id }
                      join o in context.Set<LedgerPerson>() on new { pm.LedgerId, pm.OwnerPersonId } equals new { o.LedgerId, OwnerPersonId = o.Id }
-                     where r.LedgerId == ledger && r.TransactionAt >= start && r.TransactionAt <= to &&
-                         (c.ValidFrom == null || c.ValidFrom <= yearEnd) && (c.ValidTo == null || c.ValidTo >= yearStart)
+                     where r.LedgerId == ledger && r.TransactionAt >= start && r.TransactionAt <= to
                      select new { r, g, c, d, pm, o };
+        if (!cashFlow)
+            source = source.Where(x => (x.c.ValidFrom == null || x.c.ValidFrom <= yearEnd) &&
+                (x.c.ValidTo == null || x.c.ValidTo >= yearStart));
+        if (kind is "income" or "expense")
+        {
+            var classification = kind == "income" ? IncomeExpenseKind.Income : IncomeExpenseKind.Expense;
+            source = source.Where(x => x.c.IncomeExpense == classification);
+        }
         if (owner is not null)
             source = source.Where(x => x.o.Id == owner);
         if (category is not null)
@@ -63,9 +77,14 @@ public sealed partial class LedgerManagementService
                  details && (x.d.DisplayOrder > after.DetailOrder ||
                      (x.d.DisplayOrder == after.DetailOrder && x.d.Id.CompareTo(after.Detail) > 0)))));
         }
-        var lines = from x in source
-                    join p in context.Set<LedgerReceiptDetailPerson>() on new { x.d.LedgerId, DetailId = x.d.Id } equals new { p.LedgerId, p.DetailId } into targets
-                    from person in targets.DefaultIfEmpty()
+        // 収支では明細の対象人物による抽出・按分がないため、人物数だけSQLの行を増やさない。
+        var selected = cashFlow ? source.Select(x => new { x, PersonId = (Guid?)null })
+            : from x in source
+              join p in context.Set<LedgerReceiptDetailPerson>() on new { x.d.LedgerId, DetailId = x.d.Id } equals new { p.LedgerId, p.DetailId } into targets
+              from person in targets.DefaultIfEmpty()
+              select new { x, PersonId = (Guid?)person.PersonId };
+        var lines = from row in selected
+                    let x = row.x
                     orderby x.r.TransactionAt descending, x.r.Id descending, x.c.DisplayOrder, x.c.Id, x.d.DisplayOrder, x.d.Id
                     select new
                     {
@@ -74,7 +93,7 @@ public sealed partial class LedgerManagementService
                         OwnerName = x.o.Name, PaymentMethodName = x.pm.Name, GroupId = x.g.Id, GroupMemo = x.g.Memo,
                         x.g.CategoryId, CategoryName = x.c.Name, CategoryOrder = x.c.DisplayOrder,
                         DetailId = x.d.Id, DetailOrder = x.d.DisplayOrder, x.d.Name, x.d.Quantity, DetailMemo = x.d.Memo,
-                        x.d.UnitPrice, x.d.DiscountAmount, x.d.DiscountRate, x.d.TaxRate, PersonId = (Guid?)person.PersonId
+                        x.d.UnitPrice, x.d.DiscountAmount, x.d.DiscountRate, x.d.TaxRate, row.PersonId
                     };
 
         List<object> rows = [];
@@ -116,7 +135,7 @@ public sealed partial class LedgerManagementService
                 first.ShopName, shopLocation = ReceiptPayload.EmptyAsNull(first.ShopLocation), first.PaymentMethodId,
                 first.OwnerPersonId, first.OwnerName, first.PaymentMethodName, receiptMemo = ReceiptPayload.EmptyAsNull(first.ReceiptMemo),
                 first.CategoryName, groupMemo = ReceiptPayload.EmptyAsNull(first.GroupMemo), first.IsProvisional,
-                referenceAmount = BreakdownAmount(first.TaxInclusionMode, first.TaxRoundingMode, matching, onePerson ? people.Single() : null),
+                referenceAmount = BreakdownAmount(first.TaxInclusionMode, first.TaxRoundingMode, matching, onePerson ? people.Single() : null, kind is "income" or "net"),
                 detailId = details ? first.DetailId : (Guid?)null, name = details ? first.Name : null,
                 quantity = details ? first.Quantity : (int?)null, detailMemo = details ? ReceiptPayload.EmptyAsNull(first.DetailMemo) : null
             });
@@ -127,13 +146,13 @@ public sealed partial class LedgerManagementService
 
     // 明細表示は1件だけを同じ規則に渡す。期間集計用の未丸め按分額とは区別する。
     private static string? BreakdownAmount(TaxInclusionMode inclusion, TaxRoundingMode rounding,
-        List<(decimal Net, decimal? Rate, IReadOnlySet<Guid> People)> matching, Guid? person)
+        List<(decimal Net, decimal? Rate, IReadOnlySet<Guid> People)> matching, Guid? person, bool negate)
     {
         try
         {
             var amount = person is Guid id
                 ? (long)PersonShareAmount.CalculateGroupForDisplay(id, inclusion, rounding, matching)
-                : CategoryReportAmount.ForReceiptGroup(inclusion, rounding, matching.Select(d => (d.Net, d.Rate)));
+                : CategoryReportAmount.ForReceiptGroup(inclusion, rounding, matching.Select(d => (d.Net, d.Rate)), negate);
             return amount.ToString(CultureInfo.InvariantCulture);
         }
         catch (OverflowException)

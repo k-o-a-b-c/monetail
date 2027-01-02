@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Reports;
 using Monetail.Windows.Presentation.Workspace;
 using Monetail.WinUI.Input;
@@ -21,7 +22,7 @@ public sealed partial class ReportsPage : Page
 {
     private readonly FormKeyboard keyboard;
     private static readonly string[] Labels = ["収入", "支出", "差引"];
-    private readonly TextBlock[,] amounts = new TextBlock[3, 13];
+    private readonly ContentControl[,] amounts = new ContentControl[3, 13];
     private UISettings? uiSettings;
     private HomeLayoutSettings? layout;
     private double preferredNameWidth = HomeLayoutSettings.DefaultReportNameWidth;
@@ -55,12 +56,18 @@ public sealed partial class ReportsPage : Page
             for (var row = 0; row <= Labels.Length; row++)
             {
                 var text = new TextBlock { TextAlignment = col == 0 ? TextAlignment.Left : TextAlignment.Right };
+                FrameworkElement element = text;
                 if (col == 0) text.Text = row == 0 ? "単位：円" : Labels[row - 1];
                 else if (row == 0) text.Text = ColumnLabel(col);
-                else amounts[row - 1, col - 1] = text;
-                Grid.SetColumn(text, col);
-                Grid.SetRow(text, row);
-                AnnualTable.Children.Add(text);
+                else
+                {
+                    var kind = (CashFlowBreakdownKind)(row - 1);
+                    var column = col - 1;
+                    element = amounts[row - 1, column] = BreakdownCell(text, () => ShowBreakdownAsync(null, kind, column));
+                }
+                Grid.SetColumn(element, col);
+                Grid.SetRow(element, row);
+                AnnualTable.Children.Add(element);
             }
         }
     }
@@ -169,7 +176,7 @@ public sealed partial class ReportsPage : Page
         AnnualTable.Visibility = Visibility.Collapsed;
         foreach (var cell in amounts)
         {
-            cell.Text = "";
+            ((TextBlock)cell.Content).Text = "";
             AutomationProperties.SetName(cell, "");
         }
     }
@@ -242,9 +249,10 @@ public sealed partial class ReportsPage : Page
                 for (var row = 0; row < Labels.Length; row++)
                 {
                     long? amount = row switch { 0 => cell.Income, 1 => cell.Expense, _ => cell.Net };
-                    var text = amounts[row, column];
+                    var target = amounts[row, column];
+                    var text = (TextBlock)target.Content;
                     text.Text = amount?.ToString("N0", CultureInfo.CurrentCulture) ?? "—";
-                    AutomationProperties.SetName(text, $"{ColumnLabel(column + 1)} {Labels[row]} {text.Text}");
+                    AutomationProperties.SetName(target, $"{ColumnLabel(column + 1)} {Labels[row]} {text.Text}");
                 }
             }
         }
@@ -478,11 +486,11 @@ public sealed partial class ReportsPage : Page
                 TextAlignment = TextAlignment.Right
             };
             var name = $"{row.DisplayName} {header.Text} {text.Text}";
-            AutomationProperties.SetName(text, name);
-            if (ViewModel.Filters.Kind == ReportKind.Categories)
-                line.Children.Add(BreakdownCell(text, row, column, name));
-            else
-                line.Children.Add(text);
+            var index = column;
+            FrameworkElement cell = ViewModel.Filters.Kind == ReportKind.Categories
+                ? BreakdownCell(text, () => ShowBreakdownAsync(row, null, index)) : text;
+            AutomationProperties.SetName(cell, name);
+            line.Children.Add(cell);
         }
     }
 

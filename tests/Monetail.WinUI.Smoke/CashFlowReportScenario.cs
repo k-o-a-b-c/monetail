@@ -174,7 +174,7 @@ public partial class App
         Check(selector.Items.Count == 3 && selector.SelectedItem?.Text == "収支集計" && selector.Items[0].IsEnabled && selector.Items[2].IsEnabled &&
             Find<Grid>(root, "WorkspaceHeader").Visibility == Visibility.Visible && ((FrameworkElement)root.FindName("MemoPanel")).Visibility == Visibility.Collapsed,
             "共通ヘッダーを保ち、固定3ビューを選択可能とし、支払メモを表示しない");
-        var data = table.Children.OfType<TextBlock>().ToArray();
+        var data = table.Children.OfType<ContentControl>().ToArray();
         Check(reads.Count == 1 && reads[0]["year"] == year.ToString("D4") && !reads[0].ContainsKey("ownerPersonId") &&
             table.ColumnDefinitions.Count == 14 && data.Any(t => AutomationProperties.GetName(t) == "12月 支出 0") &&
             data.Any(t => AutomationProperties.GetName(t) == "年計 差引 —"), "12か月＋年計を持つ3行を表示し、0円と算出不能を区別する");
@@ -247,6 +247,7 @@ public partial class App
             "集計で同じ接続先に再接続したときは非表示の管理画面も復帰後のClientと権限を参照する");
         Check(page.ViewModel!.Filters.OnePerson && page.ViewModel.Filters.People.Count == 1 && categoryQueries.Count == 3,
             "収支の再認証時にも科目別の専用条件を保持し非選択の表は取得しない");
+        await CheckCashFlowBreakdown(root, page, fixture, reads, person.Id!.Value);
         delayed = true;
         await InvokeAsync(() => Find<Button>(root, "PreviousYear"));
         await Wait(() => started.Task.IsCompleted);
