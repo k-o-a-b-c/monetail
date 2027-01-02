@@ -33,6 +33,7 @@
                     <TextBox x:Name="RecordKeyword" Text="{x:Bind ViewModel.Keyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, FallbackValue=''}" Header="キーワード" Width="240" PlaceholderText="店名・振替名を部分一致で検索" KeyDown="RecordKeywordKeyDown" AutomationProperties.AutomationId="RecordKeyword"/>
                     <Button x:Name="RecordKeywordSearch" Content="検索" Click="ApplyRecordKeyword" VerticalAlignment="Bottom" AutomationProperties.Name="記録を検索" AutomationProperties.AutomationId="RecordKeywordSearch"/>
                     <TextBlock x:Name="ReceiptAppliedMonth" Text="{x:Bind ViewModel.AppliedMonth, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Bottom"/>
+                    <Button x:Name="DataInspectionButton" Content="データ点検" Click="OpenInspection" VerticalAlignment="Bottom" AutomationProperties.AutomationId="DataInspectionButton"/>
                 </StackPanel>
             </ScrollViewer>
             <StackPanel Grid.Row="1" Spacing="8">

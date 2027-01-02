@@ -358,6 +358,7 @@ public partial class App
         internal TaskCompletionSource<bool>? LedgerListGate;
         internal TaskCompletionSource<bool>? LedgerSwitchGate;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ReceiptsHandler;
+        internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? InspectionsHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? ReceiptHistoryHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? TransfersHandler;
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? CashFlowHandler;
@@ -710,6 +711,8 @@ public partial class App
                 TaxRatesRequests++;
                 return TaxRatesHandler is null ? Json(new { rates = Array.Empty<object>() }) : await TaxRatesHandler(request, token);
             }
+            if (path.EndsWith("/inspections/receipts", StringComparison.Ordinal) || path.EndsWith("/inspections/balances", StringComparison.Ordinal))
+                return InspectionsHandler is not null ? await InspectionsHandler(request, token) : Json(new { rows = Array.Empty<object>(), nextCursor = (string?)null });
             if (path.EndsWith("/receipts/suggestions", StringComparison.Ordinal))
                 return ReceiptHistoryHandler is null ? Json(new ReceiptSuggestionsInfo([], false)) : await ReceiptHistoryHandler(request, token);
             if (path.EndsWith("/receipts/autofill", StringComparison.Ordinal))

@@ -2,6 +2,7 @@ using Monetail.Domain.Ledgers;
 using Monetail.Windows.Authentication;
 using Monetail.Windows.Client.Transport;
 using Monetail.Windows.Presentation.Balances;
+using Monetail.Windows.Presentation.Inspections;
 
 namespace Monetail.WinUI;
 
@@ -22,17 +23,22 @@ public sealed partial class MainWindow
     internal async Task OpenBalanceEditorAsync(DateOnly? date)
     {
         if (busy || closed || ManagementDialogOpen || balanceOpening is not null || transferOpening is not null ||
-            receiptOpening is not null || RecordEditorActive || !IsRecordPageVisible || account is null ||
+            receiptOpening is not null || RecordEditorActive || !IsRecordListPageVisible || account is null ||
             currentLedger is null || recordHome is not { } home)
             return;
+        var inspection = InspectionPage;
+        var source = WorkspaceHost.Content;
         var context = CreateRecordEditorContext();
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         balanceOpening = pending;
         balanceOpenRetry = date;
-        home.BalanceOpening = new("残高を読み込み中…", true, false);
+        if (inspection is not null)
+            inspection.SetOpening(true);
+        else
+            home.BalanceOpening = new("残高を読み込み中…", true, false);
         UpdateBalanceActions();
         bool Current() => ReferenceEquals(balanceOpening, pending) && !pending.IsCancellationRequested && !closed &&
-            ReferenceEquals(home, recordHome) && ReferenceEquals(context.Api, connection.Api) && EditorContextMatches(context) && IsRecordPageVisible;
+            ReferenceEquals(home, recordHome) && ReferenceEquals(context.Api, connection.Api) && EditorContextMatches(context) && IsRecordListPageVisible && ReferenceEquals(source, WorkspaceHost.Content);
         try
         {
             if (context.Api.LedgerPermissions(context.LedgerId) is null)
@@ -47,13 +53,28 @@ public sealed partial class MainWindow
             }
             if (model is null)
             {
-                home.BalanceOpening = new(date.HasValue ? "この登録日の残高は削除されました。" : "残高を登録する権限がありません。", false, false);
-                if (date.HasValue)
-                    await home.Balances.StartAsync(home.Search.BalanceQuery(), pending.Token);
+                var message = date.HasValue ? "この登録日の残高は削除されました。" : "残高を登録する権限がありません。";
+                if (inspection is { ViewModel: { } inspectionModel })
+                {
+                    if (date.HasValue)
+                    {
+                        recordHome?.InvalidateAfterInspection(InspectionKind.Balances);
+                        await inspectionModel.RefreshAsync(pending.Token);
+                    }
+                    if (Current())
+                        inspection.SetOpening(false, message);
+                }
+                else
+                {
+                    home.BalanceOpening = new(message, false, false);
+                    if (date.HasValue)
+                        await home.Balances.StartAsync(home.Search.BalanceQuery(), pending.Token);
+                }
                 return;
             }
             RecordPage?.RememberPositions();
             home.BalanceOpening = null;
+            inspectionReturnKind = inspection?.ViewModel?.Kind;
             NavigateWorkspace(WorkspaceScreen.BalanceEditor, model);
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
@@ -71,14 +92,21 @@ public sealed partial class MainWindow
         catch (Exception error) when (error is DefiniteApiResponseException or ApiConnectionException or HttpRequestException or OperationCanceledException)
         {
             if (Current())
-                home.BalanceOpening = new(error is ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse }
-                    ? "取得データ量が上限を超えています。" : "残高またはマスタ情報を取得できませんでした。", false, true);
+            {
+                var message = error is ApiConnectionException { SizeFailure: ResponseSizeFailure.FixedResponse }
+                    ? "取得データ量が上限を超えています。" : "残高またはマスタ情報を取得できませんでした。";
+                if (inspection is not null)
+                    inspection.SetOpening(false, message, true);
+                else
+                    home.BalanceOpening = new(message, false, true);
+            }
         }
         finally
         {
             if (ReferenceEquals(balanceOpening, pending))
             {
                 balanceOpening = null;
+                inspection?.FinishOpening();
                 UpdateBalanceActions();
             }
         }
@@ -115,7 +143,11 @@ public sealed partial class MainWindow
 
     private async Task BackBalanceAsync()
     {
-        if (await LeaveBalanceEditorAsync() && !IsRecordPageVisible)
+        if (!await LeaveBalanceEditorAsync() || IsRecordListPageVisible)
+            return;
+        if (inspectionReturnKind is { } kind)
+            await ShowInspectionAsync(kind);
+        else
             NavigateWorkspace(WorkspaceScreen.HomePage);
     }
 
@@ -126,6 +158,15 @@ public sealed partial class MainWindow
         var missing = BalancePage.ViewModel.MissingOnReload;
         var affected = BalancePage.ViewModel.SavedEstimateChanges;
         ResetBalanceEditor();
+        if (inspectionReturnKind is { } kind)
+        {
+            recordHome?.InvalidateAfterInspection(kind);
+            var refresh = ShowInspectionAsync(kind);
+            var inspectionPage = InspectionPage;
+            var memoRefresh = missing ? Task.CompletedTask : InvalidateMemoEstimateAsync(affected);
+            await Task.WhenAll(refresh, memoRefresh);
+            return !closed && inspectionPage is not null && ReferenceEquals(inspectionPage, InspectionPage) && IsInspectionVisible && EditorContextMatches(context);
+        }
         ReturnFromReleasedEditor();
         var page = RecordPage;
         var estimates = missing ? Task.CompletedTask : InvalidateMemoEstimateAsync(affected);

@@ -11,6 +11,7 @@ public sealed partial class MainWindow
         ReceiptPage?.ViewModel?.Context is { } receipt ? (receipt.AccountId, receipt.Origin, receipt.LedgerId) :
         TransferPage?.ViewModel?.Context is { } transfer ? (transfer.AccountId, transfer.Origin, transfer.LedgerId) :
         BalancePage?.ViewModel?.Context is { } balance ? (balance.AccountId, balance.Origin, balance.LedgerId) :
+        retainedInspection is not null ? retainedInspection :
         paymentMemos is { AwaitingLogin: true, Context: { } memo } ? (memo.AccountId, memo.Origin, memo.LedgerId) :
         management?.Context is { IsSuspended: true } settings ? (settings.AccountId, settings.Origin, settings.LedgerId) :
         retainedReport;
@@ -20,6 +21,19 @@ public sealed partial class MainWindow
 
     private bool SuspendWorkspaceForAuthentication()
     {
+        if (InspectionPage is { ViewModel: { } inspection } page && account is { } inspector &&
+            connection.Endpoint is { } address && currentLedger is { } selectedLedger)
+        {
+            retainedInspection = (inspector.AuthUserId, address.Value, selectedLedger.LedgerId);
+            retainedInspectionKind = inspection.Kind;
+            // 点検は読取専用。認証復帰に金額やカーソルを退避しない。
+            page.Release();
+            if (!SuspendMemoPanel())
+                ResetMemoPanel();
+            recordHome?.SuspendForReportAuthentication();
+            return true;
+        }
+        if (retainedInspection is not null) return true;
         if (ReportsPage is { } report && account is { } owner && connection.Endpoint is { } origin && currentLedger is { } ledger)
         {
             retainedReport = (owner.AuthUserId, origin.Value, ledger.LedgerId);
@@ -153,7 +167,12 @@ public sealed partial class MainWindow
         // 認証ページの寿命から編集画面の寿命へ移す。各編集画面が離脱時に読取を取り消す。
         try
         {
-            if (ReportsPage is not null && retainedReport is not null)
+            if (retainedInspection is not null)
+            {
+                retainedInspection = null;
+                await ShowInspectionAsync(retainedInspectionKind);
+            }
+            else if (ReportsPage is not null && retainedReport is not null)
             {
                 retainedReport = null;
                 ShowRetainedEditor();
@@ -183,7 +202,7 @@ public sealed partial class MainWindow
             }
             if (CurrentPanel() && retainedPanel is { AwaitingLogin: true } panel)
             {
-                MemoPanel.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
+                if (!IsInspectionVisible) MemoPanel.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
                 await panel.CheckDateAsync(DateOnly.FromDateTime(DateTime.Today));
                 await panel.ResumeAsync(api);
                 if (CurrentPanel() && !panel.AwaitingLogin)

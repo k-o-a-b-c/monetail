@@ -34,7 +34,7 @@ public sealed partial class MainWindow
 
     private async void CheckMemoDate(DispatcherQueueTimer sender, object args)
     {
-        if (ReferenceEquals(sender, memoClock) && paymentMemos is { AwaitingLogin: false } model)
+        if (!IsInspectionVisible && ReferenceEquals(sender, memoClock) && paymentMemos is { AwaitingLogin: false } model)
             await model.CheckDateAsync(DateOnly.FromDateTime(DateTime.Today));
     }
 

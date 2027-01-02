@@ -17,6 +17,8 @@ public sealed partial class RecordHomePage : Page
     private readonly FormKeyboard keyboard;
     private CancellationTokenSource? homeResume;
     public event Action<RecordHomePage, string, Exception?>? Failed;
+    public event Action? InspectionRequested;
+    private void OpenInspection(object sender, RoutedEventArgs args) => InspectionRequested?.Invoke();
     public RecordHomePage()
     {
         InitializeComponent();
@@ -138,6 +140,7 @@ public sealed partial class RecordHomePage : Page
         BalancesView.ViewModel = null;
         ViewModel = null;
         Failed = null;
+        InspectionRequested = null;
     }
 
     private async Task Act(Func<RecordHomeViewModel, Task> operation)

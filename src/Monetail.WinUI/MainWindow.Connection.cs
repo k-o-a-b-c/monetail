@@ -158,7 +158,7 @@ public sealed partial class MainWindow
             await GetAuthentication().ConnectAsync(candidate, token);
     }
 
-    private bool EditorAwaitingLogin => retainedReport is not null || paymentMemos?.AwaitingLogin == true || BalancePage?.ViewModel?.AwaitingLogin == true || TransferPage?.ViewModel?.AwaitingLogin == true || ReceiptPage?.ViewModel?.AwaitingLogin == true || management?.Context.IsSuspended == true;
+    private bool EditorAwaitingLogin => retainedInspection is not null || retainedReport is not null || paymentMemos?.AwaitingLogin == true || BalancePage?.ViewModel?.AwaitingLogin == true || TransferPage?.ViewModel?.AwaitingLogin == true || ReceiptPage?.ViewModel?.AwaitingLogin == true || management?.Context.IsSuspended == true;
 
     // ログインへの移動準備。画面表示だけでは編集状態を破棄しない。
     private void NavigateToLogin(string? message = null)
