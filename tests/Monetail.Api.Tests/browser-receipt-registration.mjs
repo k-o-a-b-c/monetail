@@ -16,7 +16,9 @@ const browser = await chromium.launch({
     args: ["--ignore-certificate-errors-spki-list=" + certificatePin]
 });
 try {
-    const page = await browser.newPage();
+    // 別タブも同じログインセッションから開き、実際の更新版競合を確認する。
+    const context = await browser.newContext();
+    const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     async function attachAuthenticator(target) {
         const cdp = await target.context().newCDPSession(target);
