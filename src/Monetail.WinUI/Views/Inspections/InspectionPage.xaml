@@ -4,44 +4,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:Monetail.Windows.Presentation.Inspections"
     NavigationCacheMode="Disabled">
-    <Page.Resources>
-        <DataTemplate x:Key="ReceiptRows" x:DataType="vm:ReceiptInspectionItem">
-            <StackPanel Loaded="BindColumnWidths" Orientation="Horizontal" Padding="12,8" Spacing="12">
-                <TextBlock Text="{x:Bind DateText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DateText}"/>
-                <TextBlock Text="{x:Bind ShopName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ShopName}"/>
-                <TextBlock Text="{x:Bind ShopLocation}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ShopLocation}"/>
-                <TextBlock Text="{x:Bind PaymentName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName}"/>
-                <TextBlock Text="{x:Bind AmountText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind AmountText}" TextAlignment="Right"/>
-                <TextBlock Text="{x:Bind Memo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Memo}"/>
-                <TextBlock Text="{x:Bind Reasons}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Reasons}"/>
-            </StackPanel>
-        </DataTemplate>
-        <DataTemplate x:Key="BalanceRows" x:DataType="vm:BalanceInspectionItem">
-            <StackPanel Loaded="BindColumnWidths" Orientation="Horizontal" Padding="12,8" Spacing="12">
-                <TextBlock Text="{x:Bind DateText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DateText}"/>
-                <TextBlock Text="{x:Bind PaymentName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName}"/>
-                <TextBlock Text="{x:Bind RecordedText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind RecordedText}" TextAlignment="Right"/>
-                <TextBlock Text="{x:Bind EstimatedText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind EstimatedText}" TextAlignment="Right"/>
-                <TextBlock Text="{x:Bind DifferenceText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DifferenceText}" TextAlignment="Right"/>
-            </StackPanel>
-        </DataTemplate>
-        <StackPanel x:Key="ReceiptColumns" Orientation="Horizontal" Padding="12,8" Spacing="12">
-                <TextBlock Text="日時" MinWidth="164"/>
-                <TextBlock Text="店名" MinWidth="170"/>
-                <TextBlock Text="所在地" MinWidth="150"/>
-                <TextBlock Text="支払方法" MinWidth="170"/>
-                <TextBlock Text="合計額" MinWidth="125" TextAlignment="Right"/>
-                <TextBlock Text="メモ" MinWidth="180"/>
-                <TextBlock Text="点検理由" MinWidth="220"/>
-        </StackPanel>
-        <StackPanel x:Key="BalanceColumns" Orientation="Horizontal" Padding="12,8" Spacing="12">
-                <TextBlock Text="登録日" MinWidth="110"/>
-                <TextBlock Text="支払方法" MinWidth="170"/>
-                <TextBlock Text="登録残高" MinWidth="190" TextAlignment="Right"/>
-                <TextBlock Text="推算残高" MinWidth="190" TextAlignment="Right"/>
-                <TextBlock Text="差額" MinWidth="190" TextAlignment="Right"/>
-        </StackPanel>
-    </Page.Resources>
     <Grid Margin="32,0,32,24" RowSpacing="12">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Button x:Name="InspectionBack" Content="← 戻る" Click="Back" AutomationProperties.AutomationId="InspectionBack"/>
@@ -63,7 +25,56 @@
         </StackPanel>
         <ListView x:Name="InspectionList" Grid.Row="3" SelectionMode="Single" HorizontalContentAlignment="Stretch"
                   ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                  AutomationProperties.Name="データ点検一覧" AutomationProperties.AutomationId="InspectionList"/>
+                  AutomationProperties.Name="レシート点検一覧" AutomationProperties.AutomationId="InspectionList">
+            <ListView.Header>
+                <StackPanel x:Name="ReceiptColumns" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                    <TextBlock Text="日時" MinWidth="164"/>
+                    <TextBlock Text="店名" MinWidth="170"/>
+                    <TextBlock Text="所在地" MinWidth="150"/>
+                    <TextBlock Text="支払方法" MinWidth="170"/>
+                    <TextBlock Text="合計額" MinWidth="125" TextAlignment="Right"/>
+                    <TextBlock Text="メモ" MinWidth="180"/>
+                    <TextBlock Text="点検理由" MinWidth="220"/>
+                </StackPanel>
+            </ListView.Header>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="vm:ReceiptInspectionItem">
+                    <StackPanel Loaded="BindColumnWidths" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                        <TextBlock Text="{x:Bind DateText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DateText}"/>
+                        <TextBlock Text="{x:Bind ShopName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ShopName}"/>
+                        <TextBlock Text="{x:Bind ShopLocation}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ShopLocation}"/>
+                        <TextBlock Text="{x:Bind PaymentName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName}"/>
+                        <TextBlock Text="{x:Bind AmountText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind AmountText}" TextAlignment="Right"/>
+                        <TextBlock Text="{x:Bind Memo}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Memo}"/>
+                        <TextBlock Text="{x:Bind Reasons}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Reasons}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <ListView x:Name="BalanceInspectionList" Grid.Row="3" SelectionMode="Single" HorizontalContentAlignment="Stretch" Visibility="Collapsed"
+                  ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                  AutomationProperties.Name="残高差異点検一覧" AutomationProperties.AutomationId="BalanceInspectionList">
+            <ListView.Header>
+                <StackPanel x:Name="BalanceColumns" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                    <TextBlock Text="登録日" MinWidth="110"/>
+                    <TextBlock Text="支払方法" MinWidth="170"/>
+                    <TextBlock Text="登録残高" MinWidth="190" TextAlignment="Right"/>
+                    <TextBlock Text="推算残高" MinWidth="190" TextAlignment="Right"/>
+                    <TextBlock Text="差額" MinWidth="190" TextAlignment="Right"/>
+                </StackPanel>
+            </ListView.Header>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="vm:BalanceInspectionItem">
+                    <StackPanel Loaded="BindColumnWidths" Orientation="Horizontal" Padding="12,8" Spacing="12">
+                        <TextBlock Text="{x:Bind DateText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DateText}"/>
+                        <TextBlock Text="{x:Bind PaymentName}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind PaymentName}"/>
+                        <TextBlock Text="{x:Bind RecordedText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind RecordedText}" TextAlignment="Right"/>
+                        <TextBlock Text="{x:Bind EstimatedText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind EstimatedText}" TextAlignment="Right"/>
+                        <TextBlock Text="{x:Bind DifferenceText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DifferenceText}" TextAlignment="Right"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
         <Button x:Name="InspectionMore" Grid.Row="4" Content="さらに表示" Command="{x:Bind ViewModel.ContinueCommand, Mode=OneWay}"
                 Visibility="{x:Bind ViewModel.CanContinue, Mode=OneWay, FallbackValue=Collapsed}" AutomationProperties.AutomationId="InspectionMore"/>
     </Grid>

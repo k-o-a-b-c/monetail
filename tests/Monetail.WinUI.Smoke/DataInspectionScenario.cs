@@ -85,7 +85,7 @@ public partial class App
         await InvokeAsync(() => Find<Button>(root, "DataInspectionButton"));
         TraceInvocation("data-inspection: open invoked");
         InspectionPage? Page() => (root.FindName("WorkspaceHost") as Frame)?.Content as InspectionPage;
-        ListView List() => Find<ListView>(root, "InspectionList");
+        ListView List() => Find<ListView>(root, Page()?.ViewModel?.Kind == InspectionKind.Balances ? "BalanceInspectionList" : "InspectionList");
         await Wait(() => Page()?.ViewModel is { IsLoading: false } && List().Items.Count == 100 && List().ContainerFromIndex(0) is ListViewItem);
         TraceInvocation("data-inspection: first page visible");
         Check(reads.SequenceEqual(new[] { (true, (string?)null) }) &&
@@ -137,7 +137,7 @@ public partial class App
         fixture.LedgerPermissionFailure = HttpStatusCode.ServiceUnavailable;
         var permissionReads = fixture.Requests.Count(p => p == fixture.LedgerDetailsPath);
         List().SelectedIndex = 0;
-        await DoubleClickRecordRow(root, "InspectionList");
+        await DoubleClickRecordRow(root, "BalanceInspectionList");
         await Wait(() => Page()?.ViewModel is not null && List().Items.Count == 0 &&
             Find<InfoBar>(root, "InspectionOpenError").IsOpen &&
             Find<Button>(root, "InspectionOpenRetry").Visibility == Visibility.Visible);

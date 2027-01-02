@@ -27,8 +27,11 @@ public sealed partial class InspectionPage : Page
     public InspectionPage()
     {
         InitializeComponent();
-        InspectionList.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(ListKeyDown), true);
-        InspectionList.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(DoubleTappedRow), true);
+        foreach (var list in new[] { InspectionList, BalanceInspectionList })
+        {
+            list.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(ListKeyDown), true);
+            list.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(DoubleTappedRow), true);
+        }
     }
 
     public async Task OpenAsync(InspectionViewModel model)
@@ -61,7 +64,7 @@ public sealed partial class InspectionPage : Page
             model.Dispose();
         }
         Bindings.StopTracking();
-        InspectionList.ItemsSource = null;
+        InspectionList.ItemsSource = BalanceInspectionList.ItemsSource = null;
         ViewModel = null;
         retryTarget = null;
         ReturnRequested = null;
@@ -77,15 +80,15 @@ public sealed partial class InspectionPage : Page
     }
 
     private StackPanel Columns(InspectionKind kind) =>
-        (StackPanel)Resources[kind == InspectionKind.Receipts ? "ReceiptColumns" : "BalanceColumns"];
+        kind == InspectionKind.Receipts ? ReceiptColumns : BalanceColumns;
 
     private void ShowKind(InspectionKind kind)
     {
         var receipts = kind == InspectionKind.Receipts;
-        InspectionList.ItemsSource = null;
-        InspectionList.Header = Columns(kind);
-        InspectionList.ItemTemplate = (DataTemplate)Resources[receipts ? "ReceiptRows" : "BalanceRows"];
-        InspectionList.ItemsSource = ViewModel?.Rows;
+        InspectionList.ItemsSource = BalanceInspectionList.ItemsSource = null;
+        InspectionList.Visibility = receipts ? Visibility.Visible : Visibility.Collapsed;
+        BalanceInspectionList.Visibility = receipts ? Visibility.Collapsed : Visibility.Visible;
+        (receipts ? InspectionList : BalanceInspectionList).ItemsSource = ViewModel?.Rows;
         InspectionDescription.Text = receipts
             ? "仮登録、または対象人物が0人の明細を含むレシートを確認します。"
             : "登録残高と推算残高が一致しない行を表示します。差異は確認のための参考情報です。";
@@ -101,7 +104,7 @@ public sealed partial class InspectionPage : Page
         if (kind == model.Kind)
             return;
         // 古い型の行に新しいテンプレートが適用されないよう、先に一覧との接続を切る。
-        InspectionList.ItemsSource = null;
+        InspectionList.ItemsSource = BalanceInspectionList.ItemsSource = null;
         var load = model.SelectKindAsync(kind);
         if (ReferenceEquals(ViewModel, model))
             ShowKind(kind);
@@ -133,11 +136,7 @@ public sealed partial class InspectionPage : Page
         var receipts = Columns(InspectionKind.Receipts).Children.Cast<TextBlock>().ToArray();
         var balances = Columns(InspectionKind.Balances).Children.Cast<TextBlock>().ToArray();
         foreach (var header in receipts.Concat(balances))
-        {
-            sample.Text = header.Text;
-            sample.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            header.Width = Math.Max(Math.Ceiling(header.MinWidth * scale), Math.Ceiling(sample.DesiredSize.Width) + 4);
-        }
+            header.Width = Math.Ceiling(header.MinWidth * scale);
         Fit(receipts[0], "8888/88/88 88:88:88");
         Fit(receipts[4], int.MinValue.ToString("N0", CultureInfo.CurrentCulture));
         Fit(balances[0], "8888/88/88");
@@ -158,7 +157,7 @@ public sealed partial class InspectionPage : Page
     private async void ListKeyDown(object sender, KeyRoutedEventArgs args)
     {
         if (args.Key != VirtualKey.Enter || IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu) || IsDown(VirtualKey.Shift) ||
-            InspectionList.SelectedItem is not InspectionItem item)
+            sender is not ListView { SelectedItem: InspectionItem item })
             return;
         args.Handled = true;
         await OpenRowAsync(item);
@@ -169,10 +168,12 @@ public sealed partial class InspectionPage : Page
 
     private async void DoubleTappedRow(object sender, DoubleTappedRoutedEventArgs args)
     {
-        for (var element = args.OriginalSource as DependencyObject; element is not null && !ReferenceEquals(element, InspectionList);
+        if (sender is not ListView list)
+            return;
+        for (var element = args.OriginalSource as DependencyObject; element is not null && !ReferenceEquals(element, list);
              element = VisualTreeHelper.GetParent(element))
         {
-            if (element is not ListViewItem container || InspectionList.ItemFromContainer(container) is not InspectionItem item)
+            if (element is not ListViewItem container || list.ItemFromContainer(container) is not InspectionItem item)
                 continue;
             args.Handled = true;
             await OpenRowAsync(item);
@@ -211,7 +212,7 @@ public sealed partial class InspectionPage : Page
     public void SetOpening(bool active, string? error = null, bool retry = false)
     {
         opening = active;
-        InspectionSelector.IsEnabled = InspectionList.IsEnabled = !active;
+        InspectionSelector.IsEnabled = InspectionList.IsEnabled = BalanceInspectionList.IsEnabled = !active;
         InspectionOpenProgress.IsActive = active;
         InspectionOpenProgress.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         InspectionOpenError.IsOpen = error is not null;
